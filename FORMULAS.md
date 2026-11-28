@@ -370,3 +370,53 @@ Liga ACB y Primera FEB, fase regular, mínimo la mitad de los partidos y de los 
   - Sistema defensivo: el que más suma entre el encaje con tu plantilla y su efecto contra el ataque rival.
 - **Quintetos:** minutos, puntos a favor y en contra de cada combinación de cinco jugadores en tus partidos completos. +/- por 40 = (a favor − en contra) · 2400 / segundos juntos. En «Mejores» y «Peores» solo cuentan los de 10 minutos o más.
 - **Planes guardados:** hasta 3. Guardan ataque, ritmo, plan de tiro, defensa y tiempos muertos, pero no los emparejamientos, que dependen del rival.
+
+## Jóvenes y potencial (v0.10)
+
+- Margen de crecimiento al generar: ≤19 años 6+U(0,12); ≤21 3+U(0,9); ≤23 1+U(0,5); ≤26 U(0,3). Un 5 % de los ≤21 son «joya» (+10).
+- Cantera: potencial = máx(media+6, mín(88, 55 + 3·[ACB] + 12·g + 13·[joya 6 %])), con g normal.
+- El potencial es un techo real: tras entrenamiento, plan y minutos, `capToPotential` escala los aumentos (bisección) para que la media nueva no pase de máx(media, potencial)+1.
+- Ritmo de progresión: 0,30 / 0,25 / 0,20 de la distancia al potencial según edad.
+- La IA solo sube canteranos con potencial estimado ≥ 66 y plantilla < 14; recibe 1-2 juveniles al año (tú 3).
+- Partidas antiguas: una sola vez, `rebalanceYouth` recorta el potencial de los ≤23 a media + 18/12/6 (≤19/≤21/≤23), salvo joyas (+10).
+- Sueldo de novato: máx(50.000, 0,35·sueldoPorMedia(media + 0,3·(potencial − media))), redondeado a 5.000 €.
+
+## Minutos a mano (v0.10)
+
+- Si fijas minutos, el valor de cada jugador para salir a pista resta 8·(jugados − esperados) y suma una prima 0,6·(objetivo − 20) que se desvanece a lo largo del partido. Con minutos fijados no se invierte la rotación en la basura; con 0 minutos o «fuera» no juega.
+- Medido: ±2-4 minutos por partido sobre el objetivo.
+
+## Plantillas reales (v0.10)
+
+- Fuente: páginas de plantilla de cada club en acb.com (27-11-2026): nombre, dorsal, puesto, altura, país, edad y licencia (JFL → NAC, EXT → EXT, resto → COM).
+- Medias: estimación propia (no hay valoración oficial), con desplazamiento −2 para encajar con la escala del juego. Se marcan «Estimado»; atributos, potencial y contrato también son estimados. Se pueden exportar a JSON, corregir y cargar en una partida nueva.
+
+## Jugadas y finales (v0.10)
+
+- Jugada pedida: el elegido tira con 85 % de probabilidad; +0,10 de logit si es justo tras tiempo muerto (≤2 posesiones), +0,04 si no. Tirador: triple asistido (+0,25 si es de esquina); poste y pick and roll: tiro asistido cerca del aro.
+- Faltas tácticas: perdiendo de 1 a 8 en el último minuto, la defensa hace falta al peor tirador de libres.
+- Agotar posesión: empatados, último tiro; ganando, se usa toda la posesión.
+- Momento clave: el directo se para a 2 minutos del final con ≤5 de diferencia y a 24 s con ≤3.
+
+## Prensa (v0.10)
+
+Crónica de tus partidos (MVP por valoración, remontada por la máxima ventaja en el jugada a jugada, triples) y titulares tras cada jornada ACB: líder, actuación de la jornada, sorpresa (gana el peor clasificado por ≥4 puestos) y rachas de ≥5. Todo son plantillas de texto sobre datos simulados.
+
+## Draft NBA (v0.10)
+
+Lotería para los 4 primeros puestos entre los 14 peores, con pesos 140, 140, 140, 125, 105, 90, 75, 60, 45, 30, 20, 15, 10, 5; el resto por orden inverso de victorias.
+
+## Cuerpo técnico, pabellón y afición (v0.10)
+
+- Niveles 1-5 (3 = neutro). Segundo entrenador: progresión ×(1 + 0,08·(n−3)). Preparador físico: lesiones ×(1 − 0,08·(n−3)) y recuperación base 0,72 − 0,03·(n−3). Médico: duración de lesiones ×(1 − 0,1·(n−3)).
+- Coste: 1,5 % del presupuesto por año y nivel por encima de 9 en total; fichaje 5 % por nivel subido.
+- Taquilla ×(1 + 0,15·(pabellón − 3)) × precio (barato 0,8, normal 1, caro 1,25). La ocupación sube 0,2·(afición−50)/50 y ±0,12 por precio barato/caro (mínimo 25 %, máximo 100 %). «Automático»: caro si llenarías ≥95 %, barato si ≤55 %.
+- Ampliar: 2,5 M€ × nivel actual.
+- Afición (0-100): +0,8 por victoria, −0,6 por derrota; en casa, +0,2 con entradas baratas y −0,3 con caras. Ventaja en casa extra 0,03·(afición−50)/50.
+
+## Mundo vivo e historia (v0.10)
+
+- Cada verano la reputación tiende a 60 (3 % de la distancia) más resultados; la afición se acerca un 20 % a la reputación.
+- 7 % de probabilidad por club español de cambiar de patrocinador (nombres ficticios); 12 % de que un club FEB reciba un inversor (más reputación y presupuesto).
+- Salón de la fama al retirarse: MVP, 3+ quintetos ideales o 300+ partidos con ≥12 de valoración. El club donde jugó 5+ temporadas retira su dorsal.
+- «Hace X años»: aniversarios de títulos en la prensa.
