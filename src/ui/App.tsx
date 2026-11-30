@@ -29,6 +29,29 @@ function restoreScroll(y: number) {
 }
 
 /** Ajustes: estilo de las caras generadas (se guarda en este dispositivo). */
+/** Exportar las plantillas ACB de la partida (JSON) para corregirlas y crear una partida nueva con ellas. */
+function PackExport() {
+  const [msg, setMsg] = useState<string | null>(null);
+  const run = async () => {
+    const pack = await call<unknown>('exportPack');
+    const blob = new Blob([JSON.stringify(pack, null, 1)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `plantillas-acb-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 30_000);
+    setMsg('Plantillas descargadas. Puedes editarlas (nombres, medias, dorsales…) y usarlas al crear una partida nueva: «ACB real 2026-27» › «Usar mis propias plantillas».');
+  };
+  return (
+    <section>
+      <h3>Plantillas</h3>
+      <p className="muted small">Descarga las plantillas ACB actuales en un fichero JSON. Cada jugador: [dorsal, nombre, puesto, altura en cm, país, edad, cupo, media]. Los nombres de cualquier jugador también se pueden corregir desde su ficha.</p>
+      <button className="sec" onClick={() => void run()}>Exportar plantillas</button>
+      <Toast text={msg} />
+    </section>
+  );
+}
+
 function FaceSettings() {
   const [st, setSt] = useState<FaceStyle>(getFaceStyle());
   return (
@@ -153,7 +176,22 @@ interface RealPreview { teams: { name: string; code: string | null; players: num
 
 function NewGame({ onDone, hasGame }: { onDone: (s: Status) => void; hasGame: boolean }) {
   const [name, setName] = useState('Mi carrera');
-  const [kind, setKind] = useState<'real' | 'gen'>('real');
+  const [kind, setKind] = useState<'acb' | 'real' | 'gen'>('acb');
+  const [pack, setPack] = useState<{ name: string; data: unknown; clubs: number; players: number } | null>(null);
+  const packRef = useRef<HTMLInputElement>(null);
+  const pickPack = async (f: File | undefined) => {
+    if (!f) return;
+    setErr(null);
+    try {
+      const data = JSON.parse(await f.text()) as { clubs?: Record<string, unknown[]> };
+      const clubs = Object.values(data.clubs ?? {});
+      setPack({ name: f.name, data, clubs: clubs.length, players: clubs.reduce((a, c) => a + (Array.isArray(c) ? c.length : 0), 0) });
+    } catch {
+      setErr('No se puede leer ese fichero: tiene que ser un JSON de plantillas.');
+    } finally {
+      if (packRef.current) packRef.current.value = '';
+    }
+  };
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [preview, setPreview] = useState<RealPreview | null>(null);
@@ -179,7 +217,7 @@ function NewGame({ onDone, hasGame }: { onDone: (s: Status) => void; hasGame: bo
     setErr(null);
     try {
       const seed = Math.floor(Math.random() * 2 ** 31);
-      onDone(await call<Status>(kind === 'real' ? 'createReal' : 'newGame', { name: name.trim(), seed, fileName }));
+      onDone(await call<Status>(kind === 'real' ? 'createReal' : 'newGame', { name: name.trim(), seed, fileName, pack: kind === 'acb' ? (pack?.data ?? 'builtin') : null }));
     } catch (e) {
       setErr((e as Error).message);
     } finally {
@@ -195,8 +233,23 @@ function NewGame({ onDone, hasGame }: { onDone: (s: Status) => void; hasGame: bo
           Nombre de la partida
           <input type="text" value={name} maxLength={40} onChange={(e) => setName(e.target.value)} />
         </label>
-        <Tabs<'real' | 'gen'> value={kind} onChange={setKind} options={[['real', 'ACB real (SuperManagerLab)'], ['gen', 'Universo inventado']]} />
-        {kind === 'gen' ? (
+        <Tabs<'acb' | 'real' | 'gen'> value={kind} onChange={setKind} options={[['acb', 'ACB real 2026-27'], ['gen', 'Universo inventado'], ['real', 'SuperManagerLab']]} />
+        {kind === 'acb' ? (
+          <>
+            <p className="muted">
+              Liga ACB con las plantillas reales de la temporada 2026-27 (nombre, dorsal, puesto, altura, nacionalidad, edad y cupo, sacados de acb.com el 27 de noviembre de 2026).
+              La <b>media de cada jugador es una estimación</b>, no un dato oficial, y sus atributos, potencial y contrato son inventados a partir de ella; en la ficha se marca como «Estimado».
+              Primera FEB, ligas extranjeras, NBA y NCAA: inventadas. No hace falta SuperManagerLab.
+            </p>
+            <div className="row">
+              <button className="sec" onClick={() => packRef.current?.click()}>{pack ? 'Usar otro fichero' : 'Usar mis propias plantillas (JSON)'}</button>
+              {pack && <button className="sec" onClick={() => setPack(null)}>Volver a las incluidas</button>}
+              <input ref={packRef} type="file" accept=".json,application/json" hidden onChange={(e) => void pickPack(e.target.files?.[0])} />
+            </div>
+            {pack && <p className="small">Fichero <b>{pack.name}</b>: {pack.clubs} clubes y {pack.players} jugadores. Los clubes ACB que no estén en el fichero se inventan.</p>}
+            <p className="muted small">El formato es el mismo que genera «Exportar plantillas» en Datos: puedes exportar, corregir nombres o medias con cualquier editor y volver a crear la partida con tu fichero.</p>
+          </>
+        ) : kind === 'gen' ? (
           <p className="muted">Liga ACB y Primera FEB con 36 clubes ficticios y 432 jugadores inventados.</p>
         ) : (
           <>
@@ -364,6 +417,7 @@ function DataScreen({ st, setSt, onChanged }: { st: Status; setSt: (s: Status) =
     <div>
       <h2>Datos y copias</h2>
       <FaceSettings />
+      <PackExport />
       <p className="muted">Versión {st.appVersion} · esquema {st.schemaVersion}</p>
       {error && <p className="error" role="alert">{error}</p>}
       <Toast text={msg} />

@@ -2,6 +2,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { CareerView, type CareerRow } from './career';
 import { UnitsView } from './units';
+import { DraftView } from './draft';
+import { HallOfFame } from './legacy';
 import { SeasonSummary } from './summary';
 import { PO_SIZE } from '../core/leagues';
 import { RequestPanel } from './inbox';
@@ -139,6 +141,7 @@ export function HomeScreen({ nav, onChanged, log, setLog }: { nav: Nav; onChange
 
       {err && <p className="error">{err}</p>}
       {u.phase === 'fin' && <SeasonSummary nav={nav} />}
+      {u.phase === 'regular' && u.game_day === 0 && <NewSeasonDraft nav={nav} season={u.game_season} />}
       <section className="nextmatch">
         <h3>Próximo partido</h3>
         {data.next ? (
@@ -209,6 +212,7 @@ export function HomeScreen({ nav, onChanged, log, setLog }: { nav: Nav; onChange
 
       <MoneyBar clubId={data.club.id} />
       <InboxPanel clubId={data.club.id} nav={nav} />
+      <PressPanel nav={nav} stamp={`${u.game_season}-${u.game_day}`} />
       <MarketBanner nav={nav} />
 
       <section>
@@ -377,6 +381,22 @@ function WatchButton({ id, watched, onDone }: { id: number; watched: boolean; on
   );
 }
 
+/** Corregir el nombre de cualquier jugador (por ejemplo, para poner el real). */
+function NameEditor({ id, name, onDone }: { id: number; name: string; onDone: () => void }) {
+  const [v, setV] = useState(name);
+  const [msg, setMsg] = useState<string | null>(null);
+  return (
+    <details className="gloss">
+      <summary>Corregir el nombre</summary>
+      <div className="row tight">
+        <input type="text" value={v} maxLength={40} onChange={(e) => setV(e.target.value)} aria-label="Nombre" style={{ flex: 1, marginTop: 0 }} />
+        <button className="sec" disabled={v.trim() === name || v.trim().length < 2} onClick={async () => { const r = await call<{ message: string }>('renamePlayer', { id, name: v }); setMsg(r.message); onDone(); }}>Guardar</button>
+      </div>
+      <Toast text={msg} />
+    </details>
+  );
+}
+
 function PositionEditor({ id, pos1, pos2, posOvr, onDone }: { id: number; pos1: Pos; pos2: Pos | null; posOvr: { pos: Pos; ovr: number }[]; onDone: () => void }) {
   const [a, setA] = useState<Pos>(pos1);
   const [b, setB] = useState<Pos | ''>(pos2 ?? '');
@@ -447,11 +467,13 @@ export function PlayerScreen({ id, nav, myClub, onChanged }: { id: number; nav: 
         </div>
         {p.mood_note && <p className="small" style={{ margin: '6px 0 0' }}>Moral {String(p.morale)} · <span className="muted">{String(p.mood_note)}</span>{Number(p.fatigue) > 0.25 && <span className="warn"> · cansado ({Math.round(Number(p.fatigue) * 100)} %)</span>}</p>}
         {data.mine && (Number(p.wants_out) > 0 || Number(p.listed) > 0 || data.promise) && <RequestPanel id={id} wantsOut={Number(p.wants_out) > 0} listed={Number(p.listed) > 0} promise={data.promise} onDone={reload} />}
-        {p.origin === 'real'
+        {p.origin === 'real' && String(p.ext_ids ?? '').includes('"fuente"')
+          ? <p className="muted small">Jugador real <Tag kind="real" /> (nombre, dorsal, puesto, altura, país, edad y cupo de {String(JSON.parse(String(p.ext_ids)).fuente)}) · media, atributos, potencial y contrato <Tag kind="est" /> · estadísticas del juego <Tag kind="sim" /></p>
+          : p.origin === 'real'
           ? <p className="muted small">Jugador real <Tag kind="real" /> · atributos, edad y altura <Tag kind="est" /> · estadísticas del juego <Tag kind="sim" /></p>
           : <p className="muted small">Jugador generado <Tag kind="est" /> · estadísticas <Tag kind="sim" /></p>}
       </section>
-      <Tabs<PTab> small value={tab} onChange={setTab} options={[['res', 'Resumen'], ['attr', 'Atributos'], ['tend', 'Tendencias'], ['ana', 'Análisis'], ['evo', 'Evolución'], ['stats', 'Estadísticas'], ['log', 'Partidos'], ['map', 'Mapa de tiro'], ['cmp', 'Comparar'], ...(p.origin === 'real' ? [['real', 'Datos reales'] as [PTab, string]] : [])]} />
+      <Tabs<PTab> small value={tab} onChange={setTab} options={[['res', 'Resumen'], ['attr', 'Atributos'], ['tend', 'Tendencias'], ['ana', 'Análisis'], ['evo', 'Evolución'], ['stats', 'Estadísticas'], ['log', 'Partidos'], ['map', 'Mapa de tiro'], ['cmp', 'Comparar'], ...(p.origin === 'real' && String(p.ext_ids ?? '').includes('supermanager') ? [['real', 'Datos reales'] as [PTab, string]] : [])]} />
 
       {tab === 'res' && (
         <section>
@@ -488,6 +510,7 @@ export function PlayerScreen({ id, nav, myClub, onChanged }: { id: number; nav: 
           </div>
           <p className="muted small">La media resume al jugador para su posición; los partidos los deciden los atributos concretos.</p>
           {data.mine && <PositionEditor id={id} pos1={p.pos1 as Pos} pos2={(p.pos2 as Pos | null) ?? null} posOvr={data.posOvr} onDone={() => { reload(); onChanged(); }} />}
+          <NameEditor id={id} name={String(p.name)} onDone={() => { reload(); onChanged(); }} />
         </section>
       )}
 
@@ -733,6 +756,54 @@ export function pbpText(e: number[], names: Record<number, string>): string {
   }
 }
 
+/** Al empezar una temporada: el draft de la NBA que se acaba de celebrar (se puede ver o saltar). */
+function NewSeasonDraft({ nav, season }: { nav: Nav; season: number }) {
+  const [open, setOpen] = useState<'no' | 'ver' | 'saltar'>('no');
+  const { data } = useData<{ season: number; picks: unknown[] }>('draft', { season }, [season]);
+  if (open === 'saltar' || !data || data.season !== season || !data.picks.length) return null;
+  return open === 'ver' ? (
+    <><DraftView nav={nav} season={season} reveal /><div className="row"><button className="sec" onClick={() => setOpen('saltar')}>Cerrar el draft</button></div></>
+  ) : (
+    <section className="nextmatch">
+      <h3>🏀 Draft NBA</h3>
+      <p className="small">Los universitarios que dejan la NCAA ya tienen destino. ¿Quieres ver el draft elección a elección?</p>
+      <div className="row"><button onClick={() => setOpen('ver')}>Ver el draft</button><button className="sec" onClick={() => setOpen('saltar')}>Saltar</button></div>
+    </section>
+  );
+}
+
+/** Crónica del partido (prensa). */
+function Chronicle({ gameId }: { gameId: number }) {
+  const { data } = useData<string | null>('chronicle', { gameId }, [gameId]);
+  if (!data) return null;
+  return <section className="chronicle"><span className="muted small">📰 Crónica</span><p>{data}</p></section>;
+}
+
+/** Titulares de la prensa en Inicio (los 5 últimos) con acceso al resto. */
+function PressPanel({ nav, stamp }: { nav: Nav; stamp: string }) {
+  const { data } = useData<{ id: number; kind: string; text: string; action: { type: string; id?: number } | null; player_id: number | null }[]>('press', { limit: 25, stamp }, [stamp]);
+  const [all, setAll] = useState(false);
+  if (!data || !data.length) return null;
+  const open = (r: (typeof data)[number]) => {
+    if (r.action?.type === 'game' && r.action.id) nav.game(r.action.id);
+    else if (r.action?.type === 'club' && r.action.id) nav.club(r.action.id);
+    else if (r.player_id) nav.player(r.player_id);
+  };
+  return (
+    <section className="press">
+      <h3>📰 Prensa</h3>
+      <ul className="plain">
+        {(all ? data : data.slice(0, 5)).map((r) => (
+          <li key={r.id} className={r.action || r.player_id ? 'tap' : ''} onClick={() => open(r)}>
+            {r.kind === 'cronica' ? <b>{r.text.split('. ')[0]}.</b> : r.text}
+          </li>
+        ))}
+      </ul>
+      {data.length > 5 && <button className="sec" onClick={() => setAll(!all)}>{all ? 'Ver menos' : 'Ver más titulares'}</button>}
+    </section>
+  );
+}
+
 export function GameScreen({ id, nav }: { id: number; nav: Nav }) {
   const { data, error } = useData<GameData>('game', { id }, [id]);
   const [tab, setTab] = useSticky<'box' | 'pbp' | 'shots' | 'team'>('game.tab', 'box');
@@ -785,6 +856,7 @@ export function GameScreen({ id, nav }: { id: number; nav: Nav }) {
         {g.ot > 0 && <div className="muted">{g.ot === 1 ? 'Tras una prórroga' : `Tras ${g.ot} prórrogas`}</div>}
         {data.series && <div className="muted">Eliminatoria: {String(data.series.high_wins)}-{String(data.series.low_wins)}</div>}
       </section>
+      {data.teams.length > 0 && <Chronicle gameId={g.id} />}
       {!data.teams.length ? (
         <p className="muted">{g.status === 'jugado' ? '⚡ Partido de simulación rápida: solo se guarda el resultado. Las estadísticas de los jugadores se suman a su temporada.' : 'Partido pendiente.'}</p>
       ) : <>
@@ -899,7 +971,7 @@ export function GameScreen({ id, nav }: { id: number; nav: Nav }) {
 /* ───────────────────────────── Liga ───────────────────────────── */
 
 type TableRow = ReturnType<typeof Q.leagueTable>[number];
-type LTab = 'table' | 'leaders' | 'teams' | 'po' | 'awards' | 'records' | 'hist';
+type LTab = 'table' | 'leaders' | 'teams' | 'po' | 'awards' | 'records' | 'hist' | 'draft' | 'fame';
 const LEADER_CATS: { key: string; label: string; value: (l: Q.PlayerLine) => number | null; fmt: (x: number | null) => string; min?: (l: Q.PlayerLine) => boolean }[] = [
   { key: 'pts', label: 'Puntos', value: (l) => l.pts / l.gp, fmt: f1 },
   { key: 'reb', label: 'Rebotes', value: (l) => reb(l) / l.gp, fmt: f1 },
@@ -939,8 +1011,8 @@ export function LeagueScreen({ nav, myClub }: { nav: Nav; myClub: number }) {
   }
   const fast = comp >= 7;
   const tabs: [LTab, string][] = fast
-    ? [['table', 'Clasificación'], ['leaders', 'Líderes'], ['po', 'Playoffs'], ['hist', 'Campeones']]
-    : [['table', 'Clasificación'], ['leaders', 'Líderes'], ['teams', 'Equipos'], ['po', 'Playoffs'], ['awards', 'Premios'], ['records', 'Récords'], ['hist', 'Campeones']];
+    ? [['table', 'Clasificación'], ['leaders', 'Líderes'], ['po', 'Playoffs'], ['hist', 'Campeones'], ...(comp === 12 ? [['draft', 'Draft'] as [LTab, string]] : [])]
+    : [['table', 'Clasificación'], ['leaders', 'Líderes'], ['teams', 'Equipos'], ['po', 'Playoffs'], ['awards', 'Premios'], ['records', 'Récords'], ['hist', 'Campeones'], ['fame', 'Salón de la fama']];
   const cur = tabs.some(([k]) => k === tab) ? tab : 'table';
   return (
     <div>
@@ -954,6 +1026,8 @@ export function LeagueScreen({ nav, myClub }: { nav: Nav; myClub: number }) {
       {cur === 'hist' && <History />}
       {cur === 'awards' && <AwardsView nav={nav} myClub={myClub} />}
       {cur === 'records' && <RecordsView nav={nav} />}
+      {cur === 'draft' && <DraftView nav={nav} />}
+      {cur === 'fame' && <HallOfFame nav={nav} />}
     </div>
   );
 }
@@ -1202,6 +1276,65 @@ const SLOT_LABEL = ['Base (PG)', 'Escolta (SG)', 'Alero (SF)', 'Ala-pívot (PF)'
 const LEVELS: [Level, string][] = [['menos', 'Menos'], ['normal', 'Normal'], ['mas', 'Más']];
 const ROLE_LABEL: Record<string, string> = { estrella: 'Estrella', titular: 'Titular', rotacion: 'Rotación', suplente: 'Suplente', reserva: 'Reserva' };
 
+/**
+ * Minutos a mano (v0.10): − / + de minuto en minuto, total sobre 200 y atajos. Los que quedan en «auto» se reparten
+ * los minutos que sobran según el entrenador. 0 = no juega (salvo faltas o lesiones).
+ */
+function MinutesPanel({ players, mins, setMins }: { players: LineupRow[]; mins: Record<number, number | null>; setMins: (m: Record<number, number | null>) => void }) {
+  const fixed = players.filter((p) => mins[p.id] !== null && mins[p.id] !== undefined);
+  const total = fixed.reduce((a, p) => a + (mins[p.id] ?? 0), 0);
+  const autos = players.length - fixed.length;
+  const set = (id: number, v: number | null) => setMins({ ...mins, [id]: v === null ? null : Math.max(0, Math.min(40, v)) });
+  // Reparto típico según el orden por media (titulares primero): 32, 30, 28, 26, 24, 20, 16, 12, 8, 4 y el resto 0.
+  const LADDER = [32, 30, 28, 26, 24, 20, 16, 12, 8, 4];
+  const suggest = () => {
+    const healthy = players.filter((p) => !p.injury);
+    const order = [...healthy.slice(0, 5), ...healthy.slice(5).sort((a, b) => b.ovr - a.ovr)];
+    setMins(Object.fromEntries(players.map((p) => [p.id, p.injury ? 0 : LADDER[order.indexOf(p)] ?? 0])));
+  };
+  const fit200 = () => {
+    if (!fixed.length || !total) return;
+    const k = 200 / total;
+    const out: Record<number, number | null> = { ...mins };
+    let sum = 0;
+    for (const p of fixed) { out[p.id] = Math.round((mins[p.id] ?? 0) * k); sum += out[p.id]!; }
+    const top = [...fixed].sort((a, b) => (out[b.id] ?? 0) - (out[a.id] ?? 0))[0];
+    if (top) out[top.id] = (out[top.id] ?? 0) + (200 - sum);
+    setMins(out);
+  };
+  return (
+    <section>
+      <h3>Minutos</h3>
+      <div className={`mintotal ${autos === 0 && total !== 200 ? 'warnbox' : ''}`}>
+        <b>{total}</b> / 200 minutos fijados{autos > 0 ? ` · ${autos} en automático` : ''}
+        {autos === 0 && total !== 200 && <span> · {total < 200 ? `faltan ${200 - total}` : `sobran ${total - 200}`}: el entrenador ajustará</span>}
+      </div>
+      <ul className="plain minlist">
+        {players.map((p) => {
+          const v = mins[p.id];
+          const auto = v === null || v === undefined;
+          return (
+            <li key={p.id} className={auto ? 'auto' : ''}>
+              <span className="mn">{shortName(p.name)} <small className="muted">{p.pos1} · {p.ovr}{p.injury ? ' · ✚' : ''}</small></span>
+              <span className="row tight">
+                <button className="sec" aria-label={`Menos minutos a ${p.name}`} onClick={() => set(p.id, (auto ? Math.round(p.min ?? 15) : v!) - 1)}>−</button>
+                <button className="sec mv" onClick={() => set(p.id, auto ? Math.round(p.min ?? 15) : null)} title={auto ? 'Fijar minutos' : 'Volver a automático'}>{auto ? 'auto' : v}</button>
+                <button className="sec" aria-label={`Más minutos a ${p.name}`} onClick={() => set(p.id, (auto ? Math.round(p.min ?? 15) : v!) + 1)}>+</button>
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+      <div className="row">
+        <button className="sec" onClick={suggest}>Repartir por media</button>
+        <button className="sec" disabled={!fixed.length || total === 200} onClick={fit200}>Ajustar a 200</button>
+        <button className="sec" onClick={() => setMins(Object.fromEntries(players.map((p) => [p.id, null])))}>Todo automático</button>
+      </div>
+      <p className="muted small">Toca el número para pasar de «auto» a minutos fijos (y al revés). El entrenador los cumple con un margen de 2-4 minutos: las faltas, las lesiones y las prórrogas mandan. Con 0, solo sale si no queda nadie. Recuerda guardar.</p>
+    </section>
+  );
+}
+
 function LineupEditor({ clubId, nav }: { clubId: number; nav: Nav }) {
   const { data, error } = useData<LineupRow[]>('lineup', { clubId }, [clubId]);
   const [starters, setStarters] = useState<(number | null)[]>([null, null, null, null, null]);
@@ -1303,11 +1436,13 @@ function LineupEditor({ clubId, nav }: { clubId: number; nav: Nav }) {
         <p className="muted small">El primer número es su media jugando en ese puesto. «Automático» deja que el entrenador elija. Con cansancio o faltas, el titular también se sienta.</p>
       </section>
 
+      <MinutesPanel players={[...starters.filter((x): x is number => x !== null).map((id) => byId.get(id)!), ...bench]} mins={mins} setMins={(m) => { setMins(m); setMsg(null); }} />
+
       <section>
         <h3>Rotación</h3>
         <div className="tbl">
           <table>
-            <thead><tr><th className="l">Jugador</th><th>Pos.</th><th>Media</th><th className="l">Papel</th><th className="l">Minutos objetivo</th><th>MIN</th><th className="l">Espera</th><th>Moral</th><th>Cansancio</th><th className="l">Perfil</th></tr></thead>
+            <thead><tr><th className="l">Jugador</th><th>Pos.</th><th>Media</th><th className="l">Papel</th><th>Min. fijados</th><th>MIN</th><th className="l">Espera</th><th>Moral</th><th>Cansancio</th><th className="l">Perfil</th></tr></thead>
             <tbody>
               {[...starters.filter((x): x is number => x !== null).map((id) => byId.get(id)!), ...bench].map((p) => {
                 const isStarter = starters.includes(p.id);
@@ -1325,12 +1460,7 @@ function LineupEditor({ clubId, nav }: { clubId: number; nav: Nav }) {
                         </select>
                       )}
                     </td>
-                    <td className="l">
-                      <select value={mins[p.id] ?? ''} onChange={(e) => { setMins({ ...mins, [p.id]: e.target.value === '' ? null : Number(e.target.value) }); setMsg(null); }} aria-label="Minutos objetivo">
-                        <option value="">Auto</option>
-                        {[0, 6, 10, 14, 18, 22, 26, 30, 34].map((m) => <option key={m} value={m}>{m ? `${m} min` : 'No juega'}</option>)}
-                      </select>
-                    </td>
+                    <td>{mins[p.id] === null || mins[p.id] === undefined ? <span className="muted">auto</span> : <b>{mins[p.id]}</b>}</td>
                     <td>{p.min !== null ? f1(p.min) : '—'}</td>
                     <td className="l muted">{ROLE_LABEL[p.expected]}</td>
                     <td title={p.mood ?? ''}><span className={p.morale >= 60 ? 'good' : p.morale < 40 ? 'bad' : ''}>{p.morale}</span></td>
@@ -1342,7 +1472,7 @@ function LineupEditor({ clubId, nav }: { clubId: number; nav: Nav }) {
             </tbody>
           </table>
         </div>
-        <p className="muted small">Papel: titular, rotación, pocos minutos o fuera. Minutos objetivo: el entrenador intenta darle esos minutos (los cambios automáticos lo tienen en cuenta). MIN: minutos por partido esta temporada. Espera: el papel que cree merecer; si juega mucho menos, baja su moral. Cansancio acumulado: se recupera con los días; si es alto, rinde menos y se lesiona más. Lo que hace cada jugador cuando está en pista (cuánto tira, desde dónde, cuánto defiende) se ajusta en su ficha, pestaña «Tendencias».</p>
+        <p className="muted small">Papel: titular, rotación, pocos minutos o fuera. Min. fijados: los que pusiste en el panel de minutos. MIN: minutos por partido esta temporada. Espera: el papel que cree merecer; si juega mucho menos, baja su moral. Cansancio acumulado: se recupera con los días; si es alto, rinde menos y se lesiona más. Lo que hace cada jugador cuando está en pista (cuánto tira, desde dónde, cuánto defiende) se ajusta en su ficha, pestaña «Tendencias».</p>
       </section>
 
       <div className="row">

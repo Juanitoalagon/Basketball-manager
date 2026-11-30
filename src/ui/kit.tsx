@@ -1,7 +1,7 @@
 /** Piezas comunes de la interfaz: datos asíncronos, tablas ordenables, pestañas y formatos. */
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { call } from '../db/client';
-import { COUNTRY_LABEL, CUPO_RULES, cupoOf } from '../core/names';
+import { COUNTRY_LABEL, CUPO_RULES, countryOf, cupoOf } from '../core/names';
 
 export const f0 = (x: number | null | undefined) => (x === null || x === undefined || !Number.isFinite(x) ? '—' : Math.round(x).toLocaleString('es-ES'));
 export const f1 = (x: number | null | undefined) => (x === null || x === undefined || !Number.isFinite(x) ? '—' : x.toLocaleString('es-ES', { minimumFractionDigits: 1, maximumFractionDigits: 1 }));
@@ -188,8 +188,8 @@ const CUPO_TXT = { NAC: ['NAC', 'Nacional (jugador de formación española)'], C
 export function CupoTag({ nationality, full }: { nationality: string; full?: boolean }) {
   const c = cupoOf(nationality);
   return (
-    <span className={`cupo ${c.toLowerCase()}`} title={`${CUPO_TXT[c][1]} · ${COUNTRY_LABEL[nationality] ?? nationality}`}>
-      {CUPO_TXT[c][0]}{full ? ` · ${COUNTRY_LABEL[nationality] ?? nationality}` : ''}
+    <span className={`cupo ${c.toLowerCase()}`} title={`${CUPO_TXT[c][1]} · ${COUNTRY_LABEL[countryOf(nationality)] ?? countryOf(nationality)}`}>
+      {CUPO_TXT[c][0]}{full ? ` · ${COUNTRY_LABEL[countryOf(nationality)] ?? countryOf(nationality)}` : ''}
     </span>
   );
 }

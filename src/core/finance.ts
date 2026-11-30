@@ -6,9 +6,10 @@
  *   ocupación = 0,5 + 0,2·(reputación − 60)/30 + 0,35·(% victorias − 0,5) + 0,05·(reputación rival − 60)/30   (entre 0,3 y 1)
  *   taquilla  = B · 0,0095 · ocupación / 0,7 · fase   (playoffs ×1,4, cruces europeos ×1,5, Europa ×1,1, Copa ×0,6 a cada uno)
  *   patrocinio = B · (0,06 + 0,10 · % victorias de la temporada)
- *   gastos     = B · 0,26
+ *   gastos     = B · 0,26 + cuerpo técnico (B · 0,015 por cada nivel por encima de 3, sumando los tres puestos)
  */
 import type { Db } from './schema';
+import { arenaOf, gateAdjust, staffExtraCost, staffOf } from './organization';
 
 const clamp = (x: number, a: number, b: number) => Math.max(a, Math.min(b, x));
 const STAGE: Record<string, number> = { regular: 1, grupos: 1.1, playoffs: 1.4, eliminatoria: 1.5, copa: 0.6 };
@@ -34,8 +35,10 @@ export function gateFor(db: Db, season: number, homeId: number, awayId: number, 
   const a = clubEcon(db, awayId);
   const one = (c: ClubEcon, opp: ClubEcon) => {
     if (c.base <= 0) return 0;
-    const fill = clamp(0.5 + (0.2 * (c.reputation - 60)) / 30 + 0.35 * (winPct(db, c.id, season) - 0.5) + (0.05 * (opp.reputation - 60)) / 30, 0.3, 1);
-    return Math.round((c.base * 0.0095 * fill) / 0.7 * (STAGE[stage] ?? 1) / 1000) * 1000;
+    const base = clamp(0.5 + (0.2 * (c.reputation - 60)) / 30 + 0.35 * (winPct(db, c.id, season) - 0.5) + (0.05 * (opp.reputation - 60)) / 30, 0.3, 1);
+    // v0.10: pabellón, precio de las entradas y afición.
+    const g = gateAdjust(arenaOf(db, c.id), base);
+    return Math.round((c.base * 0.0095 * g.fill * g.mult) / 0.7 * (STAGE[stage] ?? 1) / 1000) * 1000;
   };
   if (stage === 'copa') return { home: one(h, a), away: one(a, h) };
   return { home: one(h, a), away: 0 };
@@ -52,5 +55,6 @@ export function creditGate(db: Db, season: number, homeId: number, awayId: numbe
 export function seasonIncome(db: Db, clubId: number, season: number, base: number): { sponsor: number; costs: number; winPct: number } {
   const wp = winPct(db, clubId, season);
   if (base <= 0) return { sponsor: 0, costs: 0, winPct: wp };
-  return { sponsor: Math.round((base * (0.06 + 0.1 * wp)) / 1000) * 1000, costs: Math.round((base * 0.26) / 1000) * 1000, winPct: wp };
+  // Gastos fijos: un 26 % del presupuesto más el cuerpo técnico (v0.10).
+  return { sponsor: Math.round((base * (0.06 + 0.1 * wp)) / 1000) * 1000, costs: Math.round((base * 0.26 + staffExtraCost(staffOf(db, clubId), base)) / 1000) * 1000, winPct: wp };
 }

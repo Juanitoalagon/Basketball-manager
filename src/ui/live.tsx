@@ -6,9 +6,9 @@
  * Lo visual: una pista completa donde aparecen los tiros de los dos equipos (el último, resaltado),
  * la evolución del marcador y las caras de tus cinco en pista con su cansancio y sus faltas.
  */
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { COURT, CORNER_Y } from '../core/court';
-import { DEFAULT_DEFENSE, DEFAULT_TACTICS, DEF_SYS, OFF_SYS, type DefFocus, type DefSystem, type Defense, EV, type Intervention, type Level, type OffSystem, type Pace, type Snapshot, type Tactics } from '../core/engine';
+import { DEFAULT_DEFENSE, DEFAULT_TACTICS, DEF_SYS, OFF_SYS, type DefFocus, type DefSystem, type Defense, EV, type Intervention, PLAYS, type PlayKey, type Level, type OffSystem, type Pace, type Snapshot, type Tactics } from '../core/engine';
 import { COMP_INFO } from '../core/names';
 import { call } from '../db/client';
 import { Face, parseColors } from './Face';
@@ -365,6 +365,11 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
   const [auto, setAuto] = useState(true);
   const [err, setErr] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  // Momentos clave (v0.10): se para con 2 minutos y partido apretado, y en el último ataque.
+  const [clutchStop, setClutchStop] = useSticky('live.clutch', true);
+  const [moment, setMoment] = useState<string | null>(null);
+  const seenMoments = useRef(new Set<string>());
+  const prevCursor = useRef(0);
 
   useEffect(() => {
     setInfo(undefined);
@@ -382,6 +387,24 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
       }
     }).catch((e: Error) => setErr(e.message));
   }, [gameId]);
+  useEffect(() => {
+    seenMoments.current = new Set();
+    setMoment(null);
+  }, [gameId]);
+  useEffect(() => {
+    const was = prevCursor.current;
+    prevCursor.current = cursor;
+    if (!sim || !info || !clutchStop || cursor !== was + 1 || cursor >= sim.timeline.length - 1) return;
+    const t = sim.timeline[cursor]!;
+    const gap = Math.abs(t.score[0] - t.score[1]);
+    const k = t.period >= 4 && t.clock <= 24 && gap <= 3 ? `last-${t.period}` : t.period >= 4 && t.clock <= 120 && gap <= 5 ? `2min-${t.period}` : null;
+    if (k && !seenMoments.current.has(k)) {
+      seenMoments.current.add(k);
+      if (k.startsWith('last')) seenMoments.current.add(`2min-${t.period}`);
+      setPlaying(false);
+      setMoment(k);
+    }
+  }, [cursor, sim, info, clutchStop]);
   useEffect(() => {
     if (!info) return;
     void call<Sim>('liveSim', { interventions: ivs }).then(setSim).catch((e: Error) => setErr(e.message));
@@ -517,6 +540,19 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
     setPick(null);
   };
   const timeout = () => add({ kind: 'timeout' } as Intervention);
+  const myMargin = snap.score[side] - snap.score[other];
+  /** Decide el ayudante: perdiendo, tiempo muerto y balón a la estrella (y faltas al final); empatados o ganando, agotar posesión. */
+  const assistantCall = () => {
+    if (myMargin < 0) {
+      if (snap.tLeft[side] > 0) timeout();
+      add({ kind: 'play', play: 'estrella' } as Intervention);
+      add({ kind: 'clutch', foul: true, hold: false } as Intervention);
+    } else {
+      if (myMargin === 0 && snap.tLeft[side] > 0 && snap.clock <= 24) timeout();
+      add({ kind: 'play', play: myMargin === 0 ? 'estrella' : 'pnr' } as Intervention);
+      add({ kind: 'clutch', foul: false, hold: true } as Intervention);
+    }
+  };
   const setSpecial = (id: number, mode: 'negar' | 'dos' | null) => setDefense({ ...def, special: mode ? { id, mode } : null, mark: null });
 
   // Avisos del ayudante.
@@ -602,6 +638,7 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
               {SPEEDS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
             </select>
             <label className="kmode"><input type="checkbox" checked={keyMode} onChange={(e) => setKeyMode(e.target.checked)} /> Solo claves</label>
+            <label className="kmode"><input type="checkbox" checked={clutchStop} onChange={(e) => setClutchStop(e.target.checked)} /> Parar en los finales</label>
           </div>
         ) : (
           <div className="lh-ctl">
@@ -624,6 +661,25 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
         <Tabs<LTab> small value={curTab} onChange={setTab} options={tabs} />
       </div>
       {err && <p className="error">{err}</p>}
+      {moment && !finished && (
+        <MomentPanel
+          title={moment.startsWith('last') ? 'Último ataque' : 'Momento clave'}
+          situation={`Quedan ${clock(snap.clock)} y ${myMargin === 0 ? 'vais empatados' : myMargin > 0 ? `ganáis de ${myMargin}` : `perdéis de ${-myMargin}`}.`}
+          timeoutsLeft={snap.tLeft[side]}
+          players={court.map((id) => ({ id, name: shortName(people.get(id)?.name ?? '') }))}
+          onDecide={(d) => {
+            if (d.assistant) assistantCall();
+            else {
+              if (d.timeout) timeout();
+              if (d.play) add({ kind: 'play', play: d.play, target: d.target ?? undefined } as Intervention);
+              add({ kind: 'clutch', foul: d.foul, hold: d.hold } as Intervention);
+            }
+            setMoment(null);
+            setPlaying(true);
+          }}
+          onSkip={() => { setMoment(null); setPlaying(true); }}
+        />
+      )}
       {info.options.length > 1 && cursor === 0 && ivs.length === 0 && (
         <div className="gamepick">
           <span className="muted small">Hoy juegas {info.options.length} partidos. Elige cuál ver en directo (el otro se simula):</span>
@@ -696,6 +752,13 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
             add({ kind: 'defense', defense: d } as Intervention);
             if (nt.autoTimeout) add({ kind: 'autoTimeout', ...nt.autoTimeout } as Intervention);
           }} />
+          <section>
+            <h3>Próximo ataque</h3>
+            <p className="muted small">Una jugada diseñada para tu siguiente posesión. Justo después de un tiempo muerto sale mejor.</p>
+            <div className="segs wrap">
+              {(Object.keys(PLAYS) as PlayKey[]).map((k) => <button key={k} disabled={finished} title={PLAYS[k].hint} onClick={() => add({ kind: 'play', play: k } as Intervention)}>{PLAYS[k].label}</button>)}
+            </div>
+          </section>
           <section>
             <h3>Emparejamientos</h3>
             <p className="muted small">Quién defiende a quién (por defecto, tu mejor defensor sobre su mayor peligro). Negar el balón: recibe menos y tu defensor se cansa más. Dos contra uno: casi no tira, pero sus compañeros quedan liberados. En cada defensor ves su defensa exterior (E) e interior (I).</p>
@@ -822,6 +885,46 @@ function LivePresets({ clubId, disabled, onApply }: { clubId: number; disabled: 
       <h3>Planes</h3>
       <div className="segs wrap">
         {data.map((p) => <button key={p.slot} className={cur === p.slot ? 'on' : ''} disabled={disabled} onClick={() => { setCur(p.slot); onApply(p.tactics); }}>{p.name}</button>)}
+      </div>
+    </section>
+  );
+}
+
+/** Decisión en un final apretado: tiempo muerto, jugada (y para quién), faltas tácticas y agotar posesión. */
+function MomentPanel({ title, situation, timeoutsLeft, players, onDecide, onSkip }: {
+  title: string; situation: string; timeoutsLeft: number; players: { id: number; name: string }[];
+  onDecide: (d: { assistant?: boolean; timeout: boolean; play: PlayKey | null; target: number | null; foul: boolean; hold: boolean }) => void; onSkip: () => void;
+}) {
+  const [play, setPlay] = useState<PlayKey | null>('estrella');
+  const [target, setTarget] = useState<number | null>(null);
+  const [foul, setFoul] = useState(false);
+  const [hold, setHold] = useState(false);
+  return (
+    <section className="moment">
+      <h3>⏱️ {title}</h3>
+      <p>{situation}</p>
+      <div className="slot"><span className="sl">Jugada</span>
+        <select value={play ?? ''} onChange={(e) => setPlay((e.target.value || null) as PlayKey | null)} aria-label="Jugada">
+          <option value="">Sin jugada: ataque normal</option>
+          {(Object.keys(PLAYS) as PlayKey[]).map((k) => <option key={k} value={k}>{PLAYS[k].label}</option>)}
+        </select>
+      </div>
+      {play && (
+        <div className="slot"><span className="sl">Para</span>
+          <select value={target ?? ''} onChange={(e) => setTarget(e.target.value ? Number(e.target.value) : null)} aria-label="Para quién">
+            <option value="">El que mejor encaje</option>
+            {players.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+          </select>
+        </div>
+      )}
+      {play && <p className="muted small">{PLAYS[play].hint}.</p>}
+      <label className="row tight"><input type="checkbox" checked={foul} onChange={(e) => setFoul(e.target.checked)} /> Hacer faltas en el último minuto si vamos perdiendo</label>
+      <label className="row tight"><input type="checkbox" checked={hold} onChange={(e) => setHold(e.target.checked)} /> Agotar posesión (último tiro si empatamos)</label>
+      <div className="row">
+        <button disabled={timeoutsLeft <= 0} onClick={() => onDecide({ timeout: true, play, target, foul, hold })}>Tiempo muerto ({timeoutsLeft}) y jugada</button>
+        <button className="sec" onClick={() => onDecide({ timeout: false, play, target, foul, hold })}>Sin parar</button>
+        <button className="sec" onClick={() => onDecide({ assistant: true, timeout: false, play: null, target: null, foul: false, hold: false })}>Que decida el ayudante</button>
+        <button className="sec" onClick={onSkip}>Seguir sin cambios</button>
       </div>
     </section>
   );

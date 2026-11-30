@@ -3,13 +3,16 @@
  * Cada jornada se confirma en UNA transacción: si la app se cierra a mitad, la jornada se repite entera.
  */
 import { deflateSync, strToU8 } from 'fflate';
-import { ATTR_KEYS, type Attrs, type NewPlayer, type Pos, developAttrs, overall, makePotential } from './attributes';
+import { ATTR_KEYS, type Attrs, type NewPlayer, type Pos, developAttrs, overall, makePotential, capToPotential } from './attributes';
 import { BOX_FIELDS, type EngineTeam, type Intervention, type Level, type Role, type Tactics, type TendKey, simulateGame } from './engine';
 import { ROSTER_SIZE, TIER_QUALITY, generateProspect, generateRoster } from './generate';
 import { CUPO_RULES, REAL_CLUBS, cupoOf } from './names';
 import { computeAwards } from './awards';
 import { addFatigue, aiTactics, endLoans, evaluateObjectives, individualBonus, minutesDevelopment, recoverFatigue, setObjectives, updateChemistry, updateMorale } from './club';
 import { creditGate } from './finance';
+import { pressAfterDay } from './press';
+import { anniversary, crowdBoost, devFactor, evolveWorld, inductRetired, injuryFactor, injuryLength, recoveryBase, staffOf, updateFans } from './organization';
+import { type RosterPack, insertRealRoster } from './realpack';
 import { NBA, NCAA, collegeExit, leaguesRefill, progressFast, scheduleFast } from './leagues';
 import { addFreeAgents, addNews, assignClauses, ensureEconomy, offseason, rookieContract } from './market';
 import { INTENSITY, aiFillNeeds, isSpanishClub, positionNeeds, afterDay, fixRosterCupos, getTraining, scheduleEurope, setupWorld, trainingBonus, youthOffseason } from './world';
@@ -110,7 +113,7 @@ export function scheduleSeason(db: Db, season: number, seed: number) {
 }
 
 /** Crea un universo generado: Liga ACB y Primera FEB con 18 clubes ficticios cada una. */
-export function createUniverse(db: Db, opts: { name: string; seed: number; id: string }): UniverseInfo {
+export function createUniverse(db: Db, opts: { name: string; seed: number; id: string; pack?: RosterPack | null }): UniverseInfo {
   const rng = new Rng(opts.seed);
   const season = FIRST_SEASON;
   transaction(db, () => {
@@ -125,6 +128,12 @@ export function createUniverse(db: Db, opts: { name: string; seed: number; id: s
       db.exec('INSERT INTO club (id, name, short, city, country, reputation, budget, competition_id, cash) VALUES (?,?,?,?,?,?,?,?,?)', [
         id, c.name, c.short, c.city, 'ES', Math.round(50 + c.strength * 5 + (c.tier === 1 ? 20 : 0)), 0, c.tier, 0,
       ]);
+      // Plantilla real (si hay paquete y trae este club) o inventada.
+      const real = opts.pack?.clubs[c.short];
+      if (real && real.length >= 8) {
+        insertRealRoster(db, rng, id, real, season, used, opts.pack!.source);
+        return;
+      }
       const nums = new Set<number>();
       const roster = generateRoster(rng, { tier: c.tier, season, strength, used });
       fixRosterCupos(rng, roster, used);
@@ -137,6 +146,7 @@ export function createUniverse(db: Db, opts: { name: string; seed: number; id: s
     seasonSetup(db, season, null, new Rng(mixSeed(opts.seed, 4711)));
     db.exec("INSERT INTO settings(key, value) VALUES ('revision', '0') ON CONFLICT(key) DO UPDATE SET value = '0'");
     setSetting(db, 'econ', '2');
+    setSetting(db, 'youth', '2');
   });
   return getUniverse(db)!;
 }
@@ -237,6 +247,7 @@ export function loadTeam(db: Db, clubId: number, season: number, comp: number | 
         }
       : undefined,
     chemistry,
+    crowd: crowdBoost(db.rows<{ fans: number }>('SELECT fans FROM club WHERE id = ?', [clubId])[0]?.fans ?? 50),
     tactics: tac ? (JSON.parse(tac.data) as Tactics) : undefined,
     players: rows.map((r) => ({
       id: Number(r.id),
@@ -309,7 +320,17 @@ export function advanceDay(db: Db, opts: { interventions?: Intervention[]; liveG
     // Recuperación del cansancio por los días de calendario que pasan.
     const prevDate = u.game_day ? dateOfDay(season, u.game_day) : null;
     const nextDate = dateOfDay(season, next);
-    if (prevDate && nextDate) recoverFatigue(db, Math.round((Date.parse(nextDate) - Date.parse(prevDate)) / 86_400_000));
+    if (prevDate && nextDate) {
+      const days = Math.round((Date.parse(nextDate) - Date.parse(prevDate)) / 86_400_000);
+      recoverFatigue(db, days);
+      // Preparador físico: los clubes con uno mejor (o peor) que el normal se recuperan algo más (o menos).
+      if (days > 0) {
+        for (const c of db.rows<{ id: number }>('SELECT id FROM club WHERE competition_id IS NULL OR competition_id <= 2')) {
+          const k = recoveryBase(staffOf(db, c.id)) / 0.72;
+          if (Math.abs(k - 1) > 0.001) db.exec('UPDATE player SET fatigue = MIN(1, fatigue * ?) WHERE club_id = ? AND fatigue > 0.005', [Math.pow(k, days), c.id]);
+        }
+      }
+    }
 
     const games = db.rows<{ id: number; competition_id: number; stage: string; home_id: number; away_id: number; seed: number; series_id: number | null }>(
       "SELECT id, competition_id, stage, home_id, away_id, seed, series_id FROM game WHERE season = ? AND day = ? AND status = 'pendiente' ORDER BY id",
@@ -339,6 +360,8 @@ export function advanceDay(db: Db, opts: { interventions?: Intervention[]; liveG
     const stage = games.find((g) => g.competition_id <= 2)?.stage ?? games[0]?.stage ?? 'regular';
     let seasonOver = false;
     events.push(...afterDay(db, season, next, u.seed, stagesPlayed, compsPlayed));
+    pressAfterDay(db, season, next, userGames.map((x) => x.id), u.user_club_id);
+    anniversary(db, season, next, u.user_club_id);
     // Ligas extranjeras, NBA y NCAA: lo que toque hasta la fecha de hoy.
     if (nextDate) events.push(...progressFast(db, season, nextDate).slice(0, 4));
     if (stagesPlayed.has('playoffs')) {
@@ -401,16 +424,18 @@ function afterGame(db: Db, g: GameRow, r: ReturnType<typeof simulateGame>, userC
       [club],
     );
     updateMorale(db, club, won, inten.morale, userClub);
+    if (side === 0) updateFans(db, g.home_id, g.away_id, r.score[0] > r.score[1]);
+    const staff = staffOf(db, club);
     const fat = new Map(db.rows<{ id: number; fatigue: number }>('SELECT id, fatigue FROM player WHERE club_id = ?', [club]).map((x) => [x.id, x.fatigue]));
     roster.forEach((p) => {
       const box = r.box.get(p.id);
       const min = box ? box[0]! / 60 : 0;
       // El cansancio acumulado multiplica el riesgo de lesión (hasta ×2,2 reventado).
-      if (min > 0 && rng.chance(0.015 * inten.injury * (min / 30) * (1.25 - p.sta / 200) * (1 + 1.2 * (fat.get(p.id) ?? 0)))) {
+      if (min > 0 && rng.chance(0.015 * inten.injury * injuryFactor(staff) * (min / 30) * (1.25 - p.sta / 200) * (1 + 1.2 * (fat.get(p.id) ?? 0)))) {
         const total = INJURIES.reduce((a, x) => a + x[0], 0);
         let x = rng.next() * total;
         const inj = INJURIES.find((i) => (x -= i[0]) < 0) ?? INJURIES[0]!;
-        const games = rng.int(Math.max(1, Math.ceil(inj[1] / 2)), inj[1]);
+        const games = Math.max(1, Math.round(rng.int(Math.max(1, Math.ceil(inj[1] / 2)), inj[1]) * injuryLength(staff)));
         db.exec('UPDATE player SET injury_games = ?, injury = ? WHERE id = ?', [games, inj[2], p.id]);
         if (club === userClub || games >= 10) {
           const cname = db.rows<{ name: string }>('SELECT name FROM club WHERE id = ?', [club])[0]!.name;
@@ -619,7 +644,8 @@ export function startNewSeason(db: Db): { season: number; retired: number; prosp
     const mpgOf = new Map(db.rows<{ player_id: number; m: number }>('SELECT player_id, SUM(sec) / 60.0 / MAX(1, SUM(gp)) AS m FROM player_season_stats WHERE season = ? GROUP BY player_id', [old]).map((x) => [x.player_id, x.m]));
     const plans = new Map(db.rows<{ player_id: number; plan: string }>('SELECT player_id, plan FROM player_training').map((x) => [x.player_id, x.plan]));
 
-    const clubTraining = new Map(db.rows<{ id: number; facilities: number }>('SELECT id, facilities FROM club').map((c) => [c.id, { t: getTraining(db, c.id), facilities: c.facilities }]));
+    const clubTraining = new Map(db.rows<{ id: number; facilities: number }>('SELECT id, facilities FROM club').map((c) => [c.id, { t: getTraining(db, c.id), facilities: c.facilities, dev: devFactor(staffOf(db, c.id)) }]));
+    const retiredIds: number[] = [];
     const players = db.rows<Record<string, number | string | null>>(
       `SELECT p.id, p.birth_year, p.pos1, p.height_cm, p.potential, p.club_id, p.youth, a.* FROM player p
        JOIN player_attributes a ON a.player_id = p.id AND a.season = ? WHERE p.retired = 0`,
@@ -635,6 +661,7 @@ export function startNewSeason(db: Db): { season: number; retired: number; prosp
         db.exec('DELETE FROM lineup WHERE player_id = ?', [r.id]);
         db.exec('DELETE FROM contract WHERE player_id = ?', [r.id]);
         retired++;
+        retiredIds.push(Number(r.id));
         continue;
       }
       void tier;
@@ -642,7 +669,7 @@ export function startNewSeason(db: Db): { season: number; retired: number; prosp
       let next = developAttrs(rng, attrs, age, ovr, Number(r.potential));
       // Entrenamiento e instalaciones del club (o de la cantera).
       const ct = clubTraining.get(Number(r.club_id ?? r.youth ?? 0));
-      if (ct) next = trainingBonus(next, age, ct.t, ct.facilities, rng);
+      if (ct) next = trainingBonus(next, age, ct.t, ct.facilities, rng, ct.dev);
       // Plan individual (si lo tiene) y desarrollo según los minutos jugados.
       const plan = plans.get(Number(r.id));
       if (plan && ct) {
@@ -653,12 +680,16 @@ export function startNewSeason(db: Db): { season: number; retired: number; prosp
         }
       }
       if (r.club_id !== null) next = minutesDevelopment(next, r.pos1 as Pos, age, mpgOf.has(Number(r.id)) ? mpgOf.get(Number(r.id))! : 0, rng);
+      // El potencial es el techo: entrenar hace llegar antes, no pasarlo (margen de 1 punto).
+      next = capToPotential(attrs, next, r.pos1 as Pos, Number(r.height_cm), ovr, Number(r.potential));
       const nOvr = overall(next, r.pos1 as Pos, Number(r.height_cm));
       saveAttrs(db, Number(r.id), season, next, nOvr);
       const pot = age >= 27 ? nOvr : Math.max(nOvr, Number(r.potential));
       const est = makePotential(rng, nOvr, age);
       db.exec('UPDATE player SET potential = ?, potential_est = ? WHERE id = ?', [pot, Math.max(nOvr, Math.round((est.potentialEst + pot) / 2)), r.id]);
     }
+    // Salón de la fama y dorsales retirados de los que se acaban de retirar.
+    inductRetired(db, old, retiredIds, u.user_club_id, events);
     // Universitarios que acaban: draft NBA y agentes libres.
     collegeExit(db, old, season, rng, events);
     // Lesiones: el verano cura casi todo.
@@ -702,6 +733,7 @@ export function startNewSeason(db: Db): { season: number; retired: number; prosp
     refreshAiTactics(db, season, u.user_club_id, rng);
     updateChemistry(db, season);
     assignClauses(db);
+    evolveWorld(db, old, season, u.seed, u.user_club_id, events);
     bumpRevision(db);
     events.push(`${retired} jugadores se retiran y ${prospects} jóvenes suben de las canteras.`);
     return { season, retired, prospects, events };

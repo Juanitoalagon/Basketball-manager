@@ -517,3 +517,37 @@ table td, table th { font-variant-numeric: tabular-nums; }
 .summary .kv b { text-align: right; font-variant-numeric: tabular-nums; }
 .report .kv, .summary .kv { font-size: 0.9rem; font-weight: 400; }
 .report .kv b, .summary .kv b { font-weight: 700; }
+/* v0.10: minutos a mano */
+.mintotal { padding: 6px 10px; border-radius: 8px; background: var(--card2); margin: 4px 0 8px; font-variant-numeric: tabular-nums; }
+.mintotal.warnbox { border: 1px solid var(--warn); }
+.minlist li { display: flex; justify-content: space-between; align-items: center; gap: 6px; padding: 3px 0; border-bottom: 1px solid var(--line); }
+.minlist li.auto .mn { color: var(--muted); }
+.minlist .mn { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.minlist button { min-height: 38px; min-width: 40px; padding: 0 8px; }
+.minlist button.mv { min-width: 56px; font-weight: 700; font-variant-numeric: tabular-nums; }
+/* v0.10: momentos clave */
+.moment { border: 2px solid var(--accent); background: var(--me); }
+.moment h3 { margin-top: 0; }
+.moment .slot select { flex: 1; min-width: 0; }
+.moment label.row { flex-wrap: nowrap; align-items: center; gap: 10px; margin: 6px 0; }
+.moment label.row input { flex: none; width: 20px; height: 20px; }
+/* v0.10: prensa y crónica */
+.press li { padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 0.9rem; }
+.chronicle { border-left: 3px solid var(--accent2); }
+.chronicle p { margin: 4px 0 0; }
+/* v0.10: draft */
+.picks li { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.picks .pk { width: 28px; text-align: center; font-weight: 800; color: var(--accent); font-variant-numeric: tabular-nums; }
+.picks .pn { flex: 1; min-width: 0; }
+.picks .pv { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+/* v0.10: cuerpo técnico, pabellón e historia */
+.staffrow { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.staffrow .lvl { letter-spacing: 1px; color: var(--accent); min-width: 64px; text-align: center; }
+.staffrow button { min-height: 36px; min-width: 38px; }
+.staffrow > div { flex: 1; min-width: 0; }
+.staffrow > .row { flex: none; flex-wrap: nowrap; }
+.retnum { display: inline-block; margin: 2px 6px 2px 0; padding: 2px 8px; border-radius: 6px; background: var(--card2); border: 1px solid var(--line); font-weight: 800; }
+.retnum small { font-weight: 400; color: var(--muted); }
+.kvgrid { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; margin: 4px 0 8px; }
+.kvgrid span { color: var(--muted); }
+.kvgrid b { text-align: right; }

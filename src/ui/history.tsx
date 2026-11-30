@@ -5,6 +5,7 @@ import { COMP_INFO } from '../core/names';
 import { call } from '../db/client';
 import { Face } from './Face';
 import { CupoTag, Loading, type Nav, Tabs, f1, seasonLabel, shortName, useData, useSticky, Toast } from './kit';
+import { ClubLegends } from './legacy';
 import { eur } from './market';
 
 const AWARD_LABEL: Record<string, string> = {
@@ -130,6 +131,7 @@ export function ClubHistory({ clubId, nav }: { clubId: number; nav: Nav }) {
           <p className="muted small">Finalista: {data.titles.filter((t) => t.kind === 'finalista').map((t) => `${COMP_INFO[t.competition_id]?.short ?? ''} ${seasonLabel(t.season)}`).join(' · ')}</p>
         )}
       </section>
+      <ClubLegends clubId={clubId} nav={nav} />
       <section>
         <h3>Temporada a temporada</h3>
         {data.seasons.length === 0 ? <p className="muted">Sin partidos jugados todavía.</p> : (

@@ -67,6 +67,8 @@ export const TUNE = {
 };
 
 /** dfga/dfgm: tiros que defendió el jugador (como defensor asignado) y cuántos entraron. */
+/** Peso de cada minuto de desfase con los minutos fijados a mano (v0.10). */
+const MIN_K = 8;
 export const BOX_FIELDS = ['sec', 'pts', 'fgm2', 'fga2', 'fgm3', 'fga3', 'ftm', 'fta', 'orb', 'drb', 'ast', 'stl', 'blk', 'tov', 'pf', 'fd', 'blka', 'pm', 'dfga', 'dfgm'] as const;
 export type BoxField = (typeof BOX_FIELDS)[number];
 const F = Object.fromEntries(BOX_FIELDS.map((f, i) => [f, i])) as Record<BoxField, number>;
@@ -164,6 +166,8 @@ export interface EngineTeam {
   tactics?: Tactics;
   /** Química del equipo (0-100, 50 = normal). */
   chemistry?: number;
+  /** Ventaja extra en casa por el ánimo de la afición (logit, ±0,03). */
+  crowd?: number;
 }
 
 /** Reparto natural de tiros de un jugador según sus atributos (sin órdenes del entrenador). */
@@ -187,7 +191,22 @@ export type Intervention =
   | { at: number; side: 0 | 1; kind: 'auto'; on: boolean }
   | { at: number; side: 0 | 1; kind: 'defense'; defense: Defense }
   | { at: number; side: 0 | 1; kind: 'offense'; offense: OffSystem; pace: Pace }
-  | { at: number; side: 0 | 1; kind: 'autoTimeout'; on: boolean; run: number };
+  | { at: number; side: 0 | 1; kind: 'autoTimeout'; on: boolean; run: number }
+  | { at: number; side: 0 | 1; kind: 'play'; play: PlayKey; target?: number }
+  | { at: number; side: 0 | 1; kind: 'clutch'; foul: boolean; hold: boolean };
+
+/**
+ * Jugadas diseñadas (v0.10) para la siguiente posesión propia. Justo después de un tiempo muerto (2 posesiones
+ * o menos) suman +0,10 de logit al acierto; si no, +0,04. Las de tirador, bloqueo y poste llevan asistencia.
+ */
+export type PlayKey = 'tirador' | 'estrella' | 'poste' | 'pnr' | 'aclarado';
+export const PLAYS: Record<PlayKey, { label: string; hint: string }> = {
+  tirador: { label: 'Bloqueo para el tirador', hint: 'Indirectos para liberar a tu mejor tirador de tres (o al que elijas)' },
+  estrella: { label: 'Balón a la estrella', hint: 'Tu jugador de más uso ataca como prefiera' },
+  poste: { label: 'Balón al poste', hint: 'Juego interior para tu mejor poste bajo' },
+  pnr: { label: 'Pick and roll central', hint: 'Bloqueo directo: el manejador ataca el aro' },
+  aclarado: { label: 'Aclarado', hint: 'Todos abren el campo y el elegido juega uno contra uno' },
+};
 
 /** Foto del partido al empezar cada posesión (solo en directo). */
 export interface Snapshot {
@@ -428,6 +447,10 @@ export function simulateGame(home: EngineTeam, away: EngineTeam, seed: number, o
   /** Tiempos muertos que quedan en esta parte (FIBA: 2 en la primera, 3 en la segunda, 1 por prórroga). */
   const tLeft: [number, number] = [2, 2];
   const lastTO: [number, number] = [-99, -99];
+  /** Jugada diseñada para la siguiente posesión propia; faltas tácticas y agotar posesión en los finales. */
+  const playCall: [{ play: PlayKey; target?: number } | null, { play: PlayKey; target?: number } | null] = [null, null];
+  const foulMode = [false, false];
+  const holdMode = [false, false];
   /** Tras un tiempo muerto, unas posesiones de concentración extra. */
   const focusUntil: [number, number] = [-1, -1];
   let possIdx = 0;
@@ -457,13 +480,19 @@ export function simulateGame(home: EngineTeam, away: EngineTeam, seed: number, o
       if (target !== undefined && target !== null) {
         if (target <= 0) v -= 80;
         else {
+          // v0.10: control fuerte. Cada minuto por encima (o por debajo) de lo que le toca a estas alturas
+          // pesa 4 puntos; antes del salto, los de más minutos salen de titulares.
           const elapsed = Math.min(2400, (period - 1) * 600 + (600 - clock));
           const expected = (target * elapsed) / 2400;
-          v -= 0.9 * (l.box[F.sec]! / 60 - expected);
+          v -= MIN_K * (l.box[F.sec]! / 60 - expected) - 0.6 * (target - 20) * Math.max(0, 1 - elapsed / 300);
         }
       }
     }
-    return garbage() ? 100 - v - (1 - l.energy) * 40 : v;
+    // Con los minutos fijados a mano se respetan también en la basura (los de 0 minutos no salen).
+    const fixed = lu?.minutes && Object.keys(lu.minutes).length > 0;
+    // En la basura se invierten las prioridades (descansan los titulares), pero los marcados «fuera» o con 0 minutos siguen fuera.
+    const benched = lu && ((lu.roles[l.p.id] ?? 'rot') === 'fuera' || (lu.minutes?.[l.p.id] ?? 1) <= 0);
+    return garbage() && !fixed ? (benched ? v : 100 - v - (1 - l.energy) * 40) : v;
   };
 
   // Quinteto inicial: asignación voraz de los mejores a cada hueco.
@@ -679,6 +708,26 @@ export function simulateGame(home: EngineTeam, away: EngineTeam, seed: number, o
     let transition = transitionIn && rng.chance(Math.min(0.5, (T.transition + 0.003 * crash) * os.trans * pace.trans));
     let putbackBy: Live | null = null;
     let nsFoulDone = false;
+    // Jugada diseñada pedida para esta posesión.
+    const call = playCall[o];
+    playCall[o] = null;
+    const ato = !!call && possIdx - lastTO[o]! <= 2;
+    if (call) transition = false;
+    // Faltas tácticas: la defensa pierde de 1 a 8 en el último minuto y hace falta enseguida al peor tirador de libres.
+    if (foulMode[D.idx] && period >= 4 && clock <= 60 && clock > 0) {
+      const gap = score[o] - score[D.idx];
+      if (gap >= 1 && gap <= 8) {
+        spend(Math.min(clock, 2 + rng.next() * 3));
+        const fouled = O.court.reduce((a, b) => (b.r.ft < a.r.ft ? b : a));
+        const fouler = D.court.reduce((a, b) => (b.fouls < a.fouls ? b : a));
+        foul(D, fouler, fouled, false);
+        autoSubs(O);
+        autoSubs(D);
+        if (clock <= 0) return false;
+        if (freeThrows(O, D, fouled, 2) === 'end') return false;
+        shotClock = 14;
+      }
+    }
 
     for (let phase = 0; phase < 8; phase++) {
       if (clock <= 0) return false;
@@ -688,6 +737,12 @@ export function simulateGame(home: EngineTeam, away: EngineTeam, seed: number, o
       fitAdj = fitBonus(fitOf(o, 'off'), OFF_C[offSys[o]!]) - fitBonus(fitOf(D.idx, 'def'), DEF_C[dsys]);
       let dur = transition ? 3 + rng.next() * 4 : Math.min(shotClock - 0.5, Math.max(3, T.possSec * os.sec * pace.sec + (rng.next() + rng.next() + rng.next() - 1.5) * T.possSd * 1.4));
       if (putbackBy) dur = 1 + rng.next() * 2;
+      // Agotar posesión: empatados, para el último tiro; por delante, gastar toda la posesión.
+      if (holdMode[o] && period >= 4 && clock <= 35 && !putbackBy) {
+        const m = score[o] - score[1 - o];
+        if (m === 0 && clock - 1.5 <= shotClock - 0.5) dur = Math.max(1, clock - 1.5);
+        else if (m > 0) dur = Math.min(shotClock - 0.5, clock);
+      }
       let buzzer = false;
       if (dur >= clock) {
         dur = clock;
@@ -742,7 +797,10 @@ export function simulateGame(home: EngineTeam, away: EngineTeam, seed: number, o
 
       // Tiro
       const spW = (l: Live) => (sp && sp.id === l.p.id ? (sp.mode === 'dos' ? 0.45 : 0.62) : 1);
-      const shooter = putbackBy ?? weighted(rng, O.court, (l) => l.usageMult * spW(l) * Math.exp(T.usageK * os.usage * (eff(l, l.r.usage + l.d.uso) - 55)));
+      const setPlay = call && phase === 0 && !putbackBy ? call : null;
+      const best = (f: (l: Live) => number) => O.court.reduce((a, b) => (f(b) > f(a) ? b : a));
+      const chosen = setPlay ? O.court.find((l) => l.p.id === setPlay.target) ?? (setPlay.play === 'tirador' ? best((l) => l.r.three) : setPlay.play === 'poste' ? best((l) => l.r.post) : setPlay.play === 'pnr' ? best((l) => l.r.handle) : best((l) => l.r.usage)) : null;
+      const shooter = putbackBy ?? (chosen && rng.chance(0.85) ? chosen : null) ?? weighted(rng, O.court, (l) => l.usageMult * spW(l) * Math.exp(T.usageK * os.usage * (eff(l, l.r.usage + l.d.uso) - 55)));
       const slot = O.court.indexOf(shooter);
       const defender = M.get(shooter.p.id) ?? D.court[slot] ?? D.court[0]!;
       let kind: ShotKind;
@@ -757,12 +815,18 @@ export function simulateGame(home: EngineTeam, away: EngineTeam, seed: number, o
           w.mid *= 0.5;
         }
         kind = weighted(rng, ['rim', 'paint', 'mid', 'three'] as ShotKind[], (k) => w[k]);
+        if (setPlay && shooter === chosen) {
+          if (setPlay.play === 'tirador') kind = 'three';
+          else if (setPlay.play === 'poste') kind = 'paint';
+          else if (setPlay.play === 'pnr') kind = rng.chance(0.65) ? 'rim' : 'mid';
+          else if (setPlay.play === 'aclarado' && kind === 'paint') kind = 'mid';
+        }
       }
-      const corner = kind === 'three' && rng.chance(T.cornerShare + (shooter.r.three - 50) * 0.002);
+      const corner = kind === 'three' && rng.chance(T.cornerShare + (shooter.r.three - 50) * 0.002 + (setPlay?.play === 'tirador' ? 0.25 : 0));
       const others = O.court.filter((l) => l !== shooter);
       const teamPass = avg(others, (l) => l.r.pass + 0.5 * l.d.pase);
       const doubled = !!sp && sp.mode === 'dos' && sp.id !== shooter.p.id;
-      const assistedOpp = !putbackBy && rng.chance(sig(logit(T.assistOpp[kind]) + T.bAssist * (teamPass - 50) / 20 + os.ast + ds.ast + (doubled ? 0.25 : 0)));
+      const assistedOpp = !putbackBy && (!!setPlay && ['tirador', 'pnr', 'poste'].includes(setPlay.play) && shooter === chosen ? true : false) || !putbackBy && rng.chance(sig(logit(T.assistOpp[kind]) + T.bAssist * (teamPass - 50) / 20 + os.ast + ds.ast + (doubled ? 0.25 : 0)));
       const off = eff(shooter, kind === 'three' ? shooter.r.three : kind === 'mid' ? shooter.r.mid : kind === 'rim' ? shooter.r.rim : shooter.r.post);
       const help = avg(D.court, (l) => l.r.help);
       const rimP = Math.max(...D.court.map((l) => eff(l, l.r.rimProt)));
@@ -782,10 +846,11 @@ export function simulateGame(home: EngineTeam, away: EngineTeam, seed: number, o
       const clutch = period >= 4 && clock < 120 && Math.abs(margin) <= 6 ? 0.25 * (shooter.r.clutch - 50) / 50 : 0;
       let lg =
         logit(T.make[kind]) + T.bMake * (off - def) / 20 + (assistedOpp ? T.assistedBonus : -0.04) +
-        (transition ? T.transitionBonus : 0) + (o === 0 ? T.homeBonus : -T.homeBonus) + clutch +
+        (transition ? T.transitionBonus : 0) + (o === 0 ? T.homeBonus + (home.crowd ?? 0) : -T.homeBonus - (home.crowd ?? 0)) + clutch +
         (corner ? T.cornerBonus : 0) + (buzzer ? T.buzzerPenalty : 0) + (putbackBy ? 0.1 : 0) +
         (garbage() && margin > 0 ? T.garbageRelax : 0) - T.forcedShot * Math.log(planMult(O, kind) * (putbackBy ? 1 : shooter.usageMult)) - T.scoreRegression * Math.max(-25, Math.min(25, margin)) / 10 -
-        T.forcedShot * forced + markAdj + press.make + FOCUS_MAKE[dd.focus][kind] + 0.003 * avg(D.court, (l) => l.d.robo) + sysAdj;
+        T.forcedShot * forced + markAdj + press.make + FOCUS_MAKE[dd.focus][kind] + 0.003 * avg(D.court, (l) => l.d.robo) + sysAdj +
+        (setPlay && shooter === chosen ? (ato ? 0.1 : 0.04) : 0);
       const pFoul = sig(logit(T.shootFoul[kind]) + 0.4 * (shooter.r.foulDraw - 50) / 20 + 0.3 * (50 - defender.r.disc) / 20 + 0.008 * defender.d.defensa + (kind === 'rim' || kind === 'paint' ? 0.006 * avg(D.court, (l) => l.d.tapon) : 0));
       const fouled = !buzzer && rng.chance(pFoul);
       if (fouled) lg -= 0.55; // los tiros con falta entran menos
@@ -925,6 +990,11 @@ export function simulateGame(home: EngineTeam, away: EngineTeam, seed: number, o
           offSys[iv.side] = iv.offense;
           paces[iv.side] = iv.pace;
         } else if (iv.kind === 'autoTimeout') autoTO[iv.side] = { on: iv.on, run: iv.run };
+        else if (iv.kind === 'play') playCall[iv.side] = { play: iv.play, target: iv.target };
+        else if (iv.kind === 'clutch') {
+          foulMode[iv.side] = iv.foul;
+          holdMode[iv.side] = iv.hold;
+        }
       }
       autoTimeouts();
       if (timeline) {

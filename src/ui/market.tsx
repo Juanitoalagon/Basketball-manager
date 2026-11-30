@@ -7,11 +7,12 @@ import { cupoOf } from '../core/names';
 import { ATTRS, type AttrKey } from '../core/attributes';
 import { ARCHETYPES, type ArchetypeKey } from '../core/archetype';
 import { YouthReport } from './history';
+import { OrgPanel } from './org';
 import { ovrClass } from './screens';
 import { type Col, CupoTag, Loading, type Nav, notifyChange, posSort, shortName, useChangeTick, useSticky, Table, Tabs, f1, f2, mins, pc, pcRaw, seasonLabel, signed, useData } from './kit';
 
 export const eur = (x: number | null | undefined) =>
-  x === null || x === undefined ? '—' : Math.abs(x) >= 1e6 ? `${(x / 1e6).toLocaleString('es-ES', { maximumFractionDigits: 2 })} M€` : `${Math.round(x / 1000).toLocaleString('es-ES')} mil €`;
+  x === null || x === undefined ? '—' : Math.abs(x) < 500 ? '0 €' : Math.abs(x) >= 1e6 ? `${(x / 1e6).toLocaleString('es-ES', { maximumFractionDigits: 2 })} M€` : `${Math.round(x / 1000).toLocaleString('es-ES')} mil €`;
 const untilLabel = (y: number | null) => (y === null ? '—' : seasonLabel(y));
 
 type LoanOpt = { club_id: number; name: string; comp: number; rank: number; role: string; minutes: number; share: number };
@@ -572,8 +573,9 @@ export function FinanceScreen({ clubId, nav }: { clubId: number; nav: Nav }) {
           <div><div className="kv bad">−{eur(data.income.costs)}</div><div className="kk">Gastos fijos</div></div>
           <div><div className={`kv ${data.income.gate + data.income.sponsor - data.income.costs < 0 ? 'bad' : 'good'}`}>{eur(data.income.gate + data.income.sponsor - data.income.costs)}</div><div className="kk">Balance (sin premios)</div></div>
         </div>
-        <p className="muted small">Cada partido en casa deja taquilla: más con buena racha, rivales grandes y en playoffs. El patrocinio se cobra al final según las victorias y los gastos fijos son una cuarta parte del presupuesto. Lo que ganes así sube el presupuesto de la temporada siguiente; si pierdes dinero, baja.</p>
+        <p className="muted small">Cada partido en casa deja taquilla: más con buena racha, rivales grandes, afición contenta, pabellón grande y en playoffs. El patrocinio se cobra al final según las victorias y los gastos fijos son una cuarta parte del presupuesto (más o menos según tu cuerpo técnico). Lo que ganes así sube el presupuesto de la temporada siguiente; si pierdes dinero, baja.</p>
       </section>
+      <OrgPanel clubId={clubId} />
       {expiring.length > 0 && (
         <section>
           <h3>Contratos que terminan esta temporada</h3>

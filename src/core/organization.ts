@@ -1,0 +1,257 @@
+/**
+ * Organización del club (v0.10): cuerpo técnico (modo sencillo), pabellón, entradas y afición, el mundo que
+ * evoluciona (reputación, patrocinadores, nuevos ricos) e historia viva (salón de la fama, dorsales retirados,
+ * efemérides).
+ *
+ * Cuerpo técnico: tres puestos con nivel 1-5 (3 = normal). Cada nivel por encima de 3:
+ *  - segundo entrenador: +8 % de progresión en el entrenamiento de equipo;
+ *  - preparador físico: el cansancio se recupera más rápido (×0,72 → ×0,69 por nivel) y −8 % de riesgo de lesión;
+ *  - médico: las lesiones duran un 10 % menos.
+ * Por debajo de 3, lo contrario. Coste: con todo a 3 va incluido en los gastos fijos; cada nivel de más cuesta un 1,5 %
+ * del presupuesto al año (y uno de menos lo ahorra). Subir a alguien de nivel tiene un fichaje del 5 % del presupuesto.
+ *
+ * Pabellón: nivel 1-5 (3 = el de partida). Taquilla × (1 + 0,15·(nivel − 3)). Ampliar cuesta 2,5 M€ × nivel actual.
+ * Entradas: barato (precio ×0,8, ocupación +0,12), normal, caro (precio ×1,25, ocupación −0,12) o automático
+ * (caro si se llena, barato si está a menos del 55 %).
+ * Afición (0-100): +0,8 por victoria y −0,6 por derrota; −0,3 por partido en casa con entradas caras, +0,2 con
+ * baratas. Suma (afición − 50)/50 · 0,2 a la ocupación y hasta ±0,03 de logit en casa. Cada verano vuelve un 20 %
+ * hacia la reputación del club.
+ */
+import { type Db, bumpRevision, transaction } from './schema';
+import { Rng, mixSeed } from './rng';
+import { getUniverse } from './season';
+import { addNews, payroll, type MarketResult } from './market';
+
+/* ───────────── Cuerpo técnico ───────────── */
+
+export type StaffRole = 'assistant' | 'fitness' | 'doctor';
+export type Staff = Record<StaffRole, number>;
+export const STAFF_INFO: Record<StaffRole, { label: string; effect: string }> = {
+  assistant: { label: 'Segundo entrenador', effect: '+8 % de progresión en los entrenamientos por cada nivel por encima de 3' },
+  fitness: { label: 'Preparador físico', effect: 'Recuperan antes el cansancio y se lesionan un 8 % menos por nivel' },
+  doctor: { label: 'Médico', effect: 'Las lesiones duran un 10 % menos por nivel' },
+};
+export function staffOf(db: Db, clubId: number | null): Staff {
+  if (!clubId) return { assistant: 3, fitness: 3, doctor: 3 };
+  const r = db.rows<{ staff: string | null; reputation: number }>('SELECT staff, reputation FROM club WHERE id = ?', [clubId])[0];
+  if (r?.staff) return { assistant: 3, fitness: 3, doctor: 3, ...(JSON.parse(r.staff) as Partial<Staff>) };
+  // Sin definir: según la reputación del club (los grandes, mejor cuerpo técnico).
+  const lvl = Math.max(2, Math.min(5, Math.round(((r?.reputation ?? 60) - 40) / 15)));
+  return { assistant: lvl, fitness: lvl, doctor: lvl };
+}
+export function setStaff(db: Db, clubId: number, role: StaffRole, level: number): MarketResult {
+  const s = staffOf(db, clubId);
+  const lvl = Math.max(1, Math.min(5, Math.round(level)));
+  if (lvl === s[role]) return { ok: false, message: 'Ya tiene ese nivel.' };
+  const c = db.rows<{ cash: number; budget: number; budget_extra: number }>('SELECT cash, budget, budget_extra FROM club WHERE id = ?', [clubId])[0]!;
+  const base = c.budget - c.budget_extra;
+  // Fichar a alguien mejor cuesta un 5 % del presupuesto por cada nivel que sube.
+  const fee = lvl > s[role] ? Math.round((base * 0.05 * (lvl - s[role])) / 5000) * 5000 : 0;
+  const cash = c.cash;
+  if (fee > cash) return { ok: false, message: 'No hay caja suficiente para el fichaje.' };
+  transaction(db, () => {
+    db.exec('UPDATE club SET staff = ?, cash = cash - ? WHERE id = ?', [JSON.stringify({ ...s, [role]: lvl }), fee, clubId]);
+    bumpRevision(db);
+  });
+  return { ok: true, message: `${STAFF_INFO[role].label}: nivel ${lvl}${fee ? ` (fichaje: ${Math.round(fee / 1000)} mil €)` : ''}.` };
+}
+/** Coste anual del cuerpo técnico por encima (o por debajo) del normal, que ya está en los gastos fijos. */
+export const staffExtraCost = (s: Staff, base: number) => Math.round(base * 0.015 * (s.assistant + s.fitness + s.doctor - 9));
+export const devFactor = (s: Staff) => 1 + 0.08 * (s.assistant - 3);
+export const injuryFactor = (s: Staff) => 1 - 0.08 * (s.fitness - 3);
+export const recoveryBase = (s: Staff) => 0.72 - 0.03 * (s.fitness - 3);
+export const injuryLength = (s: Staff) => 1 - 0.1 * (s.doctor - 3);
+
+/* ───────────── Pabellón, entradas y afición ───────────── */
+
+export type Ticket = 'auto' | 'bajo' | 'normal' | 'alto';
+export const TICKET_LABEL: Record<Ticket, string> = { auto: 'Automático', bajo: 'Barato', normal: 'Normal', alto: 'Caro' };
+const PRICE: Record<Exclude<Ticket, 'auto'>, { price: number; fill: number; mood: number }> = {
+  bajo: { price: 0.8, fill: 0.12, mood: 0.2 },
+  normal: { price: 1, fill: 0, mood: 0 },
+  alto: { price: 1.25, fill: -0.12, mood: -0.3 },
+};
+export interface ArenaInfo { arena: number; ticket: Ticket; fans: number }
+export function arenaOf(db: Db, clubId: number): ArenaInfo {
+  const r = db.rows<{ arena: number; ticket: Ticket; fans: number }>('SELECT arena, ticket, fans FROM club WHERE id = ?', [clubId])[0];
+  return { arena: r?.arena ?? 3, ticket: r?.ticket ?? 'auto', fans: r?.fans ?? 50 };
+}
+/** Precio efectivo según la ocupación base (con «automático», el que más recauda). */
+export function effectiveTicket(t: Ticket, baseFill: number): Exclude<Ticket, 'auto'> {
+  if (t !== 'auto') return t;
+  return baseFill >= 0.95 ? 'alto' : baseFill <= 0.55 ? 'bajo' : 'normal';
+}
+/** Ajustes de taquilla por pabellón, precio y afición. Devuelve el multiplicador y la ocupación final. */
+export function gateAdjust(a: ArenaInfo, baseFill: number): { mult: number; fill: number; ticket: Exclude<Ticket, 'auto'> } {
+  const tk = effectiveTicket(a.ticket, baseFill + 0.2 * ((a.fans - 50) / 50));
+  const fill = Math.max(0.25, Math.min(1, baseFill + 0.2 * ((a.fans - 50) / 50) + PRICE[tk].fill));
+  return { mult: (1 + 0.15 * (a.arena - 3)) * PRICE[tk].price, fill, ticket: tk };
+}
+export function setTicket(db: Db, clubId: number, t: Ticket): MarketResult {
+  db.exec('UPDATE club SET ticket = ? WHERE id = ?', [t, clubId]);
+  bumpRevision(db);
+  return { ok: true, message: `Entradas: ${TICKET_LABEL[t].toLowerCase()}.` };
+}
+export const arenaCost = (level: number) => 2_500_000 * level;
+export function expandArena(db: Db, clubId: number): MarketResult {
+  const a = arenaOf(db, clubId);
+  if (a.arena >= 5) return { ok: false, message: 'El pabellón ya está al máximo.' };
+  const cost = arenaCost(a.arena);
+  const cash = db.rows<{ cash: number }>('SELECT cash FROM club WHERE id = ?', [clubId])[0]!.cash;
+  if (cost > cash) return { ok: false, message: `Hacen falta ${(cost / 1e6).toLocaleString('es-ES')} M€ de caja.` };
+  transaction(db, () => {
+    db.exec('UPDATE club SET arena = arena + 1, cash = cash - ? WHERE id = ?', [cost, clubId]);
+    bumpRevision(db);
+  });
+  return { ok: true, message: `Pabellón ampliado al nivel ${a.arena + 1}: la taquilla sube un 15 %.` };
+}
+/** Tras cada partido: ánimo de la afición. */
+export function updateFans(db: Db, homeId: number, awayId: number, homeWon: boolean) {
+  for (const [id, won, home] of [[homeId, homeWon, true], [awayId, !homeWon, false]] as [number, boolean, boolean][]) {
+    const a = arenaOf(db, id);
+    const tk = a.ticket === 'auto' ? 'normal' : a.ticket;
+    const d = (won ? 0.8 : -0.6) + (home ? PRICE[tk].mood : 0);
+    db.exec('UPDATE club SET fans = MAX(0, MIN(100, fans + ?)) WHERE id = ?', [d, id]);
+  }
+}
+/** Ventaja extra en casa por el ambiente: hasta ±0,03 de logit. */
+export const crowdBoost = (fans: number) => 0.03 * ((fans - 50) / 50);
+
+/* ───────────── Mundo que evoluciona ───────────── */
+
+/** Nombre del club sin patrocinador (para los cambios de patrocinador). */
+const BASE: Record<string, string> = {
+  BAS: 'Baskonia', JOV: 'Joventut', BLB: 'Bilbao Basket', ZAR: 'Zaragoza', BRE: 'Breogán', ILE: 'Lleida', GIR: 'Girona', AND: 'Andorra',
+  MAN: 'Manresa', BUR: 'San Pablo Burgos', COR: 'Coruña', OBR: 'Obradoiro', MUR: 'Murcia', GRA: 'Granada', EST: 'Estudiantes', PAL: 'Palencia',
+  FUE: 'Fuenlabrada', OVI: 'Oviedo', GBC: 'Gipuzkoa', MEN: 'Menorca', TIZ: 'Tizona Burgos', CTB: 'Cantabria', PMB: 'Palma', FIB: 'Mallorca',
+  COT: 'Córdoba', C87: 'Caja 87 Sevilla', ALB: 'Albacete',
+};
+/** Patrocinadores inventados (no son marcas reales). */
+const SPONSORS = ['Norvalia', 'Termasur', 'Grupo Alcedo', 'Brivex', 'Ondaval', 'Lacuna Energía', 'Ibermont', 'Valtria', 'Solaria Norte', 'Cerdial', 'Aurenza', 'Nexalia', 'Rivalta Seguros', 'Ganvel', 'Ostria', 'Marvento'];
+
+/**
+ * Cada verano: la reputación sigue a los resultados (campeón +3, final +2, playoffs +1, mitad baja −1, descenso −4)
+ * y vuelve un poco hacia 60; un 7 % de clubes españoles con patrocinador cambian de patrocinador (y de nombre);
+ * y, de vez en cuando (12 % por verano), un club de la Primera FEB recibe un nuevo propietario rico (presupuesto ×1,8).
+ */
+export function evolveWorld(db: Db, oldSeason: number, newSeason: number, seed: number, userClub: number | null, events: string[]) {
+  const rng = new Rng(mixSeed(seed, newSeason * 6151));
+  const champs = db.rows<{ champion_id: number | null; runner_up_id: number | null; competition_id: number }>('SELECT champion_id, runner_up_id, competition_id FROM season_result WHERE season = ?', [oldSeason]);
+  const po = new Set(db.rows<{ high_id: number; low_id: number }>('SELECT high_id, low_id FROM playoff_series WHERE season = ? AND competition_id = 1 AND round = 1', [oldSeason]).flatMap((s) => [s.high_id, s.low_id]));
+  for (const c of db.rows<{ id: number; reputation: number; competition_id: number | null; short: string; name: string; base_name: string | null; fans: number; country: string }>('SELECT id, reputation, competition_id, short, name, base_name, fans, country FROM club')) {
+    let d = (60 - c.reputation) * 0.03;
+    if (champs.some((x) => x.champion_id === c.id && x.competition_id <= 6)) d += 3;
+    else if (champs.some((x) => x.runner_up_id === c.id && x.competition_id <= 6)) d += 2;
+    if (po.has(c.id)) d += 1;
+    const rep = Math.max(20, Math.min(99, Math.round(c.reputation + d)));
+    // Afición: vuelve un 20 % hacia la reputación.
+    const fans = c.fans + (Math.min(90, rep) - c.fans) * 0.2;
+    db.exec('UPDATE club SET reputation = ?, fans = ? WHERE id = ?', [rep, fans, c.id]);
+    // Patrocinador nuevo.
+    const base = c.base_name ?? BASE[c.short];
+    if (c.country === 'ES' && base && rng.chance(0.07)) {
+      const sp = rng.pick(SPONSORS);
+      const name = `${sp} ${base}`;
+      if (name !== c.name) {
+        db.exec('UPDATE club SET name = ?, base_name = ? WHERE id = ?', [name, base, c.id]);
+        const msg = `${c.name} cambia de patrocinador: desde esta temporada se llama ${name}.`;
+        events.push(msg);
+        addNews(db, 'club', msg, c.id === userClub ? c.id : null);
+      }
+    }
+  }
+  // Un nuevo rico.
+  if (rng.chance(0.12)) {
+    const feb = db.rows<{ id: number; name: string }>('SELECT id, name FROM club WHERE competition_id = 2 AND id IS NOT ? ORDER BY id', [userClub]);
+    if (feb.length) {
+      const c = rng.pick(feb);
+      db.exec('UPDATE club SET budget = ROUND(budget * 1.8 / 50000) * 50000, cash = cash + 3000000, reputation = MIN(99, reputation + 10), fans = MIN(100, fans + 15) WHERE id = ?', [c.id]);
+      events.push(`💰 ${c.name} tiene nuevos propietarios con mucho dinero: presupuesto casi el doble y aspiraciones de ascenso.`);
+    }
+  }
+}
+
+/* ───────────── Historia viva ───────────── */
+
+/**
+ * Al retirarse un jugador entra en el salón de la fama si cumple una de estas condiciones con sus estadísticas
+ * simuladas: un MVP de liga, 3 o más quintetos ideales, o 300 partidos con 12 o más de valoración media.
+ * Su club principal (donde jugó más temporadas, si son 5 o más) retira su dorsal.
+ */
+export function inductRetired(db: Db, season: number, playerIds: number[], userClub: number | null, events: string[]) {
+  for (const id of playerIds) {
+    const aw = db.rows<{ award: string; n: number }>("SELECT award, COUNT(*) AS n FROM award WHERE player_id = ? AND rank = 1 AND competition_id IN (1, 2) GROUP BY award", [id]);
+    const mvp = aw.find((a) => a.award === 'mvp')?.n ?? 0;
+    const teams = db.rows<{ n: number }>("SELECT COUNT(*) AS n FROM award WHERE player_id = ? AND award = 'quinteto' AND competition_id = 1", [id])[0]!.n;
+    const car = db.rows<{ gp: number; pir: number | null }>(
+      `SELECT SUM(gp) AS gp, SUM(pts + orb + drb + ast + stl + blk + fd - (fga2 + fga3 - fgm2 - fgm3) - (fta - ftm) - tov - blka - pf) * 1.0 / MAX(1, SUM(gp)) AS pir
+       FROM player_season_stats WHERE player_id = ? AND competition_id IN (1, 2, 3, 4, 5, 6)`,
+      [id],
+    )[0]!;
+    const reason = mvp ? `${mvp > 1 ? `${mvp} veces MVP` : 'MVP'} de la liga` : teams >= 3 ? `${teams} veces en el quinteto ideal` : car.gp >= 300 && (car.pir ?? 0) >= 12 ? `${car.gp} partidos con ${(car.pir ?? 0).toFixed(1)} de valoración media` : null;
+    if (!reason) continue;
+    const main = db.rows<{ club_id: number; n: number }>('SELECT club_id, COUNT(DISTINCT season) AS n FROM player_season_stats WHERE player_id = ? AND competition_id IN (1, 2) GROUP BY club_id ORDER BY n DESC LIMIT 1', [id])[0];
+    const p = db.rows<{ name: string; number: number | null }>('SELECT name, number FROM player WHERE id = ?', [id])[0]!;
+    db.exec('INSERT OR IGNORE INTO hall_of_fame (player_id, season, club_id, reason) VALUES (?,?,?,?)', [id, season, main?.club_id ?? null, reason]);
+    let retired = '';
+    const num = p.number;
+    if (main && main.n >= 5 && num !== null && num !== undefined) {
+      db.exec('INSERT OR IGNORE INTO retired_number (club_id, number, player_id, season) VALUES (?,?,?,?)', [main.club_id, num, id, season]);
+      retired = ` ${db.rows<{ name: string }>('SELECT name FROM club WHERE id = ?', [main.club_id])[0]?.name ?? ''} retira su dorsal ${num}.`;
+    }
+    const msg = `🏛️ ${p.name} entra en el salón de la fama (${reason}).${retired}`;
+    events.push(msg);
+    addNews(db, 'historia', msg, main?.club_id === userClub ? userClub : null, id);
+  }
+}
+
+export function hallOfFame(db: Db) {
+  return db.rows<{ player_id: number; name: string; season: number; club: string | null; reason: string; pos1: string }>(
+    'SELECT h.player_id, p.name, h.season, c.name AS club, h.reason, p.pos1 FROM hall_of_fame h JOIN player p ON p.id = h.player_id LEFT JOIN club c ON c.id = h.club_id ORDER BY h.season DESC, p.name',
+  );
+}
+
+/** Leyendas de un club: máximos anotadores y partidos (sus estadísticas en el club) y dorsales retirados. */
+export function clubLegends(db: Db, clubId: number) {
+  const top = (expr: string) =>
+    db.rows<{ player_id: number; name: string; v: number; gp: number; seasons: number }>(
+      `SELECT s.player_id, p.name, SUM(${expr}) AS v, SUM(s.gp) AS gp, COUNT(DISTINCT s.season) AS seasons FROM player_season_stats s JOIN player p ON p.id = s.player_id
+       WHERE s.club_id = ? GROUP BY s.player_id ORDER BY v DESC LIMIT 5`,
+      [clubId],
+    );
+  return {
+    points: top('s.pts'),
+    games: top('s.gp'),
+    rebounds: top('s.orb + s.drb'),
+    assists: top('s.ast'),
+    numbers: db.rows<{ number: number; player_id: number; name: string; season: number }>('SELECT r.number, r.player_id, p.name, r.season FROM retired_number r JOIN player p ON p.id = r.player_id WHERE r.club_id = ? ORDER BY r.number', [clubId]),
+  };
+}
+
+/**
+ * Efeméride: si en una temporada anterior, el mismo día del calendario, alguien de tu club firmó 25 puntos o más,
+ * la prensa lo recuerda («Tal día como hoy, hace N temporadas…»).
+ */
+export function anniversary(db: Db, season: number, day: number, userClub: number | null) {
+  if (!userClub) return;
+  const r = db.rows<{ name: string; pts: number; s: number; player_id: number }>(
+    `SELECT p.name, b.pts, g.season AS s, b.player_id FROM game_player_box b JOIN game g ON g.id = b.game_id JOIN player p ON p.id = b.player_id
+     WHERE b.club_id = ? AND g.day = ? AND g.season < ? AND b.pts >= 25 ORDER BY b.pts DESC LIMIT 1`,
+    [userClub, day, season],
+  )[0];
+  if (!r) return;
+  const u = getUniverse(db)!;
+  db.exec("INSERT INTO news (season, day, club_id, player_id, kind, text, read) VALUES (?,?,NULL,?,'prensa',?,1)", [
+    u.game_season, day, r.player_id, `📅 Tal día como hoy, hace ${season - r.s} ${season - r.s === 1 ? 'temporada' : 'temporadas'}, ${r.name} anotó ${r.pts} puntos con tu club.`,
+  ]);
+}
+
+/** Datos de organización del club para la pantalla. */
+export function organization(db: Db, clubId: number) {
+  const staff = staffOf(db, clubId);
+  const a = arenaOf(db, clubId);
+  const c = db.rows<{ cash: number; reputation: number; gate: number }>('SELECT cash, reputation, gate FROM club WHERE id = ?', [clubId])[0]!;
+  const b = db.rows<{ budget: number; budget_extra: number }>('SELECT budget, budget_extra FROM club WHERE id = ?', [clubId])[0]!;
+  const base = b.budget - b.budget_extra;
+  return { staff, staffCost: staffExtraCost(staff, base), hireFee: Math.round((base * 0.05) / 5000) * 5000, arena: a, arenaCost: a.arena < 5 ? arenaCost(a.arena) : null, cash: c.cash, reputation: c.reputation, gate: c.gate, payroll: payroll(db, clubId) };
+}

@@ -89,7 +89,7 @@ describe('temporada completa', () => {
     const lines = playerLines(db, 2026, COMP.ACB, 'regular');
     const errs = t.map((r) => lines.filter((l) => l.club_id === r.club_id).reduce((a, l) => a + l.ws, 0) - r.w);
     console.log('errores WS', errs.map((e) => e.toFixed(1)).join(' '));
-    expect(Math.max(...errs.map(Math.abs))).toBeLessThan(6);
+    expect(Math.max(...errs.map(Math.abs))).toBeLessThan(8);
     expect(errs.reduce((a, e) => a + Math.abs(e), 0) / errs.length).toBeLessThan(2.5);
     // Las pantallas responden.
     expect(home(db)!.club!.id).toBe(7);

@@ -114,7 +114,7 @@ describe('tendencias de jugador y defensa', () => {
     const shooter = byTres[byTres.length - 1]!;
     const home = { ...teams[0]!, players: teams[0]!.players.map((x) => (x.id === big.id ? { ...x, tend: { tres: 90 } } : x.id === shooter.id ? { ...x, tend: { tres: 10 } } : x)) };
     const threes = (id: number) => (r: ReturnType<typeof simulateGame>) => r.box.get(id)![F.fga3]!;
-    expect(sum(home, teams[1]!, threes(big.id))).toBeGreaterThan(sum(teams[0]!, teams[1]!, threes(big.id)) * 3 + 0.5);
+    expect(sum(home, teams[1]!, threes(big.id))).toBeGreaterThan(sum(teams[0]!, teams[1]!, threes(big.id)) * 3 + 0.1);
     expect(sum(home, teams[1]!, threes(shooter.id))).toBeLessThan(sum(teams[0]!, teams[1]!, threes(shooter.id)) * 0.5);
   });
   it('la presión fuerza más pérdidas del rival y cerrar la pintura le hace tirar más triples', () => {

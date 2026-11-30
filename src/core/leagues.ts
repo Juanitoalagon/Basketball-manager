@@ -515,20 +515,36 @@ export function collegeExit(db: Db, oldSeason: number, newSeason: number, rng: R
     db.exec('UPDATE player SET club_id = NULL, number = NULL WHERE id = ?', [r.id]);
     db.exec("INSERT INTO transfer (season, day, player_id, from_club, to_club, fee, salary, until, kind) VALUES (?,0,?,?,NULL,0,NULL,NULL,'universidad')", [newSeason, r.id, r.club_id]);
   }
-  // Draft: orden inverso a la clasificación de la NBA; solo entran los que tienen nivel de NBA (58 o más).
-  const order = standings(db, oldSeason, NBA).map((t) => t.club_id).reverse();
+  // Draft: orden inverso a la clasificación de la NBA, con lotería para las 4 primeras elecciones entre los 14 peores
+  // (pesos 140, 140, 140, 125, 105, 90, 75, 60, 45, 30, 20, 15, 10 y 5). Solo entran los de nivel NBA (58 o más).
+  const inverse = standings(db, oldSeason, NBA).map((t) => t.club_id).reverse();
+  const W = [140, 140, 140, 125, 105, 90, 75, 60, 45, 30, 20, 15, 10, 5];
+  const lottery = inverse.slice(0, 14);
+  const top: number[] = [];
+  for (let k = 0; k < 4 && lottery.length; k++) {
+    const pool = lottery.map((c) => ({ c, w: W[inverse.indexOf(c)] ?? 1 }));
+    const total = pool.reduce((a, x) => a + x.w, 0);
+    let r = rng.next() * total;
+    const hit = pool.find((x) => (r -= x.w) <= 0) ?? pool[0]!;
+    top.push(hit.c);
+    lottery.splice(lottery.indexOf(hit.c), 1);
+  }
+  const order = [...top, ...inverse.filter((c) => !top.includes(c))];
   const pool = out.filter((r) => r.ovr >= 58);
   const picks: string[] = [];
+  let pickNo = 0;
   for (let round = 0; round < 2; round++) {
     for (const club of order) {
       const size = db.rows<{ n: number }>('SELECT COUNT(*) AS n FROM player WHERE club_id = ? AND retired = 0', [club])[0]!.n;
       if (size >= 15 || !pool.length) continue;
       const p = pool.shift()!;
+      pickNo++;
       const nums = new Set(db.rows<{ number: number }>('SELECT number FROM player WHERE club_id = ? AND number IS NOT NULL', [club]).map((x) => x.number));
       const salary = Math.max(600_000, Math.round(1_200_000 * Math.exp((p.ovr - 62) * 0.08) / 10_000) * 10_000);
       db.exec('UPDATE player SET club_id = ?, number = ?, morale = MAX(morale, 75) WHERE id = ?', [club, freeNumber(rng, nums), p.id]);
       db.exec('INSERT OR REPLACE INTO contract (player_id, club_id, salary, until) VALUES (?,?,?,?)', [p.id, club, salary, newSeason + 3]);
       db.exec("INSERT INTO transfer (season, day, player_id, from_club, to_club, fee, salary, until, kind) VALUES (?,0,?,NULL,?,0,?,?,'draft')", [newSeason, p.id, club, salary, newSeason + 3]);
+      db.exec('INSERT OR REPLACE INTO draft_pick (season, pick, club_id, player_id, ovr, potential, age, from_club) VALUES (?,?,?,?,?,?,?,?)', [newSeason, pickNo, club, p.id, p.ovr, p.potential_est, newSeason - p.birth_year, p.club_id]);
       if (picks.length < 3) picks.push(p.name);
     }
   }
@@ -558,4 +574,22 @@ export function leaguesRefill(db: Db, season: number, rng: Rng): void {
       n++;
     }
   }
+}
+
+/** Draft de una temporada: elecciones en orden y universitarios que no fueron elegidos (agentes libres). */
+export function draftView(db: Db, season?: number) {
+  const seasons = db.rows<{ s: number }>('SELECT DISTINCT season AS s FROM draft_pick ORDER BY season DESC').map((r) => r.s);
+  const s = season ?? seasons[0] ?? 0;
+  const picks = db.rows<{ pick: number; club_id: number; club: string; short: string; player_id: number; name: string; pos1: string; ovr: number; potential: number; age: number; college: string | null; nationality: string }>(
+    `SELECT d.pick, d.club_id, c.name AS club, c.short, d.player_id, p.name, p.pos1, d.ovr, d.potential, d.age, f.name AS college, p.nationality
+     FROM draft_pick d JOIN club c ON c.id = d.club_id JOIN player p ON p.id = d.player_id LEFT JOIN club f ON f.id = d.from_club WHERE d.season = ? ORDER BY d.pick`,
+    [s],
+  );
+  const undrafted = db.rows<{ player_id: number; name: string; pos1: string; ovr: number; potential_est: number; college: string | null; club_id: number | null }>(
+    `SELECT t.player_id, p.name, p.pos1, a.ovr, p.potential_est, f.name AS college, p.club_id FROM transfer t JOIN player p ON p.id = t.player_id
+     JOIN player_attributes a ON a.player_id = p.id AND a.season = ? LEFT JOIN club f ON f.id = t.from_club
+     WHERE t.kind = 'universidad' AND t.season = ? AND t.player_id NOT IN (SELECT player_id FROM draft_pick WHERE season = ?) ORDER BY a.ovr DESC LIMIT 40`,
+    [s, s, s],
+  );
+  return { seasons, season: s, picks, undrafted };
 }

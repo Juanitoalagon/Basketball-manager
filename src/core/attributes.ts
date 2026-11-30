@@ -119,7 +119,9 @@ export interface NewPlayer {
 
 /** Potencial real (oculto) según edad; el estimado lleva ruido de ojeador. */
 export function makePotential(rng: Rng, ovr: number, age: number): { potential: number; potentialEst: number } {
-  const growth = age <= 19 ? 10 + rng.int(0, 16) : age <= 21 ? 6 + rng.int(0, 12) : age <= 23 ? 2 + rng.int(0, 8) : age <= 26 ? rng.int(0, 4) : 0;
+  // v0.10: menos crecimiento (antes 10-26 puntos a los 19). Un 5 % de los jóvenes son joyas con +10.
+  const gem = age <= 21 && rng.chance(0.05) ? 10 : 0;
+  const growth = (age <= 19 ? 6 + rng.int(0, 12) : age <= 21 ? 3 + rng.int(0, 9) : age <= 23 ? 1 + rng.int(0, 5) : age <= 26 ? rng.int(0, 3) : 0) + gem;
   const potential = clamp(Math.max(ovr, ovr + growth));
   const potentialEst = clamp(potential + Math.round(gauss(rng) * (age <= 23 ? 5 : 2)));
   return { potential, potentialEst: Math.max(ovr, potentialEst) };
@@ -167,7 +169,7 @@ export function generatePlayer(rng: Rng, opts: { pos: Pos; quality: number; age:
 /** Evolución anual provisional (la fase 10 la sustituirá por entrenamiento, minutos e instalaciones). */
 export function developAttrs(rng: Rng, a: Attrs, age: number, ovr: number, potential: number): Attrs {
   const room = Math.max(0, potential - ovr);
-  const base = age <= 21 ? room * 0.35 : age <= 24 ? room * 0.3 : age <= 27 ? room * 0.25 : age <= 29 ? 0 : age <= 32 ? -1.5 : -3.5;
+  const base = age <= 21 ? room * 0.3 : age <= 24 ? room * 0.25 : age <= 27 ? room * 0.2 : age <= 29 ? 0 : age <= 32 ? -1.5 : -3.5;
   const out = {} as Attrs;
   for (const d of ATTRS) {
     let delta = base + gauss(rng) * 1.5;
@@ -177,4 +179,30 @@ export function developAttrs(rng: Rng, a: Attrs, age: number, ovr: number, poten
     out[d.key] = clamp(a[d.key] + delta);
   }
   return out;
+}
+
+/**
+ * El potencial es un techo (v0.10): el entrenamiento, los planes individuales y los minutos ayudan a llegar antes,
+ * pero no a pasarlo. Si la media nueva supera max(media anterior, potencial) + margen, se recortan las subidas
+ * de todos los atributos en la misma proporción. Las bajadas no se tocan.
+ */
+export function capToPotential(prev: Attrs, next: Attrs, pos: Pos, height: number, ovr: number, potential: number, margin = 1): Attrs {
+  const ceiling = Math.max(ovr, potential) + margin;
+  if (overall(next, pos, height) <= ceiling) return next;
+  const at = (f: number) => {
+    const out = { ...next };
+    for (const a of ATTRS) {
+      const d = next[a.key] - prev[a.key];
+      if (d > 0 && a.key !== 'exp') out[a.key] = clamp(prev[a.key] + Math.floor(d * f));
+    }
+    return out;
+  };
+  let lo = 0;
+  let hi = 1;
+  for (let i = 0; i < 10; i++) {
+    const mid = (lo + hi) / 2;
+    if (overall(at(mid), pos, height) <= ceiling) lo = mid;
+    else hi = mid;
+  }
+  return at(lo);
 }

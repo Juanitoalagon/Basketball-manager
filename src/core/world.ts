@@ -12,9 +12,9 @@ import { ATTRS, type AttrKey, type Attrs, POSITIONS, generatePlayer, overall, ty
 import { generateRoster } from './generate';
 import { CLUB_COLORS, COMP_INFO, CUPO_RULES, FOREIGN_CLUBS, type Cupo, cupoOf, makeName, pickNationality } from './names';
 import { Rng, mixSeed } from './rng';
-import { type Db, bumpRevision, transaction } from './schema';
+import { type Db, bumpRevision, getSetting, setSetting, transaction } from './schema';
 import { COMP, getUniverse, insertPlayer, refreshAiTactics, freeNumber, roundRobin, scheduleKnockout, standings, type StandingRow } from './season';
-import { MIN_SALARY, ROOKIE_SALARY, addNews, askSalary, payroll, type MarketResult } from './market';
+import { MIN_SALARY, rookieSalaryOf, addNews, askSalary, payroll, type MarketResult } from './market';
 import { aiMarketDay } from './transfers';
 import { assistantReport, updateChemistry } from './club';
 import { nextKoDay, seasonCalendar } from './calendar';
@@ -318,8 +318,10 @@ export function addYouth(db: Db, rng: Rng, clubId: number, tier: number, scoutin
   const nat = rng.chance(0.85) ? 'ES' : pickNationality(rng);
   const age = rng.int(16, 17);
   const p = generatePlayer(rng, { pos: rng.pick(POSITIONS), quality: (tier === 1 ? 40 : 36) + rng.next() * 8, age, season, nationality: nat, name: makeName(rng, nat, used) });
-  // Las joyas existen: un 8 % con un potencial muy alto.
-  p.potential = Math.min(90, p.ovr + 14 + rng.int(0, 18) + (rng.chance(0.08) ? 10 : 0));
+  // v0.10: la mayoría llegan a jugador de Primera FEB o de banquillo ACB (potencial ~57); un 6 % son joyas (+13).
+  const g = rng.next() + rng.next() + rng.next() - 1.5;
+  const gem = rng.chance(0.06) ? 13 : 0;
+  p.potential = Math.max(p.ovr + 6, Math.min(88, Math.round(55 + (tier === 1 ? 3 : 0) + g * 12 + gem)));
   p.potentialEst = Math.max(p.ovr, Math.round(p.potential + (rng.next() + rng.next() - 1) * scoutNoise(scouting)));
   const id = insertPlayer(db, p, null, null, season);
   db.exec('UPDATE player SET youth = ? WHERE id = ?', [clubId, id]);
@@ -337,7 +339,7 @@ export function promoteYouth(db: Db, playerId: number, clubId: number): MarketRe
   transaction(db, () => {
     const nums = new Set(db.rows<{ number: number }>('SELECT number FROM player WHERE club_id = ? AND number IS NOT NULL', [clubId]).map((x) => x.number));
     db.exec('UPDATE player SET youth = 0, club_id = ?, number = ?, morale = 80 WHERE id = ?', [clubId, freeNumber(new Rng(playerId), nums), playerId]);
-    db.exec('INSERT OR REPLACE INTO contract (player_id, club_id, salary, until) VALUES (?,?,?,?)', [playerId, clubId, ROOKIE_SALARY, u.game_season + 3]);
+    db.exec('INSERT OR REPLACE INTO contract (player_id, club_id, salary, until) VALUES (?,?,?,?)', [playerId, clubId, rookieSalaryOf(db, playerId, u.game_season), u.game_season + 3]);
     addNews(db, 'cantera', `${p.name} sube de la cantera al primer equipo.`, clubId, playerId);
     bumpRevision(db);
   });
@@ -357,15 +359,16 @@ export function releaseYouth(db: Db, playerId: number, clubId: number): MarketRe
 /** En cada pretemporada: nuevos juveniles y decisión sobre los que cumplen 19. */
 export function youthOffseason(db: Db, season: number, userClub: number | null, rng: Rng, events: string[]) {
   for (const c of db.rows<{ id: number; scouting: number; competition_id: number | null }>("SELECT id, scouting, competition_id FROM club WHERE country = 'ES'")) {
-    for (let k = 0; k < (c.id === userClub ? 3 : 2); k++) addYouth(db, rng, c.id, c.competition_id ?? 2, c.scouting, season);
+    for (let k = 0; k < (c.id === userClub ? 3 : rng.int(1, 2)); k++) addYouth(db, rng, c.id, c.competition_id ?? 2, c.scouting, season);
     for (const y of db.rows<{ id: number; name: string; birth_year: number; potential_est: number }>('SELECT id, name, birth_year, potential_est FROM player WHERE youth = ? AND retired = 0', [c.id])) {
       if (season - y.birth_year < 19) continue;
       if (c.id === userClub) {
         db.exec('UPDATE player SET youth = 0 WHERE id = ?', [y.id]);
         events.push(`${y.name} cumple 19 años sin subir al primer equipo y deja tu cantera.`);
-      } else if (y.potential_est >= 60 && db.rows<{ n: number }>('SELECT COUNT(*) AS n FROM player WHERE club_id = ? AND retired = 0', [c.id])[0]!.n < 15) {
+      } else if (y.potential_est >= 66 && db.rows<{ n: number }>('SELECT COUNT(*) AS n FROM player WHERE club_id = ? AND retired = 0', [c.id])[0]!.n < 14) {
+        // La IA solo sube a los que prometen de verdad (potencial estimado 66 o más) y si tiene sitio.
         db.exec('UPDATE player SET youth = 0, club_id = ? WHERE id = ?', [c.id, y.id]);
-        db.exec('INSERT OR REPLACE INTO contract (player_id, club_id, salary, until) VALUES (?,?,?,?)', [y.id, c.id, ROOKIE_SALARY, season + 2]);
+        db.exec('INSERT OR REPLACE INTO contract (player_id, club_id, salary, until) VALUES (?,?,?,?)', [y.id, c.id, rookieSalaryOf(db, y.id, season), season + 2]);
       } else db.exec('UPDATE player SET youth = 0 WHERE id = ?', [y.id]);
     }
   }
@@ -419,9 +422,9 @@ export function setTraining(db: Db, clubId: number, t: Training) {
  *  - equilibrado: +0,4 en todos los ofensivos, defensivos y físicos;
  *  - todo × intensidad (0,7 / 1 / 1,4) × (1 + 0,15 · (instalaciones − 3)).
  */
-export function trainingBonus(a: Attrs, age: number, t: Training, facilities: number, rng: Rng): Attrs {
+export function trainingBonus(a: Attrs, age: number, t: Training, facilities: number, rng: Rng, staff = 1): Attrs {
   const base = age <= 24 ? 1.5 : age <= 29 ? 0.8 : 0.3;
-  const k = INTENSITY[t.intensity].dev * (1 + 0.15 * (facilities - 3));
+  const k = INTENSITY[t.intensity].dev * (1 + 0.15 * (facilities - 3)) * staff;
   const out = { ...a };
   const keys = t.focus === 'equilibrado' ? ATTRS.filter((x) => x.group !== 'men').map((x) => x.key) : FOCUS_ATTRS[t.focus];
   const amount = t.focus === 'equilibrado' ? 0.4 * (base / 1.5) * k : base * k;
@@ -431,4 +434,28 @@ export function trainingBonus(a: Attrs, age: number, t: Training, facilities: nu
 }
 export function ovrOf(a: Attrs, pos: Pos, height: number) {
   return overall(a, pos, height);
+}
+
+/**
+ * Partidas anteriores a la v0.10: los juveniles tenían demasiado potencial (hasta 90 casi en cada club).
+ * Una sola vez, a los menores de 24 se les limita el potencial a lo que ahora permite su edad
+ * (≤19 años: media + 18; ≤21: + 12; ≤23: + 6), salvo a un 5 % de joyas (elegidas por su id), que conservan 10 más.
+ * Las medias actuales no se tocan.
+ */
+export function rebalanceYouth(db: Db): void {
+  if (getSetting(db, 'youth') === '2') return;
+  const u = getUniverse(db);
+  if (u) {
+    for (const p of db.rows<{ id: number; birth_year: number; potential: number; potential_est: number; ovr: number }>(
+      'SELECT p.id, p.birth_year, p.potential, p.potential_est, a.ovr FROM player p JOIN player_attributes a ON a.player_id = p.id AND a.season = ? WHERE p.retired = 0 AND ? - p.birth_year <= 23',
+      [u.game_season, u.game_season],
+    )) {
+      const age = u.game_season - p.birth_year;
+      const gem = (p.id * 2654435761) % 100 < 5 ? 10 : 0;
+      const cap = Math.min(88, p.ovr + (age <= 19 ? 18 : age <= 21 ? 12 : 6) + gem);
+      if (p.potential <= cap) continue;
+      db.exec('UPDATE player SET potential = ?, potential_est = MIN(potential_est, ?) WHERE id = ?', [Math.max(p.ovr, cap), Math.max(p.ovr, cap + 2), p.id]);
+    }
+  }
+  setSetting(db, 'youth', '2');
 }

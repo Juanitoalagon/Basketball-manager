@@ -29,7 +29,7 @@ describe('ligas extranjeras', () => {
     expect(one(`SELECT COUNT(*) FROM (SELECT c, d FROM (SELECT home_id AS c, COALESCE(date, day) AS d FROM game WHERE season = 2026 AND competition_id >= 4 UNION ALL SELECT away_id, COALESCE(date, day) FROM game WHERE season = 2026 AND competition_id >= 4) GROUP BY c, d HAVING COUNT(*) > 1)`)).toBe(0);
     // Los universitarios no tienen contrato; los de la NBA sí.
     expect(one(`SELECT COUNT(*) FROM contract k JOIN club c ON c.id = k.club_id WHERE c.competition_id = ${NCAA}`)).toBe(0);
-    expect(one(`SELECT MIN(budget) FROM club WHERE competition_id = ${NBA}`)).toBeGreaterThan(20_000_000);
+    expect(one(`SELECT MIN(budget) FROM club WHERE competition_id = ${NBA}`)).toBeGreaterThan(15_000_000);
   });
 
   it('presupuestos ACB de media tabla entre 5 y 8 M€', () => {

@@ -56,12 +56,15 @@ const RACE_MIX: Record<string, [Race, number][]> = {
   IL: [['white', 0.65], ['brown', 0.35]],
   GR: [['white', 0.85], ['brown', 0.15]],
   PT: [['white', 0.75], ['black', 0.15], ['brown', 0.1]],
+  LV: [['white', 0.95], ['black', 0.05]], PL: [['white', 0.95], ['black', 0.05]], CZ: [['white', 0.95], ['black', 0.05]], FI: [['white', 0.9], ['black', 0.1]],
+  UA: [['white', 0.95], ['black', 0.05]], GE: [['white', 0.9], ['brown', 0.1]], BA: [['white', 0.95], ['brown', 0.05]],
+  CM: [['black', 1]], DO: [['brown', 0.5], ['black', 0.5]], MX: [['brown', 0.8], ['white', 0.2]], MA: [['brown', 0.8], ['white', 0.2]], AU: [['white', 0.75], ['black', 0.15], ['brown', 0.1]],
   EXT: [['black', 0.55], ['white', 0.35], ['brown', 0.1]],
   UE: [['white', 0.75], ['black', 0.2], ['brown', 0.05]],
 };
 const DEFAULT_MIX: [Race, number][] = [['white', 0.9], ['black', 0.07], ['brown', 0.03]];
 function pickRace(rng: Rng, nationality: string): Race {
-  const mix = RACE_MIX[nationality] ?? DEFAULT_MIX;
+  const mix = RACE_MIX[nationality.split("+")[0]!] ?? DEFAULT_MIX;
   let r = rng.next();
   for (const [race, p] of mix) if ((r -= p) <= 0) return race;
   return mix[0]![0];

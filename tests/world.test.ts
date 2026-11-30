@@ -71,7 +71,7 @@ describe('cantera', () => {
     expect(r.ok).toBe(true);
     expect(one('SELECT club_id FROM player WHERE id = ?', [y.id])).toBe(ME);
     expect(one('SELECT youth FROM player WHERE id = ?', [y.id])).toBe(0);
-    expect(one('SELECT salary FROM contract WHERE player_id = ?', [y.id])).toBe(ROOKIE_SALARY);
+    expect(one('SELECT salary FROM contract WHERE player_id = ?', [y.id])).toBeGreaterThanOrEqual(ROOKIE_SALARY);
     const other = mine.find((x) => x.id !== y.id)!;
     expect(releaseYouth(db, other.id, ME).ok).toBe(true);
     expect(promoteYouth(db, other.id, ME).ok).toBe(false);

@@ -9,12 +9,16 @@ import { APP_VERSION, ENGINE_VERSION, TABLES, bumpRevision, getSetting, migrate,
 import { assignClauses, ensureEconomy, rescaleEconomy } from '../core/market';
 import * as PR from '../core/promises';
 import * as SC from '../core/scouting';
+import * as RP from '../core/realpack';
+import * as PRESS from '../core/press';
+import * as LG from '../core/leagues';
+import * as ORG from '../core/organization';
 import { seasonSummary } from '../core/summary';
 import type { PromiseTerms } from '../core/promises';
 import * as TR from '../core/transfers';
 import * as AW from '../core/awards';
 import * as CL from '../core/club';
-import { setupWorld } from '../core/world';
+import { rebalanceYouth, setupWorld } from '../core/world';
 import { migrateCalendar } from '../core/calendar';
 import * as M from '../core/market';
 import { COMP, loadTeam, seasonSetup, advanceDay, chooseClub, createUniverse, getUniverse, prepareLive, setLineup, startNewSeason, standings, type DayReport } from '../core/season';
@@ -64,6 +68,7 @@ function openMain() {
   // Partidas de versiones anteriores: añade clubes europeos, colores, cantera y contratos que falten.
   transaction(db, () => {
     rescaleEconomy(db);
+    rebalanceYouth(db);
     migrateCalendar(db);
     setupWorld(db);
     ensureEconomy(db);
@@ -330,9 +335,14 @@ function inspect(table: string, limit: number, offset: number) {
 const ops: Record<string, (a: any) => unknown> = {
   init,
   status,
-  newGame: async ({ name, seed }: { name: string; seed: number }) => {
+  newGame: async ({ name, seed, pack }: { name: string; seed: number; pack?: 'builtin' | RP.RosterPack | null }) => {
+    const p = pack === 'builtin' ? RP.BUILTIN_PACK : pack ?? null;
+    if (p && pack !== 'builtin') {
+      const bad = RP.checkPack(p);
+      if (bad) throw new Error(bad);
+    }
     await snapshot('antes-de-nueva-partida');
-    createUniverse(db, { name, seed, id: crypto.randomUUID() });
+    createUniverse(db, { name, seed, id: crypto.randomUUID(), pack: p });
     return status();
   },
   loadTest: ({ seasons }: { seasons: number }) => loadTest(seasons),
@@ -390,6 +400,25 @@ const ops: Record<string, (a: any) => unknown> = {
   },
   tendencies: ({ id }: { id: number }) => C.playerTendencies(db, id),
   setTendencies: ({ id, values }: { id: number; values: Record<string, number | null> }) => C.setTendencies(db, id, values),
+  renamePlayer: ({ id, name }: { id: number; name: string }) => {
+    const n = String(name ?? '').trim().replace(/\s+/g, ' ').slice(0, 40);
+    if (n.length < 2) return { ok: false, message: 'El nombre es demasiado corto.' };
+    transaction(db, () => {
+      db.exec('UPDATE player SET name = ? WHERE id = ?', [n, id]);
+      bumpRevision(db);
+    });
+    return { ok: true, message: `Nombre cambiado a ${n}.` };
+  },
+  exportPack: () => RP.exportPack(db),
+  draft: ({ season }: { season?: number }) => LG.draftView(db, season),
+  organization: ({ clubId }: { clubId: number }) => ORG.organization(db, clubId),
+  setStaff: ({ clubId, role, level }: { clubId: number; role: ORG.StaffRole; level: number }) => ORG.setStaff(db, clubId, role, level),
+  setTicket: ({ clubId, ticket }: { clubId: number; ticket: ORG.Ticket }) => ORG.setTicket(db, clubId, ticket),
+  expandArena: ({ clubId }: { clubId: number }) => ORG.expandArena(db, clubId),
+  hallOfFame: () => ORG.hallOfFame(db),
+  clubLegends: ({ clubId }: { clubId: number }) => ORG.clubLegends(db, clubId),
+  press: ({ limit }: { limit?: number }) => PRESS.pressFeed(db, limit ?? 30),
+  chronicle: ({ gameId }: { gameId: number }) => PRESS.chronicleOf(db, gameId),
   setPositions: ({ id, pos1, pos2 }: { id: number; pos1: Pos; pos2: Pos | null }) => C.setPositions(db, id, pos1, pos2),
   watch: ({ id, on }: { id: number; on: boolean }) => {
     if (on) db.exec('INSERT OR IGNORE INTO watch (player_id, added_season) VALUES (?, (SELECT game_season FROM universe))', [id]);

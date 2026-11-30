@@ -3,34 +3,133 @@ import { Rng } from './rng';
 
 const POOLS: Record<string, { first: string[]; last: string[] }> = {
   ES: {
-    first: ['Álex', 'Adrián', 'Alberto', 'Álvaro', 'Andrés', 'Bruno', 'Carlos', 'Dani', 'David', 'Diego', 'Eduardo', 'Enrique', 'Fernando', 'Gonzalo', 'Guillermo', 'Héctor', 'Hugo', 'Iker', 'Ignacio', 'Iván', 'Jaime', 'Javier', 'Jorge', 'Juan', 'Lucas', 'Luis', 'Manuel', 'Marc', 'Mario', 'Martín', 'Miguel', 'Nacho', 'Nicolás', 'Óscar', 'Pablo', 'Pau', 'Pedro', 'Rafa', 'Raúl', 'Rubén', 'Samuel', 'Sergio', 'Sergi', 'Tomás', 'Unai', 'Víctor', 'Xabi', 'Yeray'],
-    last: ['Abad', 'Aguilar', 'Alonso', 'Arias', 'Benítez', 'Blanco', 'Bravo', 'Caballero', 'Calvo', 'Campos', 'Cano', 'Castillo', 'Cortés', 'Crespo', 'Delgado', 'Díez', 'Domínguez', 'Duran', 'Esteban', 'Ferrer', 'Flores', 'Fuentes', 'Gallego', 'Garrido', 'Gil', 'Giménez', 'Herrera', 'Ibáñez', 'Iglesias', 'Lara', 'León', 'Lorenzo', 'Lozano', 'Marín', 'Medina', 'Molina', 'Mora', 'Nieto', 'Ortega', 'Pascual', 'Peña', 'Prieto', 'Ramos', 'Reyes', 'Rubio', 'Sáez', 'Santana', 'Serrano', 'Soler', 'Suárez', 'Torres', 'Vargas', 'Vega', 'Vidal'],
+    first: ['Álex', 'Adrián', 'Aitor', 'Alberto', 'Alejandro', 'Álvaro', 'Andrés', 'Ander', 'Ángel', 'Antonio', 'Asier', 'Bruno', 'Carlos', 'César', 'Cristian', 'Dani', 'Darío', 'David', 'Diego', 'Eduardo', 'Eloy', 'Enrique', 'Eric', 'Ernesto', 'Fernando', 'Francisco', 'Gabriel', 'Gerard', 'Gonzalo', 'Guillem', 'Guillermo', 'Héctor', 'Hugo', 'Ibai', 'Iker', 'Ignacio', 'Íñigo', 'Iván', 'Jaime', 'Javier', 'Joan', 'Joel', 'Jordi', 'Jorge', 'José', 'Josep', 'Juan', 'Julen', 'Julio', 'Leo', 'Lucas', 'Luis', 'Manuel', 'Marc', 'Marcos', 'Mario', 'Martí', 'Martín', 'Mateo', 'Miguel', 'Mikel', 'Nacho', 'Nicolás', 'Nil', 'Óscar', 'Pablo', 'Pau', 'Pedro', 'Pol', 'Rafa', 'Ramón', 'Raúl', 'Roberto', 'Rodrigo', 'Rubén', 'Samuel', 'Santi', 'Sergi', 'Sergio', 'Simón', 'Tomás', 'Unai', 'Víctor', 'Xabi', 'Xavi', 'Yeray', 'Ximo', 'Borja', 'Kevin', 'Jon', 'Oriol', 'Arnau', 'Biel', 'Izan', 'Thiago', 'Eneko', 'Gorka', 'Telmo', 'Ricard'],
+    last: ['Abad', 'Aguilar', 'Alonso', 'Álvarez', 'Arias', 'Arranz', 'Bermejo', 'Benítez', 'Blanco', 'Bravo', 'Caballero', 'Calvo', 'Campos', 'Cano', 'Carmona', 'Carrasco', 'Casado', 'Castillo', 'Castro', 'Cortés', 'Crespo', 'Cruz', 'Delgado', 'Díaz', 'Díez', 'Domínguez', 'Durán', 'Esteban', 'Expósito', 'Fernández', 'Ferrer', 'Flores', 'Fuentes', 'Gallardo', 'Gallego', 'García', 'Garrido', 'Gil', 'Giménez', 'Gómez', 'González', 'Guerrero', 'Gutiérrez', 'Hernández', 'Herrera', 'Hidalgo', 'Ibáñez', 'Iglesias', 'Jiménez', 'Lara', 'León', 'Lorenzo', 'López', 'Lozano', 'Marín', 'Márquez', 'Martín', 'Martínez', 'Medina', 'Méndez', 'Molina', 'Montero', 'Mora', 'Morales', 'Moreno', 'Muñoz', 'Navarro', 'Nieto', 'Núñez', 'Ortega', 'Ortiz', 'Pascual', 'Peña', 'Pérez', 'Prieto', 'Ramírez', 'Ramos', 'Reyes', 'Rodríguez', 'Romero', 'Rubio', 'Ruiz', 'Sáez', 'Sánchez', 'Santana', 'Santos', 'Sanz', 'Serrano', 'Soler', 'Soto', 'Suárez', 'Torres', 'Vargas', 'Vázquez', 'Vega', 'Vidal', 'Vila', 'Etxeberria', 'Aranburu', 'Puig', 'Roig', 'Pujol', 'Garcés', 'Lasheras', 'Sancho', 'Bosch', 'Rey', 'Cabello', 'Peinado', 'Barreiro', 'Otero', 'Pazos'],
   },
   US: {
-    first: ['Aaron', 'Brandon', 'Cameron', 'Darius', 'DeShawn', 'Elijah', 'Isaiah', 'Jalen', 'Jamal', 'Jordan', 'Justin', 'Kendrick', 'Malik', 'Marcus', 'Nate', 'Quincy', 'Terrence', 'Tyler', 'Xavier', 'Zion'],
-    last: ['Bennett', 'Brooks', 'Carter', 'Coleman', 'Davis', 'Ellis', 'Foster', 'Grant', 'Hayes', 'Henderson', 'Jackson', 'Jenkins', 'Mitchell', 'Morris', 'Porter', 'Reed', 'Russell', 'Simmons', 'Turner', 'Walker', 'Washington', 'Wright'],
+    first: ['Aaron', 'Andre', 'Anthony', 'Brandon', 'Bryce', 'Caleb', 'Cameron', 'Chris', 'Cole', 'Corey', 'Darius', 'Davion', 'DeAndre', 'Derrick', 'DeShawn', 'Devin', 'Dominic', 'Donovan', 'Dwayne', 'Elijah', 'Eric', 'Isaiah', 'Jabari', 'Jace', 'Jalen', 'Jamal', 'Jaylen', 'Jeremy', 'Jordan', 'Josh', 'Julian', 'Justin', 'Kameron', 'Keon', 'Kendrick', 'Kevin', 'Khalil', 'Kyle', 'Lamar', 'Lonnie', 'Malcolm', 'Malik', 'Marcus', 'Mason', 'Miles', 'Nate', 'Nolan', 'Quincy', 'Rashad', 'Reggie', 'Ryan', 'Shane', 'Terrance', 'Terrell', 'Trey', 'Tristan', 'Ty', 'Tyler', 'Tyrese', 'Wesley', 'Xavier', 'Zach', 'Zion', 'Damian', 'Jordan', 'Jaren', 'Keegan', 'Garrett', 'Cody', 'Austin'],
+    last: ['Adams', 'Allen', 'Bailey', 'Baker', 'Banks', 'Barnes', 'Bell', 'Bennett', 'Brooks', 'Brown', 'Bryant', 'Butler', 'Carter', 'Clark', 'Coleman', 'Collins', 'Cooper', 'Davis', 'Dixon', 'Edwards', 'Ellis', 'Evans', 'Fisher', 'Foster', 'Freeman', 'Gibson', 'Graham', 'Grant', 'Gray', 'Green', 'Griffin', 'Hall', 'Harris', 'Hayes', 'Henderson', 'Hill', 'Holmes', 'Howard', 'Hughes', 'Jackson', 'James', 'Jenkins', 'Johnson', 'Jones', 'Jordan', 'Kelly', 'King', 'Lewis', 'Marshall', 'Mitchell', 'Moore', 'Morgan', 'Morris', 'Murphy', 'Nelson', 'Owens', 'Parker', 'Patterson', 'Perry', 'Porter', 'Powell', 'Reed', 'Richardson', 'Roberts', 'Robinson', 'Ross', 'Russell', 'Sanders', 'Scott', 'Simmons', 'Smith', 'Stewart', 'Sullivan', 'Taylor', 'Thomas', 'Thompson', 'Tucker', 'Turner', 'Walker', 'Wallace', 'Ward', 'Washington', 'Watson', 'White', 'Williams', 'Wilson', 'Wright', 'Young'],
   },
-  RS: { first: ['Aleksa', 'Dušan', 'Marko', 'Miloš', 'Nikola', 'Stefan', 'Uroš', 'Vasilije'], last: ['Jović', 'Lazić', 'Marković', 'Nikolić', 'Petrović', 'Radić', 'Stanković', 'Vuković'] },
-  LT: { first: ['Arnas', 'Dovydas', 'Ignas', 'Lukas', 'Mantas', 'Rokas', 'Tomas'], last: ['Butkus', 'Jankauskas', 'Kazlauskas', 'Petrauskas', 'Stankevičius', 'Vaitkus'] },
-  FR: { first: ['Antoine', 'Bastien', 'Hugo', 'Killian', 'Mathis', 'Théo', 'Yanis'], last: ['Bernard', 'Dubois', 'Durand', 'Lefèvre', 'Moreau', 'Petit', 'Roux'] },
-  AR: { first: ['Facundo', 'Lautaro', 'Nahuel', 'Santiago', 'Tomás', 'Valentín'], last: ['Acosta', 'Benítez', 'Ferreyra', 'Gómez', 'Romero', 'Sosa'] },
-  SN: { first: ['Abdou', 'Cheikh', 'Mamadou', 'Ousmane', 'Pape'], last: ['Diallo', 'Diop', 'Faye', 'Ndiaye', 'Sow'] },
-  IT: { first: ['Alessandro', 'Davide', 'Lorenzo', 'Matteo', 'Riccardo'], last: ['Bianchi', 'Colombo', 'Esposito', 'Ferrari', 'Ricci'] },
-  GR: { first: ['Giorgos', 'Kostas', 'Nikos', 'Dimitris', 'Vasilis', 'Ioannis', 'Thanasis'], last: ['Papadopoulos', 'Papanikolaou', 'Georgiou', 'Kalaitzakis', 'Mitoglou', 'Larentzakis', 'Lountzis'] },
-  TR: { first: ['Ahmet', 'Mehmet', 'Emre', 'Can', 'Burak', 'Kerem', 'Ercan'], last: ['Yılmaz', 'Kaya', 'Demir', 'Şahin', 'Çelik', 'Arslan', 'Öztürk'] },
-  IL: { first: ['Yovel', 'Tamir', 'Roman', 'Guy', 'Itay', 'Yam'], last: ['Cohen', 'Levi', 'Mizrahi', 'Peretz', 'Biton', 'Friedman'] },
-  DE: { first: ['Lukas', 'Jonas', 'Leon', 'Moritz', 'Niklas', 'Felix'], last: ['Müller', 'Schmidt', 'Weber', 'Becker', 'Hoffmann', 'Wagner'] },
-  SI: { first: ['Luka', 'Jaka', 'Žiga', 'Matej', 'Klemen'], last: ['Novak', 'Kovačič', 'Horvat', 'Krajnc', 'Zupan'] },
-  HR: { first: ['Ivan', 'Marko', 'Ante', 'Mario', 'Dario'], last: ['Horvat', 'Babić', 'Marić', 'Jurić', 'Novak'] },
-  ME: { first: ['Nikola', 'Vladimir', 'Bojan', 'Marko'], last: ['Ivanović', 'Popović', 'Vučević', 'Dubljević'] },
-  BR: { first: ['Lucas', 'Gabriel', 'Mateus', 'Rafael'], last: ['Silva', 'Santos', 'Oliveira', 'Souza'] },
-  CA: { first: ['Kyle', 'Andrew', 'Tyler', 'Owen'], last: ['Thompson', 'Campbell', 'Murray', 'Wilson'] },
-  NG: { first: ['Chukwuemeka', 'Obinna', 'Tobi', 'Emeka'], last: ['Okafor', 'Adeyemi', 'Okonkwo', 'Eze'] },
-  PT: { first: ['João', 'Tiago', 'Rui', 'Diogo'], last: ['Ferreira', 'Pereira', 'Costa', 'Martins'] },
+  RS: {
+    first: ['Aleksa', 'Bogdan', 'Dušan', 'Filip', 'Luka', 'Marko', 'Miloš', 'Nemanja', 'Nikola', 'Ognjen', 'Petar', 'Stefan', 'Uroš', 'Vasilije', 'Vladimir', 'Dejan', 'Stefan', 'Branko', 'Danilo', 'Lazar', 'Mihajlo', 'Strahinja', 'Veljko', 'Zoran'],
+    last: ['Jović', 'Lazić', 'Marković', 'Nikolić', 'Petrović', 'Radić', 'Stanković', 'Vuković', 'Jovanović', 'Đorđević', 'Ilić', 'Kovačević', 'Milošević', 'Pavlović', 'Simić', 'Todorović', 'Mitrović', 'Ristić', 'Stojanović', 'Lukić'],
+  },
+  LT: {
+    first: ['Arnas', 'Dovydas', 'Ignas', 'Lukas', 'Mantas', 'Rokas', 'Tomas', 'Jonas', 'Domantas', 'Paulius', 'Marius', 'Gytis', 'Karolis', 'Eimantas', 'Deividas', 'Matas', 'Laurynas', 'Edgaras'],
+    last: ['Butkus', 'Jankauskas', 'Petrauskas', 'Stankevičius', 'Vaitkus', 'Balčiūnas', 'Žukauskas', 'Navickas', 'Urbonas', 'Vasiliauskas', 'Šeškus', 'Paulauskas', 'Kairys', 'Vilkas', 'Rimkus'],
+  },
+  FR: {
+    first: ['Antoine', 'Bastien', 'Hugo', 'Killian', 'Mathis', 'Théo', 'Yanis', 'Axel', 'Louis', 'Nathan', 'Enzo', 'Lucas', 'Maxime', 'Rudy', 'Nicolas', 'Thomas', 'Mathias', 'Bilal', 'Moussa', 'Ismaël', 'Sekou', 'Victor', 'Zaccharie', 'Guerschon'],
+    last: ['Bernard', 'Dubois', 'Durand', 'Lefèvre', 'Moreau', 'Petit', 'Roux', 'Martin', 'Laurent', 'Leroy', 'Garnier', 'Fontaine', 'Chevalier', 'Mercier', 'Blanc', 'Girard', 'Bonnet', 'Lambert', 'Diarra', 'Koné', 'Traoré', 'Sylla', 'Camara', 'Mbaye'],
+  },
+  AR: {
+    first: ['Facundo', 'Lautaro', 'Nahuel', 'Santiago', 'Tomás', 'Valentín', 'Agustín', 'Gonzalo', 'Joaquín', 'Leandro', 'Marcos', 'Matías', 'Nicolás', 'Juan Pablo', 'Franco', 'Bautista', 'Gabriel', 'Patricio'],
+    last: ['Acosta', 'Benítez', 'Ferreyra', 'Gómez', 'Romero', 'Sosa', 'Pereyra', 'Ruiz', 'Medina', 'Herrera', 'Aguirre', 'Paz', 'Ojeda', 'Correa', 'Rivas'],
+  },
+  SN: {
+    first: ['Abdou', 'Cheikh', 'Mamadou', 'Ousmane', 'Pape', 'Ibrahima', 'Moustapha', 'Babacar', 'Modou', 'Amadou', 'Malick', 'Youssou', 'Serigne', 'Alioune'],
+    last: ['Diallo', 'Diop', 'Faye', 'Ndiaye', 'Sow', 'Sarr', 'Fall', 'Gueye', 'Mbaye', 'Seck', 'Ba', 'Cissé', 'Thiam', 'Kane'],
+  },
+  IT: {
+    first: ['Alessandro', 'Davide', 'Lorenzo', 'Matteo', 'Riccardo', 'Andrea', 'Giacomo', 'Simone', 'Federico', 'Marco', 'Luca', 'Nicolò', 'Stefano', 'Tommaso', 'Gabriele', 'Francesco', 'Achille', 'Leonardo'],
+    last: ['Bianchi', 'Colombo', 'Esposito', 'Ferrari', 'Ricci', 'Romano', 'Gallo', 'Conti', 'De Luca', 'Mancini', 'Moretti', 'Barbieri', 'Fontana', 'Rizzo', 'Lombardi', 'Marino', 'Greco', 'Bruno', 'Galli', 'Caruso'],
+  },
+  GR: {
+    first: ['Giorgos', 'Kostas', 'Nikos', 'Dimitris', 'Vasilis', 'Ioannis', 'Thanasis', 'Panagiotis', 'Michalis', 'Christos', 'Lefteris', 'Antonis', 'Stelios', 'Alexandros'],
+    last: ['Papadopoulos', 'Georgiou', 'Dimitriou', 'Karagiannis', 'Nikolaidis', 'Vlachos', 'Antonopoulos', 'Stavrou', 'Konstantinou', 'Ioannou', 'Makris', 'Pappas', 'Alexiou', 'Christou'],
+  },
+  TR: {
+    first: ['Ahmet', 'Mehmet', 'Emre', 'Can', 'Burak', 'Kerem', 'Ercan', 'Furkan', 'Onuralp', 'Şehmus', 'Berk', 'Melih', 'Yiğit', 'Tarık', 'Alperen', 'Doğuş', 'Sertaç', 'Kenan'],
+    last: ['Yılmaz', 'Kaya', 'Demir', 'Şahin', 'Çelik', 'Arslan', 'Öztürk', 'Aydın', 'Koç', 'Kurt', 'Özdemir', 'Polat', 'Erdem', 'Yıldız', 'Korkmaz', 'Güler', 'Bilgin', 'Akın'],
+  },
+  IL: {
+    first: ['Yovel', 'Tamir', 'Roman', 'Guy', 'Itay', 'Yam', 'Omri', 'Noam', 'Eden', 'Amit', 'Lior', 'Ido'],
+    last: ['Cohen', 'Levi', 'Mizrahi', 'Peretz', 'Biton', 'Friedman', 'Avraham', 'Shapira', 'Katz', 'Ben David', 'Golan', 'Dahan', 'Azulay', 'Ohana'],
+  },
+  DE: {
+    first: ['Lukas', 'Jonas', 'Leon', 'Moritz', 'Niklas', 'Felix', 'Maximilian', 'Tim', 'Jan', 'Paul', 'Johannes', 'Kilian', 'Malik', 'Isaiah', 'Justus', 'Ariel'],
+    last: ['Müller', 'Schmidt', 'Weber', 'Becker', 'Hoffmann', 'Wagner', 'Schneider', 'Fischer', 'Meyer', 'Schulz', 'Koch', 'Richter', 'Klein', 'Wolf', 'Neumann', 'Zimmermann'],
+  },
+  SI: {
+    first: ['Luka', 'Jaka', 'Žiga', 'Matej', 'Klemen', 'Gregor', 'Rok', 'Aleksej', 'Mark', 'Blaž'],
+    last: ['Novak', 'Kovačič', 'Horvat', 'Krajnc', 'Zupan', 'Potočnik', 'Kos', 'Vidmar', 'Golob', 'Hrovat', 'Mlakar', 'Turk'],
+  },
+  HR: {
+    first: ['Ivan', 'Marko', 'Ante', 'Mario', 'Dario', 'Luka', 'Roko', 'Josip', 'Filip', 'Karlo', 'Toni', 'Matej'],
+    last: ['Horvat', 'Babić', 'Marić', 'Jurić', 'Novak', 'Kovačević', 'Knežević', 'Vuković', 'Perić', 'Matić', 'Šarić', 'Pavić'],
+  },
+  ME: {
+    first: ['Nikola', 'Vladimir', 'Bojan', 'Marko', 'Igor', 'Suad', 'Dino', 'Zoran'],
+    last: ['Ivanović', 'Popović', 'Bulatović', 'Radović', 'Nikolić', 'Perović', 'Raičević', 'Đukanović', 'Šćekić', 'Bošković'],
+  },
+  BR: {
+    first: ['Lucas', 'Gabriel', 'Mateus', 'Rafael', 'Bruno', 'Felipe', 'Vítor', 'Caio', 'Yago', 'Didi', 'Leo', 'Gui'],
+    last: ['Silva', 'Santos', 'Oliveira', 'Souza', 'Lima', 'Costa', 'Pereira', 'Alves', 'Rodrigues', 'Carvalho', 'Ferreira', 'Barbosa'],
+  },
+  CA: {
+    first: ['Kyle', 'Andrew', 'Tyler', 'Owen', 'Liam', 'Ethan', 'Noah', 'Shai', 'Dillon', 'Trey', 'Brandon', 'Kevin'],
+    last: ['Thompson', 'Campbell', 'Murray', 'Wilson', 'Martin', 'Tremblay', 'Roy', 'Gagnon', 'Wright', 'Brooks', 'MacDonald', 'Bennett'],
+  },
+  NG: {
+    first: ['Chukwuemeka', 'Obinna', 'Tobi', 'Emeka', 'Chima', 'Ifeanyi', 'Femi', 'Kelechi', 'Chidi', 'Uchenna'],
+    last: ['Okafor', 'Adeyemi', 'Okonkwo', 'Eze', 'Nwankwo', 'Okeke', 'Ogunbiyi', 'Ibekwe', 'Obi', 'Nwosu', 'Onyekachi', 'Okoro'],
+  },
+  PT: {
+    first: ['João', 'Tiago', 'Rui', 'Diogo', 'Miguel', 'André', 'Pedro', 'Neemias', 'Gonçalo', 'Rafael'],
+    last: ['Ferreira', 'Pereira', 'Costa', 'Martins', 'Sousa', 'Gomes', 'Lopes', 'Marques', 'Ribeiro', 'Teixeira', 'Moreira', 'Cardoso', 'Fonseca'],
+  },
+  LV: {
+    first: ['Kristaps', 'Dāvis', 'Rolands', 'Artūrs', 'Rihards', 'Mārtiņš', 'Kārlis', 'Andrejs', 'Jānis', 'Roberts'],
+    last: ['Bērziņš', 'Kalniņš', 'Ozoliņš', 'Krūmiņš', 'Šmits', 'Zeltiņš', 'Liepiņš', 'Jansons', 'Vītols', 'Kalns'],
+  },
+  AU: {
+    first: ['Josh', 'Matthew', 'Jock', 'Nick', 'Jack', 'Mitch', 'Dante', 'Will', 'Liam', 'Xavier', 'Tom', 'Sam'],
+    last: ['Smith', 'Jones', 'Williams', 'Brown', 'Wilson', 'Taylor', 'Green', 'Harris', 'Clarke', 'Kelly', 'Murray'],
+  },
+  DO: {
+    first: ['Ángel', 'Luis', 'Andrés', 'Víctor', 'Jean', 'Gelvis', 'Juan', 'Eloy', 'Edgar', 'Ronald'],
+    last: ['Santos', 'Peña', 'Delgado', 'Mejía', 'Báez', 'Núñez', 'Rosario', 'Solano', 'Reyes', 'Mateo', 'Polanco', 'Castillo'],
+  },
+  CM: {
+    first: ['Joel', 'Pascal', 'Christian', 'Yannick', 'Landry', 'Franck', 'Hervé', 'Ulrich'],
+    last: ['Mbah', 'Tchoumi', 'Ngando', 'Etoundi', 'Nkemla', 'Bassong', 'Mbarga', 'Fouda', 'Owona', 'Ateba'],
+  },
+  GE: {
+    first: ['Giorgi', 'Tornike', 'Goga', 'Levan', 'Sandro', 'Duda', 'Kakha', 'Mikheil'],
+    last: ['Kapanadze', 'Gelashvili', 'Tsereteli', 'Beridze', 'Kvaratskhelia', 'Lomidze', 'Japaridze'],
+  },
+  PL: {
+    first: ['Mateusz', 'Michał', 'Jakub', 'Kacper', 'Aleksander', 'Łukasz', 'Przemysław', 'Jeremy'],
+    last: ['Kowalski', 'Nowak', 'Wiśniewski', 'Wójcik', 'Zieliński', 'Szymański', 'Wróbel', 'Kaczmarek'],
+  },
+  CZ: {
+    first: ['Tomáš', 'Jan', 'Ondřej', 'Vojtěch', 'Martin', 'Jakub', 'David'],
+    last: ['Novák', 'Svoboda', 'Dvořák', 'Černý', 'Kučera', 'Veselý', 'Procházka', 'Horák'],
+  },
+  MX: {
+    first: ['Paul', 'Gabriel', 'Francisco', 'Pako', 'Jorge', 'Juan', 'Daniel'],
+    last: ['Hernández', 'Cruz', 'Gutiérrez', 'Ayala', 'Valenzuela', 'Ramírez', 'Torres', 'Flores', 'Morales'],
+  },
+  UA: {
+    first: ['Sviatoslav', 'Artem', 'Ivan', 'Oleksandr', 'Vladyslav', 'Yevhen'],
+    last: ['Shevchenko', 'Kovalenko', 'Bondarenko', 'Tkachenko'],
+  },
+  FI: {
+    first: ['Lauri', 'Mikael', 'Sasu', 'Elias', 'Shawn', 'Miro'],
+    last: ['Valtonen', 'Laine', 'Heikkinen', 'Koskinen', 'Nieminen'],
+  },
+  BA: {
+    first: ['Džanan', 'Jusuf', 'Edin', 'Kenan', 'Adin', 'Mirza'],
+    last: ['Bajramović', 'Vrabac', 'Hodžić', 'Begić', 'Mehmedović', 'Kovač'],
+  },
+  MA: {
+    first: ['Youssef', 'Mehdi', 'Amine', 'Hamza', 'Karim', 'Omar'],
+    last: ['El Amrani', 'Benali', 'Haddad', 'Alaoui', 'Chakir', 'Idrissi'],
+  },
 };
 
 /** Reparto aproximado de nacionalidades en una plantilla española generada. */
-const NAT_WEIGHTS: [string, number][] = [['ES', 46], ['US', 22], ['RS', 6], ['LT', 5], ['FR', 6], ['AR', 6], ['SN', 5], ['IT', 4]];
+const NAT_WEIGHTS: [string, number][] = [['ES', 44], ['US', 20], ['RS', 4], ['LT', 3], ['FR', 4], ['AR', 3], ['SN', 3], ['IT', 2], ['HR', 2], ['ME', 1], ['SI', 1], ['LV', 2], ['GE', 1], ['BR', 2], ['CA', 2], ['NG', 1], ['CM', 1], ['DO', 1], ['AU', 1], ['DE', 1], ['GR', 1], ['PL', 1], ['CZ', 1], ['BA', 1], ['UA', 1], ['FI', 1], ['MX', 1], ['MA', 1]];
 
 export function pickNationality(rng: Rng): string {
   const total = NAT_WEIGHTS.reduce((s, [, w]) => s + w, 0);
@@ -58,7 +157,7 @@ export function makeName(rng: Rng, nat: string, used: Set<string>): string {
   return n;
 }
 
-export const COUNTRY_LABEL: Record<string, string> = { UE: 'Comunitario', EXT: 'Extracomunitario', '?': 'Cupo desconocido', ES: 'España', US: 'EE. UU.', RS: 'Serbia', LT: 'Lituania', FR: 'Francia', AR: 'Argentina', SN: 'Senegal', IT: 'Italia', GR: 'Grecia', TR: 'Turquía', IL: 'Israel', DE: 'Alemania', SI: 'Eslovenia', HR: 'Croacia', ME: 'Montenegro', BR: 'Brasil', CA: 'Canadá', NG: 'Nigeria', PT: 'Portugal' };
+export const COUNTRY_LABEL: Record<string, string> = { UE: 'Comunitario', EXT: 'Extracomunitario', '?': 'Cupo desconocido', ES: 'España', US: 'EE. UU.', RS: 'Serbia', LT: 'Lituania', FR: 'Francia', AR: 'Argentina', SN: 'Senegal', IT: 'Italia', GR: 'Grecia', TR: 'Turquía', IL: 'Israel', DE: 'Alemania', SI: 'Eslovenia', HR: 'Croacia', ME: 'Montenegro', BR: 'Brasil', CA: 'Canadá', NG: 'Nigeria', PT: 'Portugal', LV: 'Letonia', AU: 'Australia', DO: 'Rep. Dominicana', CM: 'Camerún', GE: 'Georgia', PL: 'Polonia', CZ: 'Chequia', MX: 'México', UA: 'Ucrania', FI: 'Finlandia', BA: 'Bosnia', MA: 'Marruecos', SE: 'Suecia', JM: 'Jamaica', NL: 'Países Bajos', MK: 'Macedonia del Norte', BG: 'Bulgaria', CD: 'R. D. del Congo', GB: 'Reino Unido', HU: 'Hungría', UY: 'Uruguay', ZA: 'Sudáfrica', RO: 'Rumanía', NO: 'Noruega', IS: 'Islandia', GN: 'Guinea', EE: 'Estonia', SK: 'Eslovaquia', CU: 'Cuba', CI: 'Costa de Marfil', CV: 'Cabo Verde', BE: 'Bélgica', BB: 'Barbados', AZ: 'Azerbaiyán', AM: 'Armenia' };
 
 /** 36 ciudades: 18 para la primera división y 18 para la segunda. Nombres de club inventados. */
 export const CLUB_CITIES: [string, string][] = [
@@ -125,8 +224,15 @@ export const REAL_CLUBS: ClubDef[] = [
  */
 export type Cupo = 'NAC' | 'COM' | 'EXT';
 export const CUPO_RULES = { minNac: 4, maxExt: 2 } as const;
-const COMMUNITY = new Set(['FR', 'IT', 'LT', 'DE', 'GR', 'SI', 'HR', 'PT', 'UE', 'SN', 'NG']);
+const COMMUNITY = new Set(['FR', 'IT', 'LT', 'DE', 'GR', 'SI', 'HR', 'PT', 'UE', 'SN', 'NG', 'LV', 'PL', 'CZ', 'FI', 'CM', 'DO']);
+/**
+ * La nacionalidad puede llevar el cupo de licencia pegado cuando no coincide con el país (jugadores reales):
+ * «CD+NAC» = de la R. D. del Congo, pero con licencia de formación española. countryOf devuelve solo el país.
+ */
+export const countryOf = (nationality: string) => nationality.split('+')[0]!;
 export function cupoOf(nationality: string): Cupo {
+  const forced = nationality.split('+')[1];
+  if (forced === 'NAC' || forced === 'COM' || forced === 'EXT') return forced;
   if (nationality === 'ES') return 'NAC';
   return COMMUNITY.has(nationality) ? 'COM' : 'EXT';
 }

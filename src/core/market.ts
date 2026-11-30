@@ -33,6 +33,18 @@ const oldSalaryForOvr = (ovr: number) => 50_000 * Math.exp((ovr - 45) * 0.085);
 /** Sueldo mínimo de un profesional y de un joven de cantera. */
 export const MIN_SALARY = 75_000;
 export const ROOKIE_SALARY = 50_000;
+/**
+ * Contrato de formación (v0.10): el 35 % de lo que valdría en el mercado con su media más un 30 % de lo que le
+ * queda hasta su potencial estimado, nunca menos de 50.000 €. Así una promesa no cobra lo mismo que un relleno,
+ * y el salto al renovar es menor.
+ */
+export function rookieSalary(ovr: number, potEst: number): number {
+  return Math.max(ROOKIE_SALARY, round(0.35 * salaryForOvr(ovr + Math.max(0, potEst - ovr) * 0.3), 5_000));
+}
+export function rookieSalaryOf(db: Db, playerId: number, season: number): number {
+  const r = db.rows<{ ovr: number; potential_est: number }>('SELECT a.ovr, p.potential_est FROM player p JOIN player_attributes a ON a.player_id = p.id AND a.season = ? WHERE p.id = ?', [season, playerId])[0];
+  return r ? rookieSalary(r.ovr, r.potential_est) : ROOKIE_SALARY;
+}
 
 export interface PlayerEcon { ovr: number; age: number; potential_est: number; morale: number }
 
@@ -553,5 +565,5 @@ export function offseason(db: Db, oldSeason: number, newSeason: number, userClub
 
 /** Contrato mínimo para los jóvenes de cantera y los fichajes de relleno. */
 export function rookieContract(db: Db, playerId: number, clubId: number, season: number) {
-  db.exec('INSERT OR REPLACE INTO contract (player_id, club_id, salary, until) VALUES (?,?,?,?)', [playerId, clubId, ROOKIE_SALARY, season + 2]);
+  db.exec('INSERT OR REPLACE INTO contract (player_id, club_id, salary, until) VALUES (?,?,?,?)', [playerId, clubId, rookieSalaryOf(db, playerId, season), season + 2]);
 }
