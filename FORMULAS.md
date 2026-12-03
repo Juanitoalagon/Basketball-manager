@@ -389,7 +389,7 @@ Liga ACB y Primera FEB, fase regular, mínimo la mitad de los partidos y de los 
 ## Plantillas reales (v0.10)
 
 - Fuente: páginas de plantilla de cada club en acb.com (27-11-2026): nombre, dorsal, puesto, altura, país, edad y licencia (JFL → NAC, EXT → EXT, resto → COM).
-- Medias: estimación propia (no hay valoración oficial), con desplazamiento −2 para encajar con la escala del juego. Se marcan «Estimado»; atributos, potencial y contrato también son estimados. Se pueden exportar a JSON, corregir y cargar en una partida nueva.
+- Medias: estimación propia (no hay valoración oficial), con desplazamiento −2 para encajar con la escala del juego (en v0.11 se quita y se recalibra; ver «Mundo real 2026-27»). Se marcan «Estimado»; atributos, potencial y contrato también son estimados. Se pueden exportar a JSON, corregir y cargar en una partida nueva.
 
 ## Jugadas y finales (v0.10)
 
@@ -420,3 +420,102 @@ Lotería para los 4 primeros puestos entre los 14 peores, con pesos 140, 140, 14
 - 7 % de probabilidad por club español de cambiar de patrocinador (nombres ficticios); 12 % de que un club FEB reciba un inversor (más reputación y presupuesto).
 - Salón de la fama al retirarse: MVP, 3+ quintetos ideales o 300+ partidos con ≥12 de valoración. El club donde jugó 5+ temporadas retira su dorsal.
 - «Hace X años»: aniversarios de títulos en la prensa.
+
+## Puestos en la rotación (v0.11)
+
+- Penalización por jugar fuera de sitio (`naturalPenalty`): 0 en su puesto principal, 1 en el secundario y 12 / 24 / 36 si está a 1 / 2 / 3 puestos de distancia (orden PG-SG-SF-PF-C). Se resta al valor con el que el entrenador elige quinteto y cambios, además de la media en ese puesto (`overallAt`).
+- Efecto: si tienes dos PF de puesto principal juegan ellos de PF aunque un pívot tenga mejor media allí; el pívot solo juega de PF si tiene PF como puesto secundario o no queda nadie mejor. Medido en 200 partidos: 0,5-3 % del tiempo con alguien fuera de su puesto principal o secundario.
+- El quinteto automático usa `pick = overallAt − naturalPenalty` en cada puesto.
+
+## Minutos por puesto (v0.11)
+
+- Cada jugador puede tener minutos objetivo en uno o varios puestos (`lineup.pos_minutes`, JSON `{puesto: minutos}`). La pantalla muestra x/40 por puesto y el total sobre 200.
+- En el partido se cuentan los segundos de cada jugador en cada puesto (`slotSec`). El valor para estar en un puesto resta 8·(minutos jugados ahí − objetivo·transcurrido/40) y suma una prima 0,6·(objetivo − 20) que se desvanece en los 5 primeros minutos. Objetivo 0 en un puesto: −60 (no juega ahí salvo emergencia).
+- «Repartir por puestos»: 30 / 18 / 10 minutos a los tres mejores de cada puesto principal, 16 a los de puesto secundario y el resto a vecinos, con tope de 34 por jugador; «Ajustar a 40 por puesto» reescala cada columna.
+- Medido: los minutos reales por puesto quedan a 1-3 minutos del objetivo.
+
+## Cambios y tiempo de la basura (v0.11)
+
+- Ventanas: quien entra juega al menos 240 s y quien sale descansa al menos 180 s (170 / 120 si hay minutos fijados a mano). Antes se salía por faltas (≥ 3 / 4 / 5 según el cuarto) o energía ≤ 0,5. Medido: unos 40 cambios por equipo y partido (antes 87, con tramos de 1,4 minutos).
+- Tiempo de la basura: se invierte solo la calidad del jugador (salen los que menos juegan), no el encaje en el puesto. Antes podía salir un pívot de base.
+
+## Tácticas de la IA según su nivel (v0.11)
+
+- El encaje de cada sistema se mide respecto al nivel del equipo (media de sus 8 mejores, `lift = nivel − 61`) y el ritmo con la velocidad relativa (`rel = velocidad − nivel`: rápido si > 6, lento si < −9). Así un equipo bueno no juega siempre a ritmo máximo. Medido con la ACB real: 83,5 puntos, 73 posesiones, margen medio 12,6.
+
+## Curva de la media (v0.11)
+
+- En `overall()` la parte positiva del perfil se descuenta poco a poco por encima de 88 (factor 1 − 0,9·(a − 88)/11). Un pívot con todo a 99 llega a 98; antes se quedaba en unos 87, y Jokić o Tavares no podían tener su media.
+
+## Mundo real 2026-27 (v0.11)
+
+- Fuentes: acb.com (plantillas ACB, 27-11-2026), basketball-reference.com (NBA, Euroliga y Eurocup 2026-27: totales por jugador, 2-12-2026), feb.es (PDF oficial de plantillas de Primera FEB 2026/27, 2-12-2026). Se cargan los clubes del juego que aparecen en esas fuentes: 30 NBA, 14 de Euroliga, 19 de Eurocup y 18 de Primera FEB. Si una plantilla real tiene menos de 12 jugadores se completa con jóvenes inventados del país del club (marcados como simulados).
+- Puntuación de producción (Europa y NBA): pts + 0,75·reb + 1,4·ast + 1,5·rob + 1,0·tap − 1,2·pérd + (TC% − 0,46)·pts, menos 2,5 (C) o 1,2 (PF) para no inflar a los interiores; mezcla 60 % por partido y 40 % por 30 minutos.
+- La puntuación se pasa a media por percentil dentro de cada liga:
+
+  | Liga | mín | p25 | mediana | p75 | p90 | p97 | máx |
+  |---|---|---|---|---|---|---|---|
+  | NBA | 58 | 68 | 73 | 78 | 83 | 88 | 95 |
+  | Euroliga | 58 | 67 | 72 | 76 | 80 | 83 | 86 |
+  | Eurocup | 52 | 62 | 66 | 70 | 74 | 77 | 80 |
+  | Primera FEB | 44 | 52 | 56 | 60 | 63 | 66 | 69 |
+
+  Algunos casos se corrigen a mano (estrellas NBA con pocos partidos, jugadores lesionados); están en `FLOOR`, `CAP` y `ELFIX` del generador.
+- Primera FEB: la puntuación es (pts + 0,9·reb + 1,4·ast) de la temporada anterior multiplicada por el nivel de la liga de procedencia (ACB 1,35; Primera FEB 1,0; G-League 0,9; otras ligas 0,85; NCAA 0,75; Segunda FEB 0,65; Liga U 0,45). Sin estadísticas: mediana − 3.
+- ACB: media nueva = media anterior + máx(0, media − 68)·0,3, y luego se acerca un 35 % a 60 + valoración por partido. Correcciones a mano: Guillem Vives 68 y Sergi García 65, los dos con defensa exterior alta (marca `d`: defensa exterior ≥ media + 16 y defensa de bloqueos ≥ media + 13; el ajuste fino no toca esos atributos). Sin desplazamiento general (antes −2).
+- Forma de los atributos: con el perfil por 36 minutos (puntos, rebotes, asistencias, robos, tapones, % de triples y libres) se sube o baja cada atributo respecto a lo esperado en su puesto (`applyProfile`); después un ajuste fino amortiguado deja la media exacta.
+- Potencial de jugadores reales: sin joyas al azar; tope media + 14 / 10 / 5 / 2 / 0 (≤ 19 / ≤ 21 / ≤ 23 / ≤ 26 / más).
+- Estimado y marcado como tal en la ficha: altura y nacionalidad en la NBA (bbref por partido no las trae); puesto, altura, nacionalidad y edad en Euroliga y Eurocup cuando no las sé con seguridad; nacionalidad en Primera FEB (el PDF no la trae: españoles salvo extranjeros conocidos). Media, atributos, potencial, contrato, peso, envergadura y mano siempre son estimados.
+- Cupo: sin licencia en la fuente, el cupo sale del país. COM incluye UE, EEE, Suiza y los países ACP del Acuerdo de Cotonú.
+- Agentes libres reales: jugadores que la prensa daba sin equipo en las ligas del juego a 2-12-2026 (Ibaka, Monte Morris, Omer Yurtseven, Richaun Holmes, Shake Milton, Brandon Boston Jr., Artūrs Žagars, Aleksej Pokuševski, Markquis Nowell, Jesse Edwards). Puede que alguno haya fichado después en otra liga; la ficha lo avisa.
+- Jilson Bango (Casademont Zaragoza) entra lesionado (18 jornadas).
+
+## Proyección de jóvenes (v0.11)
+
+- Solo para ≤ 24 años. Abanico según edad: 7 (≤ 18), 5 (≤ 20), 4 (≤ 22), 3 (23-24).
+- Suelo = media + 30 % del margen hasta el potencial estimado (mínimo +1). Techo = potencial estimado + medio abanico. Los dos con tope 97.
+- Niveles (media mínima): 90 estrella NBA, 84 titular NBA, 79 rotación NBA o estrella de Euroliga, 75 titular de Euroliga, 71 rotación de Euroliga o estrella ACB, 67 titular ACB, 63 rotación ACB, 58 titular de Primera FEB; por debajo, rotación de Primera FEB o menos.
+- Comparables: mismo puesto principal, altura ±6 cm, 25-31 años, media más cercana; primero jugadores reales.
+
+## Cambios manuales (v0.12)
+
+- Un cambio manual ya no apaga los cambios automáticos (antes sí, también cuando lo hacías desde un aviso del ayudante). La casilla «Cambios automáticos» sigue ahí para llevarlo todo a mano.
+- El que entra a mano juega al menos 120 s (salvo 5 faltas, problemas de faltas o energía ≤ 0,5). Después conserva una preferencia que baja de +5 a 0 en los 180 s siguientes. El que sale descansa al menos el descanso mínimo normal (180 s; 120 s con minutos a mano).
+- Para qué entra: «Normal»; «Para defender» (en el reparto de emparejamientos suma 15 × peso del atacante, así que se queda con el más peligroso que pueda defender sin un desajuste grande); «Para atacar» (×1,35 de probabilidad de tirar mientras esté en pista). Con «defender» o «atacar» puede salir antes de los 2 minutos en un final igualado si toca justo lo contrario (ver ataque-defensa).
+
+## Emparejamientos defensivos (v0.12)
+
+- Primero los manuales. El resto se reparte probando las 120 asignaciones posibles y quedándose con la de mayor suma de `peso(atacante) × (calidad − 2 × coste de desajuste − lejanía de puesto)`.
+  - Peso: e^((peligro − 60)/20), con peligro = uso + 0,5 × su mejor faceta de tiro (× sus órdenes de tiro).
+  - Calidad: defensa exterior, interior o la media de las dos según cómo ataca él (tiros de fuera, penetraciones o poste).
+  - Coste de desajuste: si el atacante le saca más de 5 cm, 0,9 por cm de más (más si juega al poste) y algo por fuerza; si es más de 6 puntos más rápido (velocidad y agilidad), 0,6 por punto (más si juega fuera o penetra).
+  - Lejanía: 4 por cada puesto de distancia a partir de dos (un base no defiende a un ala-pívot).
+- En zona (2-3, 3-2, 1-3-1) cada uno defiende su zona (por puestos).
+- Medido con las plantillas reales de la ACB: desajustes de 10 cm o más del 8,7 % al 5,6 % de los emparejamientos, bases sobre interiores del 1,4 % al 0,7 %, diferencia media de altura de 5,5 a 4,8 cm. El atacante más peligroso sigue llevándose uno de los dos mejores defensores.
+
+## Desajustes en ataque y reacción de la defensa (v0.12)
+
+- Ventaja del atacante sobre su defensor por tipo de tiro (puntos de atributo): poste 0,45 × diferencia de altura + 0,12 × diferencia de fuerza (−8 a 9); aro 0,35 × diferencia de rapidez + 0,15 × altura (±8); media 0,15 × rapidez + 0,15 × altura (±5); triple 0,12 × altura + 0,06 × rapidez (±3).
+- Suma `mismatchMake = 1` × ventaja al ataque del tiro. El ataque busca al jugador con ventaja (× e^(0,06 × (aprovechable − 2))) y ese tipo de tiro (× e^(0,06 × (ventaja × habilidad − 2)) al aro o al poste). Aprovechable = mejor ventaja de poste o aro × lo bien que sabe usarla (0-1).
+- Si un atacante anota o recibe falta dos veces en 10 posesiones aprovechando un desajuste de 4 o más, la defensa reacciona durante 14 posesiones: primero cambia el emparejamiento (ese atacante pesa ×1,5 y su desajuste ×2); si no hay a quién cambiar o vuelve a pasar, manda ayudas (−0,15 al acierto del ayudado por dentro, −0,05 por fuera; +0,05 a los demás, que reciben más liberados). Sale en el jugada a jugada como «Ajuste defensivo». Unos 0,5 por partido.
+
+## Rotaciones (v0.12)
+
+- La calidad pesa más al elegir quién juega: valor = media + 0,7 × (media − 60) − cansancio (`qualityK = 1,7`).
+- Dosificación: quien va camino de más de 32 minutos pierde 3 puntos por minuto de exceso (no en el cierre ni con minutos a mano).
+- Quinteto equilibrado: −4 por cada tirador que falte hasta dos (triple ≥ 62), −5 sin nadie que suba el balón (manejo ≥ 58), −4 sin nadie que proteja el aro (≥ 55), −5 sin ninguna de las dos estrellas si alguna puede jugar (así descansan por turnos: del 24 % al 15 % del tiempo sin ninguna).
+- Tras el descanso sale el quinteto titular (si está fresco y con menos de 4 faltas): de 3,0 a 4,5 titulares al empezar el 3.er cuarto.
+- Cierre (últimos 4 minutos con 12 puntos o menos, o prórroga): el cansancio pesa 24 en vez de 40, +7 a los titulares y hasta +4 a quien lleva más de 12 puntos.
+- Ataque-defensa (últimos 90 s con 6 puntos o menos): en cada parada, si toca atacar entra un jugador de ese puesto claramente mejor atacando (+9 o más) por un especialista defensivo (y al revés antes de defender). Uno por parada y 4 por partido como mucho.
+- Los apartados (rol «fuera» o 0 minutos) solo entran si no queda nadie.
+
+## Calibración con datos reales (v0.12)
+
+- Los objetivos del banco de calibración (`tests/calib.ts`) dejan de ser aproximaciones de memoria. Ahora salen de la Liga Endesa 2024-25 (medias por equipo de content.draftexpress.com: 86,0 puntos, 76,3 posesiones, 54,8 % de 2, 35,4 % de 3, 76,3 % en libres, 43 % de tiros de tres, 0,32 libres por tiro, 12,9 pérdidas, 30 % de rebote ofensivo, 17,6 asistencias, 7,4 robos, 2,7 tapones, 21,5 faltas) y de los puntos por partido de basketball-reference.com (88,1 en 2025-26; 92,5 en las 9 primeras jornadas de 2026-27).
+- Cambios en `TUNE`: acierto base aro 0,732, poste 0,505, media 0,43, triple 0,288; reparto de triples 1,55; pérdidas 0,152; faltas sin tiro 0,19 y en el tiro +8 %; tapones −10 %; asistencias +2 a 6 %; rebote ofensivo 0,325; 16,6 s por posesión; transición 0,16; ventaja de campo 0,08; regresión del marcador 0,11.
+- Resultado (3 semillas × 800 partidos): 88,9-89,9 puntos, 75,0-75,2 posesiones, 53-55 % de 2, 34-36 % de 3, 42-44 % de tiros de tres, 2,5-2,8 tapones, 21-22 faltas, 60 % de victorias locales. Con las plantillas reales de la ACB: 89,7 puntos y 75,4 posesiones.
+
+## Datos reales (v0.12)
+
+- Rolands Smits entra en Baskonia (fichaje oficial del 11-11-2026 según Eurohoops; no estaba en la descarga de acb.com). Su ficha cita esa fuente.
+- Agentes libres ex ACB comprobados uno a uno el 3-12-2026, cada uno con su fuente en la ficha: Vincent Poirier (deja el Efes en junio y sigue sin equipo en agosto, sin fichaje conocido después), Alex Len (Baskonia rescinde su contrato el 23-9-2026) y Mindaugas Kuzminskas (agente libre según Wikipedia). Otros candidatos se descartaron porque ya tenían equipo (Mirotic en Valencia, Angola en Japón, Caboclo en Brasil) o porque no se pudo confirmar.
