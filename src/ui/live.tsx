@@ -8,7 +8,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { COURT, CORNER_Y } from '../core/court';
-import { DEFAULT_DEFENSE, DEFAULT_TACTICS, DEF_SYS, OFF_SYS, type DefFocus, type DefSystem, type Defense, EV, type Intervention, PLAYS, type PlayKey, type Level, type OffSystem, type Pace, type Snapshot, type Tactics } from '../core/engine';
+import { DEFAULT_DEFENSE, DEFAULT_TACTICS, DEF_SYS, OFF_SYS, SUB_ROLES, type SubRole, type DefFocus, type DefSystem, type Defense, EV, type Intervention, PLAYS, type PlayKey, type Level, type OffSystem, type Pace, type Snapshot, type Tactics } from '../core/engine';
 import { COMP_INFO } from '../core/names';
 import { call } from '../db/client';
 import { Face, parseColors } from './Face';
@@ -238,7 +238,7 @@ function PlayView({ ev, ink, side, people, snap, shorts }: { ev: PlayEv | null; 
   const defId = isShot ? snap.match?.[att]?.[e[4]!] : undefined;
   const dx = sx + (75 - sx) * 0.12;
   const dy = sy + (16 - sy) * 0.18;
-  const label = isShot ? (type === EV.MADE ? `+${pts}` : blocked ? 'TAPÓN' : 'FALLA') : type === EV.FT_MADE ? '+1' : type === EV.FT_MISS ? 'TL fallado' : type === EV.TOV ? 'PÉRDIDA' : type === EV.OREB ? 'REB. OF.' : type === EV.DREB ? 'REBOTE' : type === EV.FOUL ? 'FALTA' : type === EV.TIMEOUT ? 'TIEMPO MUERTO' : '';
+  const label = isShot ? (type === EV.MADE ? `+${pts}` : blocked ? 'TAPÓN' : 'FALLA') : type === EV.FT_MADE ? '+1' : type === EV.FT_MISS ? 'TL fallado' : type === EV.TOV ? 'PÉRDIDA' : type === EV.OREB ? 'REB. OF.' : type === EV.DREB ? 'REBOTE' : type === EV.FOUL ? 'FALTA' : type === EV.TIMEOUT ? 'TIEMPO MUERTO' : type === EV.ADJUST ? 'AJUSTE' : '';
   const good = type === EV.MADE || type === EV.FT_MADE;
   const k = ev.k;
   return (
@@ -361,6 +361,7 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
   const [keyMode, setKeyMode] = useSticky('live.key', false);
   const [tab, setTab] = useState<LTab>('previa');
   const [pick, setPick] = useState<number | null>(null);
+  const [subRole, setSubRole] = useState<SubRole>('normal');
   const [tac, setTac] = useState<Tactics | null>(null);
   const [auto, setAuto] = useState(true);
   const [err, setErr] = useState<string | null>(null);
@@ -530,14 +531,12 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
       setSaving(false);
     }
   };
+  // v0.12: un cambio manual ya no apaga los automáticos.
   const doSub = (inId: number) => {
     if (pick === null) return;
-    if (auto) {
-      setAuto(false);
-      add({ kind: 'auto', on: false } as Intervention);
-    }
-    add({ kind: 'sub', in: inId, out: pick } as Intervention);
+    add({ kind: 'sub', in: inId, out: pick, role: subRole } as Intervention);
     setPick(null);
+    setSubRole('normal');
   };
   const timeout = () => add({ kind: 'timeout' } as Intervention);
   const myMargin = snap.score[side] - snap.score[other];
@@ -720,10 +719,13 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
           {pick !== null && !finished && (
             <div className="card">
               <p className="small">Entra por <b>{people.get(pick)?.name}</b>: primero los de su posición (por su media en ese puesto), luego el resto por media.</p>
+              <div className="tabs small" role="group" aria-label="Para qué entra">
+                {(Object.keys(SUB_ROLES) as SubRole[]).map((r) => <button key={r} className={subRole === r ? 'on' : ''} aria-pressed={subRole === r} onClick={() => setSubRole(r)}>{SUB_ROLES[r]}</button>)}
+              </div>
               <div className="bench oncourt">
                 {bench.map((id) => <Card key={id} id={id} size={34} onClick={() => (snap.fouls[id] ?? 0) < 5 && doSub(id)} />)}
               </div>
-              <p className="muted small">Al hacer un cambio manual se desactivan los cambios automáticos.</p>
+              <p className="muted small">{subRole === 'normal' ? 'Juega al menos 2 minutos (salvo faltas o si se funde); luego sigue la rotación automática.' : subRole === 'def' ? 'Juega al menos 2 minutos y se encarga del atacante rival más peligroso que pueda defender. En un final igualado puede salir antes, cuando os toque atacar.' : 'Juega al menos 2 minutos y busca más el tiro. En un final igualado puede salir antes, cuando os toque defender.'} Los cambios automáticos siguen activos.</p>
             </div>
           )}
           {pick === null && !finished && (

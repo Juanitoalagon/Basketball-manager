@@ -157,7 +157,7 @@ export function makeName(rng: Rng, nat: string, used: Set<string>): string {
   return n;
 }
 
-export const COUNTRY_LABEL: Record<string, string> = { UE: 'Comunitario', EXT: 'Extracomunitario', '?': 'Cupo desconocido', ES: 'España', US: 'EE. UU.', RS: 'Serbia', LT: 'Lituania', FR: 'Francia', AR: 'Argentina', SN: 'Senegal', IT: 'Italia', GR: 'Grecia', TR: 'Turquía', IL: 'Israel', DE: 'Alemania', SI: 'Eslovenia', HR: 'Croacia', ME: 'Montenegro', BR: 'Brasil', CA: 'Canadá', NG: 'Nigeria', PT: 'Portugal', LV: 'Letonia', AU: 'Australia', DO: 'Rep. Dominicana', CM: 'Camerún', GE: 'Georgia', PL: 'Polonia', CZ: 'Chequia', MX: 'México', UA: 'Ucrania', FI: 'Finlandia', BA: 'Bosnia', MA: 'Marruecos', SE: 'Suecia', JM: 'Jamaica', NL: 'Países Bajos', MK: 'Macedonia del Norte', BG: 'Bulgaria', CD: 'R. D. del Congo', GB: 'Reino Unido', HU: 'Hungría', UY: 'Uruguay', ZA: 'Sudáfrica', RO: 'Rumanía', NO: 'Noruega', IS: 'Islandia', GN: 'Guinea', EE: 'Estonia', SK: 'Eslovaquia', CU: 'Cuba', CI: 'Costa de Marfil', CV: 'Cabo Verde', BE: 'Bélgica', BB: 'Barbados', AZ: 'Azerbaiyán', AM: 'Armenia' };
+export const COUNTRY_LABEL: Record<string, string> = { UE: 'Comunitario', EXT: 'Extracomunitario', '?': 'Cupo desconocido', ES: 'España', US: 'EE. UU.', RS: 'Serbia', LT: 'Lituania', FR: 'Francia', AR: 'Argentina', SN: 'Senegal', IT: 'Italia', GR: 'Grecia', TR: 'Turquía', IL: 'Israel', DE: 'Alemania', SI: 'Eslovenia', HR: 'Croacia', ME: 'Montenegro', BR: 'Brasil', CA: 'Canadá', NG: 'Nigeria', PT: 'Portugal', LV: 'Letonia', AU: 'Australia', DO: 'Rep. Dominicana', CM: 'Camerún', GE: 'Georgia', PL: 'Polonia', CZ: 'Chequia', MX: 'México', UA: 'Ucrania', FI: 'Finlandia', BA: 'Bosnia', MA: 'Marruecos', SE: 'Suecia', JM: 'Jamaica', NL: 'Países Bajos', MK: 'Macedonia del Norte', BG: 'Bulgaria', CD: 'R. D. del Congo', GB: 'Reino Unido', HU: 'Hungría', UY: 'Uruguay', ZA: 'Sudáfrica', RO: 'Rumanía', NO: 'Noruega', IS: 'Islandia', GN: 'Guinea', EE: 'Estonia', SK: 'Eslovaquia', CU: 'Cuba', CI: 'Costa de Marfil', CV: 'Cabo Verde', BE: 'Bélgica', BB: 'Barbados', AZ: 'Azerbaiyán', AM: 'Armenia', AO: 'Angola', AT: 'Austria', BS: 'Bahamas', CH: 'Suiza', CN: 'China', CO: 'Colombia', DK: 'Dinamarca', GA: 'Gabón', GM: 'Gambia', HT: 'Haití', ML: 'Malí', NZ: 'Nueva Zelanda', PA: 'Panamá', PR: 'Puerto Rico', RU: 'Rusia', SS: 'Sudán del Sur', VG: 'Islas Vírgenes Británicas', IE: 'Irlanda', GH: 'Ghana', TT: 'Trinidad y Tobago', BJ: 'Benín', KR: 'Corea del Sur', JP: 'Japón', PH: 'Filipinas', VE: 'Venezuela', EG: 'Egipto', TN: 'Túnez', KZ: 'Kazajistán', BY: 'Bielorrusia' };
 
 /** 36 ciudades: 18 para la primera división y 18 para la segunda. Nombres de club inventados. */
 export const CLUB_CITIES: [string, string][] = [
@@ -224,7 +224,12 @@ export const REAL_CLUBS: ClubDef[] = [
  */
 export type Cupo = 'NAC' | 'COM' | 'EXT';
 export const CUPO_RULES = { minNac: 4, maxExt: 2 } as const;
-const COMMUNITY = new Set(['FR', 'IT', 'LT', 'DE', 'GR', 'SI', 'HR', 'PT', 'UE', 'SN', 'NG', 'LV', 'PL', 'CZ', 'FI', 'CM', 'DO']);
+// v0.11: UE + EEE + Suiza y países del Acuerdo de Cotonú (África, Caribe y Pacífico), como en las normas de licencias.
+const COMMUNITY = new Set([
+  'UE', 'FR', 'IT', 'LT', 'DE', 'GR', 'SI', 'HR', 'PT', 'LV', 'PL', 'CZ', 'FI', 'AT', 'BE', 'BG', 'CY', 'DK', 'EE', 'HU', 'IE', 'LU', 'MT', 'NL', 'RO', 'SK', 'SE', 'IS', 'NO', 'LI', 'CH',
+  'AO', 'BJ', 'BW', 'BF', 'BI', 'CM', 'CV', 'CF', 'TD', 'KM', 'CG', 'CD', 'CI', 'DJ', 'GQ', 'ER', 'ET', 'GA', 'GM', 'GH', 'GN', 'GW', 'KE', 'LS', 'LR', 'MG', 'MW', 'ML', 'MR', 'MU', 'MZ', 'NA', 'NE', 'NG', 'RW', 'SN', 'SC', 'SL', 'SO', 'ZA', 'SS', 'SD', 'SZ', 'TZ', 'TG', 'UG', 'ZM', 'ZW',
+  'AG', 'BS', 'BB', 'BZ', 'CU', 'DM', 'DO', 'GD', 'GY', 'HT', 'JM', 'KN', 'LC', 'VC', 'SR', 'TT', 'FJ', 'PG', 'WS', 'SB', 'TO', 'VU',
+]);
 /**
  * La nacionalidad puede llevar el cupo de licencia pegado cuando no coincide con el país (jugadores reales):
  * «CD+NAC» = de la R. D. del Congo, pero con licencia de formación española. countryOf devuelve solo el país.

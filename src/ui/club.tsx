@@ -1,4 +1,5 @@
 /** Despacho del club: entrenamiento, instalaciones, ojeadores y cantera. */
+import { levelOf } from '../core/projection';
 import { useState } from 'react';
 import type * as Q from '../core/queries';
 import type { Focus, Intensity, Training } from '../core/world';
@@ -177,7 +178,7 @@ export function YouthScreen({ clubId, nav }: { clubId: number; nav: Nav }) {
       <section>
         <h3>Cantera</h3>
         <p className="muted small">
-          Juveniles de 16 a 18 años. No juegan ni cobran hasta que los subes: entonces firman un contrato de formación de 30 mil € por 4 temporadas.
+          Juveniles de 16 a 18 años. No juegan ni cobran hasta que los subes: entonces firman un contrato de formación de 4 temporadas con un sueldo según su nivel (desde 50 mil €).
           Cada verano llegan 3 nuevos; los que cumplen 19 sin subir se marchan.
         </p>
         <p className="muted small">Plantilla: {data.roster}/16 · Potencial estimado con un error de ±{data.scoutError.toFixed(1).replace('.', ',')} (ojeadores nivel {data.club.scouting}).</p>
@@ -199,6 +200,7 @@ export function YouthScreen({ clubId, nav }: { clubId: number; nav: Nav }) {
               <div className="small">
                 Media <b>{y.ovr}</b> · Potencial <b className={y.potential_est >= 75 ? 'good' : ''}>{y.potential_est}</b>
               </div>
+              <div className="muted small">Techo: {levelOf(Math.min(97, y.potential_est + 4)).toLowerCase()} · suelo: {levelOf(y.ovr + Math.max(1, Math.round(Math.max(0, y.potential_est - y.ovr) * 0.3))).toLowerCase()}</div>
             </div>
             <div className="acts">
               <button disabled={busy || data.roster >= 16} onClick={() => act('promoteYouth', y.id)}>Subir</button>

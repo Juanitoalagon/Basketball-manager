@@ -40,7 +40,7 @@ function PackExport() {
     a.download = `plantillas-acb-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 30_000);
-    setMsg('Plantillas descargadas. Puedes editarlas (nombres, medias, dorsales…) y usarlas al crear una partida nueva: «ACB real 2026-27» › «Usar mis propias plantillas».');
+    setMsg('Plantillas descargadas. Puedes editarlas (nombres, medias, dorsales…) y usarlas al crear una partida nueva: «Mundo real 2026-27» › «Usar mis propias plantillas».');
   };
   return (
     <section>
@@ -233,20 +233,20 @@ function NewGame({ onDone, hasGame }: { onDone: (s: Status) => void; hasGame: bo
           Nombre de la partida
           <input type="text" value={name} maxLength={40} onChange={(e) => setName(e.target.value)} />
         </label>
-        <Tabs<'acb' | 'real' | 'gen'> value={kind} onChange={setKind} options={[['acb', 'ACB real 2026-27'], ['gen', 'Universo inventado'], ['real', 'SuperManagerLab']]} />
+        <Tabs<'acb' | 'real' | 'gen'> value={kind} onChange={setKind} options={[['acb', 'Mundo real 2026-27'], ['gen', 'Universo inventado'], ['real', 'SuperManagerLab']]} />
         {kind === 'acb' ? (
           <>
             <p className="muted">
-              Liga ACB con las plantillas reales de la temporada 2026-27 (nombre, dorsal, puesto, altura, nacionalidad, edad y cupo, sacados de acb.com el 27 de noviembre de 2026).
-              La <b>media de cada jugador es una estimación</b>, no un dato oficial, y sus atributos, potencial y contrato son inventados a partir de ella; en la ficha se marca como «Estimado».
-              Primera FEB, ligas extranjeras, NBA y NCAA: inventadas. No hace falta SuperManagerLab.
+              Plantillas reales de la temporada 2026-27: <b>Liga ACB</b> (acb.com), <b>Primera FEB</b> (plantillas oficiales de la FEB), los clubes de <b>EuroLeague y EuroCup</b> que hay en el juego y la <b>NBA</b> (basketball-reference.com), más algunos <b>agentes libres</b> conocidos.
+              La <b>media de cada jugador es una estimación</b> a partir de sus estadísticas de esta temporada y de su trayectoria, no un dato oficial; atributos, potencial y contrato salen de ella. Lo que no trae la fuente (por ejemplo, la nacionalidad en la FEB o la altura en la NBA) también se estima. En la ficha se marca todo como «Estimado».
+              El resto de clubes extranjeros y la NCAA siguen siendo inventados. No hace falta SuperManagerLab.
             </p>
             <div className="row">
               <button className="sec" onClick={() => packRef.current?.click()}>{pack ? 'Usar otro fichero' : 'Usar mis propias plantillas (JSON)'}</button>
               {pack && <button className="sec" onClick={() => setPack(null)}>Volver a las incluidas</button>}
               <input ref={packRef} type="file" accept=".json,application/json" hidden onChange={(e) => void pickPack(e.target.files?.[0])} />
             </div>
-            {pack && <p className="small">Fichero <b>{pack.name}</b>: {pack.clubs} clubes y {pack.players} jugadores. Los clubes ACB que no estén en el fichero se inventan.</p>}
+            {pack && <p className="small">Fichero <b>{pack.name}</b>: {pack.clubs} clubes y {pack.players} jugadores. Los clubes que no estén en el fichero usan las plantillas incluidas o se inventan.</p>}
             <p className="muted small">El formato es el mismo que genera «Exportar plantillas» en Datos: puedes exportar, corregir nombres o medias con cualquier editor y volver a crear la partida con tu fichero.</p>
           </>
         ) : kind === 'gen' ? (

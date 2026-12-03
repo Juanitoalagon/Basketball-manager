@@ -90,11 +90,27 @@ export function overall(a: Attrs, pos: Pos, heightCm: number): number {
   for (const k of ATTR_KEYS) {
     const wk = w[k] ?? 0;
     if (!wk) continue;
-    s += wk * (a[k] - (prof[k] ?? 0));
+    // v0.11: lo que se espera de cada puesto se descuenta entero hasta 88; por encima, cada vez menos (a 99, un 10 %).
+    // Antes un pívot con todo a 99 no pasaba de 87 de media y las estrellas interiores quedaban por debajo de los bases.
+    const pr = prof[k] ?? 0;
+    const f = pr > 0 && a[k] > 88 ? 1 - (0.9 * (a[k] - 88)) / 11 : 1;
+    s += wk * (a[k] - pr * f);
     sw += wk;
   }
   const heightBonus = (heightCm - HEIGHT_MEAN[pos]) * 0.35;
   return clamp(s / sw + heightBonus);
+}
+
+/**
+ * v0.11: preferencia del entrenador por los jugadores en su puesto. Solo cuenta al elegir quién juega (no cambia su
+ * rendimiento): un pívot no ocupa el hueco de ala-pívot si hay ala-pívots disponibles, salvo que lo tenga de
+ * puesto secundario o que los de su puesto estén muy cansados o tengan faltas.
+ */
+export function naturalPenalty(p: { pos1: Pos; pos2: Pos | null }, slot: Pos): number {
+  if (p.pos1 === slot) return 0;
+  if (p.pos2 === slot) return 1;
+  const d = Math.abs(POSITIONS.indexOf(p.pos1) - POSITIONS.indexOf(slot));
+  return d === 1 ? 12 : d === 2 ? 24 : 36;
 }
 
 export function overallAt(a: Attrs, p: { pos1: Pos; pos2: Pos | null; height_cm: number }, slot: Pos): number {

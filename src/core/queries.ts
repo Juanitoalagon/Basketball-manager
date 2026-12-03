@@ -1,6 +1,6 @@
 /** Consultas de lectura para las pantallas. Devuelven objetos simples listos para pintar. */
 import { inflateSync, strFromU8 } from 'fflate';
-import { ATTR_KEYS, type Attrs, overallAt, type Pos, POSITIONS } from './attributes';
+import { ATTR_KEYS, type Attrs, naturalPenalty, overallAt, type Pos, POSITIONS } from './attributes';
 import { BOX_FIELDS, DEFAULT_TACTICS, type Tactics, shotTendencies } from './engine';
 import { COMP, type StandingRow, getUniverse, standings } from './season';
 import { type Db } from './schema';
@@ -143,7 +143,7 @@ export function lineup(db: Db, clubId: number) {
   const comp = compOfClub(db, clubId);
   const lines = new Map(playerLines(db, u.game_season, comp, 'regular', clubId).map((l) => [l.id, l]));
   const rows = db.rows<Record<string, unknown>>(
-    `SELECT p.id, p.name, p.number, p.pos1, p.pos2, p.height_cm, p.birth_year, p.nationality, p.origin, p.injury_games, p.morale, p.mood_note, p.fatigue, (SELECT colors FROM club WHERE id = p.club_id) AS colors, a.*, l.slot, l.role, l.shoot, l.minutes
+    `SELECT p.id, p.name, p.number, p.pos1, p.pos2, p.height_cm, p.birth_year, p.nationality, p.origin, p.injury_games, p.morale, p.mood_note, p.fatigue, (SELECT colors FROM club WHERE id = p.club_id) AS colors, a.*, l.slot, l.role, l.shoot, l.minutes, l.pos_minutes
      FROM player p JOIN player_attributes a ON a.player_id = p.id AND a.season = ?
      LEFT JOIN lineup l ON l.player_id = p.id AND l.club_id = p.club_id
      WHERE p.club_id = ? AND p.retired = 0 ORDER BY a.ovr DESC`,
@@ -158,6 +158,7 @@ export function lineup(db: Db, clubId: number) {
       age: u.game_season - Number(r.birth_year), ovr: Number(r.ovr), nationality: String(r.nationality), origin: String(r.origin), colors: (r.colors as string | null) ?? null,
       injury: Number(r.injury_games) > 0, archetype: archetype(attrs, who.pos1, who.height_cm),
       atPos: POSITIONS.map((p) => overallAt(attrs, who, p)),
+      pick: POSITIONS.map((p) => overallAt(attrs, who, p) - naturalPenalty(who, p)),
       slot: r.slot === null || r.slot === undefined ? null : Number(r.slot),
       role: (r.role as string | null) ?? 'rot',
       shoot: (r.shoot as string | null) ?? 'normal',
@@ -165,6 +166,7 @@ export function lineup(db: Db, clubId: number) {
       min: l && l.gp ? l.sec / 60 / l.gp : null,
       gp: l?.gp ?? 0,
       target: r.minutes === null || r.minutes === undefined ? null : Number(r.minutes),
+      targetPos: r.pos_minutes ? (JSON.parse(String(r.pos_minutes)) as Partial<Record<Pos, number>>) : null,
       morale: Number(r.morale), mood: (r.mood_note as string | null) ?? null, fatigue: Number(r.fatigue ?? 0),
     };
   }).map((p, rank, all) => ({ ...p, expected: expectedRole(all.filter((x) => x.ovr > p.ovr).length, p.age) }));

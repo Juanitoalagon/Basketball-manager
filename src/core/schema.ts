@@ -5,7 +5,7 @@ import { ATTR_KEYS } from './attributes';
  * Regla: nunca se edita una migración ya publicada; se añade otra al final.
  */
 
-export const APP_VERSION = '0.10.0';
+export const APP_VERSION = '0.12.0';
 export const FORMAT_VERSION = 1;
 /** Hasta la fase 3 no hay motor real: los partidos de prueba son sintéticos. */
 export const ENGINE_VERSION = '0.1';
@@ -391,6 +391,14 @@ MIGRATIONS.push({
     ALTER TABLE club ADD COLUMN base_name TEXT;                      -- nombre sin patrocinador
     CREATE TABLE hall_of_fame (player_id INTEGER PRIMARY KEY, season INTEGER NOT NULL, club_id INTEGER, reason TEXT NOT NULL);
     CREATE TABLE retired_number (club_id INTEGER NOT NULL, number INTEGER NOT NULL, player_id INTEGER NOT NULL, season INTEGER NOT NULL, PRIMARY KEY (club_id, number)) WITHOUT ROWID;
+  `,
+});
+
+MIGRATIONS.push({
+  version: 11,
+  name: 'minutos por puesto',
+  sql: `
+    ALTER TABLE lineup ADD COLUMN pos_minutes TEXT;               -- JSON {PG: 20, SG: 8}: minutos objetivo por puesto
   `,
 });
 

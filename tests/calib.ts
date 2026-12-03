@@ -1,30 +1,34 @@
-/**
- * Banco de calibración: simula muchos partidos entre plantillas generadas y devuelve las medias
- * por equipo y partido. Los objetivos son PROVISIONALES (aproximaciones de la liga española,
- * de memoria); se sustituirán por los calculados con los datos reales importados en la fase 6.
- */
 import { BOX_FIELDS, type EngineTeam, simulateGame } from '../src/core/engine';
 import { generateRoster } from '../src/core/generate';
 import { Rng } from '../src/core/rng';
-
+/**
+ * Banco de calibración: simula muchos partidos entre plantillas generadas y devuelve las medias
+ * por equipo y partido. v0.12: objetivos sacados de datos reales de la Liga Endesa (no de memoria):
+ * - Temporada 2024-25 completa (con playoffs), medias por equipo de content.draftexpress.com/team-stats/acb:
+ *   86,0 puntos; 76,3 posesiones (FGA + 0,44·FTA − ORB + TOV); 54,8 % de 2; 35,4 % de 3; 76,3 % en libres;
+ *   43,3 % de tiros de tres; 0,32 libres por tiro de campo; 12,9 pérdidas; 30 % de rebote ofensivo;
+ *   17,6 asistencias; 7,4 robos; 2,7 tapones; 21,5 faltas.
+ * - Puntos por partido de basketball-reference.com: 88,1 en 2025-26 y 92,5 en 2026-27 (9 jornadas, 2-12-2026).
+ * Los márgenes cubren la diferencia entre temporadas.
+ */
 export const TARGETS: Record<string, [number, number]> = {
-  pts: [76, 86],
-  poss: [69, 76],
-  fg2pct: [0.51, 0.56],
-  fg3pct: [0.33, 0.38],
-  ftpct: [0.72, 0.79],
-  threeRate: [0.36, 0.45],
-  ftRate: [0.22, 0.33],
-  tov: [11, 14.5],
-  orbPct: [0.26, 0.33],
-  ast: [15, 19.5],
-  stl: [5.5, 8.5],
-  blk: [1.8, 3.5],
-  pf: [18, 23],
+  pts: [86, 91],
+  poss: [74, 79],
+  fg2pct: [0.53, 0.565],
+  fg3pct: [0.34, 0.37],
+  ftpct: [0.74, 0.79],
+  threeRate: [0.41, 0.46],
+  ftRate: [0.29, 0.35],
+  tov: [12, 14],
+  orbPct: [0.28, 0.32],
+  ast: [16.5, 19],
+  stl: [6.5, 8.3],
+  blk: [2.3, 3.1],
+  pf: [20, 23],
   homeWin: [0.54, 0.66],
   otRate: [0.02, 0.09],
-  starterMin: [24, 31],
-  topMin: [28, 34],
+  starterMin: [23, 29],
+  topMin: [27, 33],
 };
 
 export function makeLeague(seed: number, tier = 1, n = 18): EngineTeam[] {

@@ -1,3 +1,4 @@
+import { overall } from '../src/core/attributes';
 import { describe, expect, it } from 'vitest';
 import { BOX_FIELDS, DEFAULT_TACTICS, TEND_KEYS, naturalTendencies, simulateGame } from '../src/core/engine';
 import { ZONES, isThree, zoneOf } from '../src/core/court';
@@ -109,7 +110,7 @@ describe('tendencias de jugador y defensa', () => {
     for (const k of TEND_KEYS) { expect(nat[k]).toBeGreaterThanOrEqual(1); expect(nat[k]).toBeLessThanOrEqual(99); }
   });
   it('subir la tendencia de triple de un interior le hace tirar triples; bajarla a un tirador, menos', () => {
-    const byTres = [...teams[0]!.players].sort((a, b) => naturalTendencies(a.attrs, a.height_cm).tres - naturalTendencies(b.attrs, b.height_cm).tres);
+    const byTres = [...teams[0]!.players].sort((a, b) => overall(b.attrs, b.pos1, b.height_cm) - overall(a.attrs, a.pos1, a.height_cm)).slice(0, 8).sort((a, b) => naturalTendencies(a.attrs, a.height_cm).tres - naturalTendencies(b.attrs, b.height_cm).tres);
     const big = byTres[0]!;
     const shooter = byTres[byTres.length - 1]!;
     const home = { ...teams[0]!, players: teams[0]!.players.map((x) => (x.id === big.id ? { ...x, tend: { tres: 90 } } : x.id === shooter.id ? { ...x, tend: { tres: 10 } } : x)) };

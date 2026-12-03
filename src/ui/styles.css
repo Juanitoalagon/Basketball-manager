@@ -551,3 +551,24 @@ table td, table th { font-variant-numeric: tabular-nums; }
 .kvgrid { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; margin: 4px 0 8px; }
 .kvgrid span { color: var(--muted); }
 .kvgrid b { text-align: right; }
+/* v0.11: minutos por puesto */
+.posmins { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin: 4px 0; }
+.posmins div { text-align: center; padding: 6px 2px; border-radius: 8px; background: var(--card2); border: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+.posmins div b { display: block; font-size: 0.8rem; }
+.posmins div.ok { border-color: var(--good, #2e7d32); }
+.posmins div.warn { border-color: var(--warn); }
+.minlist li { flex-direction: column; align-items: stretch; }
+.minlist .mrow { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+.minlist .mtot { min-width: 34px; text-align: right; font-variant-numeric: tabular-nums; }
+.pmchips { display: flex; flex-wrap: wrap; gap: 6px; padding: 2px 0 4px; align-items: center; }
+.pmchip { display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--line); border-radius: 10px; padding: 2px 4px; background: var(--card2); }
+.pmchip.off { border-style: dashed; }
+.pmchip small { font-weight: 800; min-width: 22px; text-align: center; }
+.pmchip b { min-width: 22px; text-align: center; font-variant-numeric: tabular-nums; }
+.minlist .pmchip button { min-height: 34px; min-width: 34px; padding: 0 6px; }
+.pmchips select { min-height: 34px; width: auto; }
+/* v0.11: proyección */
+.proj li { padding: 5px 0; border-bottom: 1px solid var(--line); }
+.proj li a.tap { color: var(--accent); text-decoration: underline; }
+.minlist .mrow > .mn { flex: 1; min-width: 0; }
+.minlist .mrow > .row, .minlist .mrow > button { flex: none; flex-wrap: nowrap; }

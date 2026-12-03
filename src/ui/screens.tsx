@@ -7,9 +7,10 @@ import { HallOfFame } from './legacy';
 import { SeasonSummary } from './summary';
 import { PO_SIZE } from '../core/leagues';
 import { RequestPanel } from './inbox';
-import { ATTRS, GROUP_LABEL, POS_LABEL, type AttrGroup, type Pos } from '../core/attributes';
+import type { Projection } from '../core/projection';
+import { ATTRS, GROUP_LABEL, POS_LABEL, type AttrGroup, type Pos, POSITIONS } from '../core/attributes';
 import { ZONES } from '../core/court';
-import { EV } from '../core/engine';
+import { ADJ, EV } from '../core/engine';
 import { COUNTRY_LABEL } from '../core/names';
 import type * as Q from '../core/queries';
 import type { DayReport } from '../core/season';
@@ -468,7 +469,15 @@ export function PlayerScreen({ id, nav, myClub, onChanged }: { id: number; nav: 
         {p.mood_note && <p className="small" style={{ margin: '6px 0 0' }}>Moral {String(p.morale)} · <span className="muted">{String(p.mood_note)}</span>{Number(p.fatigue) > 0.25 && <span className="warn"> · cansado ({Math.round(Number(p.fatigue) * 100)} %)</span>}</p>}
         {data.mine && (Number(p.wants_out) > 0 || Number(p.listed) > 0 || data.promise) && <RequestPanel id={id} wantsOut={Number(p.wants_out) > 0} listed={Number(p.listed) > 0} promise={data.promise} onDone={reload} />}
         {p.origin === 'real' && String(p.ext_ids ?? '').includes('"fuente"')
-          ? <p className="muted small">Jugador real <Tag kind="real" /> (nombre, dorsal, puesto, altura, país, edad y cupo de {String(JSON.parse(String(p.ext_ids)).fuente)}) · media, atributos, potencial y contrato <Tag kind="est" /> · estadísticas del juego <Tag kind="sim" /></p>
+          ? (() => {
+              const ext = JSON.parse(String(p.ext_ids)) as { fuente: string; stats?: number };
+              const est = (JSON.parse(String(p.estimated ?? '[]')) as string[]).filter((x) => !['media', 'atributos', 'potencial', 'peso', 'envergadura', 'mano'].includes(x));
+              const country = est.includes('nacionalidad');
+              const real = ['nombre', p.club_id === null ? 'sin equipo' : 'club', ...(['dorsal', 'puesto', 'altura', 'edad'].filter((f) => !est.includes(f))), ...(country ? [] : ['país y cupo'])];
+              const guessed = [...est.filter((x) => x !== 'nacionalidad'), ...(country ? ['país y cupo'] : [])];
+              return <p className="muted small">Jugador real <Tag kind="real" /> ({real.join(', ')}: {ext.fuente}){ext.stats ? ' · atributos con la forma de sus estadísticas de esta temporada' : ''} · media, atributos, potencial y contrato{guessed.length ? `, ${guessed.join(', ')}` : ''} <Tag kind="est" /> · estadísticas del juego <Tag kind="sim" />{p.club_id === null ? ' · agente libre según esa fuente: puede haber fichado después en otra liga' : ''}</p>;
+            })()
+
           : p.origin === 'real'
           ? <p className="muted small">Jugador real <Tag kind="real" /> · atributos, edad y altura <Tag kind="est" /> · estadísticas del juego <Tag kind="sim" /></p>
           : <p className="muted small">Jugador generado <Tag kind="est" /> · estadísticas <Tag kind="sim" /></p>}
@@ -489,6 +498,7 @@ export function PlayerScreen({ id, nav, myClub, onChanged }: { id: number; nav: 
               ))}
             </div>
           ) : <p className="muted">Todavía no ha jugado esta temporada.</p>}
+          {data.age <= 24 && <ProjectionCard id={id} nav={nav} />}
           <ContractCard id={id} myClub={myClub} injury={(p.injury as string | null) ?? null} onChanged={() => { reload(); onChanged(); }} />
           <h3>Tendencias de tiro</h3>
           <Tendencies natural={data.tendencies.natural} real={data.tendencies.real} shots={data.tendencies.shots} />
@@ -752,6 +762,7 @@ export function pbpText(e: number[], names: Record<number, string>): string {
     case EV.FOUL: return `Falta${extra ? ' en el tiro' : ''} de ${n(p1)} sobre ${n(p2)}`;
     case EV.SUB: return `Cambio: entra ${n(p1)} por ${n(p2)}`;
     case EV.TIMEOUT: return 'Tiempo muerto';
+    case EV.ADJUST: return extra === ADJ.MATCH ? `Ajuste defensivo: ${n(p1)} pasa a defender a ${n(p2)}` : `Ajuste defensivo: ayudas sobre ${n(p2)}`;
     default: return '';
   }
 }
@@ -1271,6 +1282,28 @@ function Tendencies({ natural, real, shots }: { natural: Record<string, number>;
 }
 
 type LineupRow = ReturnType<typeof Q.lineup>[number];
+
+/** v0.11: suelo y techo de un joven, con su nivel y un jugador comparable del juego. */
+function ProjectionCard({ id, nav }: { id: number; nav: Nav }) {
+  const { data } = useData<Projection | null>('projection', { id }, [id]);
+  if (!data) return null;
+  const line = (label: string, v: number, lvl: string, like: Projection['floorLike']) => (
+    <li>
+      <b>{label} {v}</b> · {lvl}
+      {like && <> · <span className="muted">como </span><a className="tap" onClick={() => nav.player(like.id)}>{like.name}</a> <span className="muted">({like.club ?? 'libre'}, {like.ovr}, {like.age} años{like.real ? '' : ', inventado'})</span></>}
+    </li>
+  );
+  return (
+    <section className="proj">
+      <h3>Proyección</h3>
+      <ul className="plain">
+        {line('Suelo', data.floor, data.floorLevel, data.floorLike)}
+        {line('Techo', data.ceiling, data.ceilingLevel, data.ceilingLike)}
+      </ul>
+      <p className="muted small">Estimación del ojeador: el suelo parte de su media actual y el techo de su potencial estimado, con más margen cuanto más joven. Los comparables son jugadores ya formados del mismo puesto y altura parecida.</p>
+    </section>
+  );
+}
 const SLOT_SHORT = ['PG', 'SG', 'SF', 'PF', 'C'];
 const SLOT_LABEL = ['Base (PG)', 'Escolta (SG)', 'Alero (SF)', 'Ala-pívot (PF)', 'Pívot (C)'];
 const LEVELS: [Level, string][] = [['menos', 'Menos'], ['normal', 'Normal'], ['mas', 'Más']];
@@ -1280,57 +1313,113 @@ const ROLE_LABEL: Record<string, string> = { estrella: 'Estrella', titular: 'Tit
  * Minutos a mano (v0.10): − / + de minuto en minuto, total sobre 200 y atajos. Los que quedan en «auto» se reparten
  * los minutos que sobran según el entrenador. 0 = no juega (salvo faltas o lesiones).
  */
-function MinutesPanel({ players, mins, setMins }: { players: LineupRow[]; mins: Record<number, number | null>; setMins: (m: Record<number, number | null>) => void }) {
-  const fixed = players.filter((p) => mins[p.id] !== null && mins[p.id] !== undefined);
-  const total = fixed.reduce((a, p) => a + (mins[p.id] ?? 0), 0);
+type PosMins = Partial<Record<Pos, number>>;
+const sumPM = (m: PosMins | null | undefined) => (m ? Object.values(m).reduce((a, v) => a + (v ?? 0), 0) : 0);
+/** v0.11: minutos por puesto. Cada puesto tiene 40 minutos (200 en total); el resumen dice cuántos llevas en cada uno. */
+function MinutesPanel({ players, mins, setMins }: { players: LineupRow[]; mins: Record<number, PosMins | null>; setMins: (m: Record<number, PosMins | null>) => void }) {
+  const fixed = players.filter((p) => mins[p.id]);
+  const total = fixed.reduce((a, p) => a + sumPM(mins[p.id]), 0);
   const autos = players.length - fixed.length;
-  const set = (id: number, v: number | null) => setMins({ ...mins, [id]: v === null ? null : Math.max(0, Math.min(40, v)) });
-  // Reparto típico según el orden por media (titulares primero): 32, 30, 28, 26, 24, 20, 16, 12, 8, 4 y el resto 0.
-  const LADDER = [32, 30, 28, 26, 24, 20, 16, 12, 8, 4];
-  const suggest = () => {
-    const healthy = players.filter((p) => !p.injury);
-    const order = [...healthy.slice(0, 5), ...healthy.slice(5).sort((a, b) => b.ovr - a.ovr)];
-    setMins(Object.fromEntries(players.map((p) => [p.id, p.injury ? 0 : LADDER[order.indexOf(p)] ?? 0])));
+  const perPos = POSITIONS.map((pos) => fixed.reduce((a, p) => a + (mins[p.id]?.[pos] ?? 0), 0));
+  const setPos = (id: number, pos: Pos, v: number) => {
+    const cur = { ...(mins[id] ?? {}) };
+    const others = sumPM(cur) - (cur[pos] ?? 0);
+    cur[pos] = Math.max(0, Math.min(40 - others, 40, v));
+    setMins({ ...mins, [id]: cur });
   };
-  const fit200 = () => {
-    if (!fixed.length || !total) return;
-    const k = 200 / total;
-    const out: Record<number, number | null> = { ...mins };
-    let sum = 0;
-    for (const p of fixed) { out[p.id] = Math.round((mins[p.id] ?? 0) * k); sum += out[p.id]!; }
-    const top = [...fixed].sort((a, b) => (out[b.id] ?? 0) - (out[a.id] ?? 0))[0];
-    if (top) out[top.id] = (out[top.id] ?? 0) + (200 - sum);
+  const fix = (p: LineupRow) => setMins({ ...mins, [p.id]: { [p.pos1]: Math.round(p.min ?? 15) } });
+  const suggest = () => {
+    // Reparto por puesto: primero los de puesto principal (el mejor ~30, el siguiente lo que falte), luego los de
+    // puesto secundario y, si aún falta, los de un puesto vecino. Nadie pasa de 34.
+    const healthy = players.filter((p) => !p.injury && p.role !== 'fuera');
+    const out: Record<number, PosMins> = Object.fromEntries(players.map((p) => [p.id, {}]));
+    const left = (id: number) => 34 - sumPM(out[id]);
+    const need = POSITIONS.map(() => 40);
+    const give = (p: LineupRow, k: number, cap: number) => {
+      const g = Math.max(0, Math.min(need[k]!, cap, left(p.id)));
+      if (g <= 0) return;
+      out[p.id]![POSITIONS[k]!] = (out[p.id]![POSITIONS[k]!] ?? 0) + g;
+      need[k]! -= g;
+    };
+    POSITIONS.forEach((pos, k) => healthy.filter((p) => p.pos1 === pos).sort((a, b) => b.atPos[k]! - a.atPos[k]!).forEach((p, i) => give(p, k, i === 0 ? 30 : i === 1 ? 18 : 10)));
+    POSITIONS.forEach((pos, k) => healthy.filter((p) => p.pos2 === pos).sort((a, b) => b.atPos[k]! - a.atPos[k]!).forEach((p) => give(p, k, 16)));
+    POSITIONS.forEach((_, k) => [...healthy].sort((a, b) => b.pick[k]! - a.pick[k]!).forEach((p) => give(p, k, 40)));
+    setMins(out);
+  };
+  const fit40 = () => {
+    const out: Record<number, PosMins | null> = { ...mins };
+    POSITIONS.forEach((pos, k) => {
+      const tot = perPos[k]!;
+      if (!tot || tot === 40) return;
+      const who = fixed.filter((p) => (mins[p.id]?.[pos] ?? 0) > 0);
+      let sum = 0;
+      for (const p of who) { const v = Math.round(((mins[p.id]?.[pos] ?? 0) * 40) / tot); out[p.id] = { ...out[p.id], [pos]: v }; sum += v; }
+      const top = [...who].sort((x, y) => (out[y.id]?.[pos] ?? 0) - (out[x.id]?.[pos] ?? 0))[0];
+      if (top) out[top.id] = { ...out[top.id], [pos]: (out[top.id]?.[pos] ?? 0) + 40 - sum };
+    });
     setMins(out);
   };
   return (
     <section>
-      <h3>Minutos</h3>
+      <h3>Minutos por puesto</h3>
+      <div className="posmins">
+        {POSITIONS.map((pos, k) => (
+          <div key={pos} className={perPos[k] === 40 ? 'ok' : autos === 0 || perPos[k]! > 40 ? 'warn' : ''}>
+            <b>{pos}</b>
+            <span>{perPos[k]}/40</span>
+          </div>
+        ))}
+      </div>
       <div className={`mintotal ${autos === 0 && total !== 200 ? 'warnbox' : ''}`}>
         <b>{total}</b> / 200 minutos fijados{autos > 0 ? ` · ${autos} en automático` : ''}
         {autos === 0 && total !== 200 && <span> · {total < 200 ? `faltan ${200 - total}` : `sobran ${total - 200}`}: el entrenador ajustará</span>}
       </div>
       <ul className="plain minlist">
         {players.map((p) => {
-          const v = mins[p.id];
-          const auto = v === null || v === undefined;
+          const m = mins[p.id];
+          const shown = m ? POSITIONS.filter((pos) => pos === p.pos1 || pos === p.pos2 || (m[pos] ?? 0) > 0) : [];
+          const extra = POSITIONS.filter((pos) => !shown.includes(pos));
           return (
-            <li key={p.id} className={auto ? 'auto' : ''}>
-              <span className="mn">{shortName(p.name)} <small className="muted">{p.pos1} · {p.ovr}{p.injury ? ' · ✚' : ''}</small></span>
-              <span className="row tight">
-                <button className="sec" aria-label={`Menos minutos a ${p.name}`} onClick={() => set(p.id, (auto ? Math.round(p.min ?? 15) : v!) - 1)}>−</button>
-                <button className="sec mv" onClick={() => set(p.id, auto ? Math.round(p.min ?? 15) : null)} title={auto ? 'Fijar minutos' : 'Volver a automático'}>{auto ? 'auto' : v}</button>
-                <button className="sec" aria-label={`Más minutos a ${p.name}`} onClick={() => set(p.id, (auto ? Math.round(p.min ?? 15) : v!) + 1)}>+</button>
-              </span>
+            <li key={p.id} className={m ? '' : 'auto'}>
+              <div className="mrow">
+                <span className="mn">{shortName(p.name)} <small className="muted">{p.pos1}{p.pos2 ? `/${p.pos2}` : ''} · {p.ovr}{p.injury ? ' · ✚' : ''}</small></span>
+                {m ? (
+                  <span className="row tight">
+                    <b className="mtot">{sumPM(m)}′</b>
+                    <button className="sec mv" onClick={() => setMins({ ...mins, [p.id]: null })} title="Volver a automático">auto</button>
+                  </span>
+                ) : (
+                  <button className="sec mv" onClick={() => fix(p)} title="Fijar minutos">auto</button>
+                )}
+              </div>
+              {m && (
+                <div className="pmchips">
+                  {shown.map((pos) => (
+                    <span key={pos} className={`pmchip ${pos === p.pos1 || pos === p.pos2 ? '' : 'off'}`}>
+                      <small>{pos}</small>
+                      <button className="sec" aria-label={`Menos minutos de ${pos} a ${p.name}`} onClick={() => setPos(p.id, pos, (m[pos] ?? 0) - 1)}>−</button>
+                      <b>{m[pos] ?? 0}</b>
+                      <button className="sec" aria-label={`Más minutos de ${pos} a ${p.name}`} onClick={() => setPos(p.id, pos, (m[pos] ?? 0) + 1)}>+</button>
+                    </span>
+                  ))}
+                  {extra.length > 0 && (
+                    <select aria-label={`Otro puesto para ${p.name}`} value="" onChange={(e) => e.target.value && setPos(p.id, e.target.value as Pos, 1)}>
+                      <option value="">+ puesto</option>
+                      {extra.map((pos) => <option key={pos} value={pos}>{pos} ({p.atPos[POSITIONS.indexOf(pos)]})</option>)}
+                    </select>
+                  )}
+                </div>
+              )}
             </li>
           );
         })}
       </ul>
       <div className="row">
-        <button className="sec" onClick={suggest}>Repartir por media</button>
-        <button className="sec" disabled={!fixed.length || total === 200} onClick={fit200}>Ajustar a 200</button>
+        <button className="sec" onClick={suggest}>Repartir por puestos</button>
+        <button className="sec" disabled={!fixed.length || perPos.every((x) => x === 40 || x === 0)} onClick={fit40}>Ajustar a 40 por puesto</button>
         <button className="sec" onClick={() => setMins(Object.fromEntries(players.map((p) => [p.id, null])))}>Todo automático</button>
       </div>
-      <p className="muted small">Toca el número para pasar de «auto» a minutos fijos (y al revés). El entrenador los cumple con un margen de 2-4 minutos: las faltas, las lesiones y las prórrogas mandan. Con 0, solo sale si no queda nadie. Recuerda guardar.</p>
+      <p className="muted small">Toca «auto» para fijar los minutos de un jugador y repártelos entre sus puestos (con «+ puesto» le das minutos en otro). Cada puesto suma 40. El entrenador los cumple con un margen de 2-4 minutos: las faltas, las lesiones y las prórrogas mandan. Sin minutos fijados, cada hueco lo ocupan primero los de ese puesto principal, luego los que lo tienen de secundario y solo después los de otro puesto. Recuerda guardar.</p>
     </section>
   );
 }
@@ -1339,12 +1428,12 @@ function LineupEditor({ clubId, nav }: { clubId: number; nav: Nav }) {
   const { data, error } = useData<LineupRow[]>('lineup', { clubId }, [clubId]);
   const [starters, setStarters] = useState<(number | null)[]>([null, null, null, null, null]);
   const [roles, setRoles] = useState<Record<number, Role>>({});
-  const [mins, setMins] = useState<Record<number, number | null>>({});
+  const [mins, setMins] = useState<Record<number, PosMins | null>>({});
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   useEffect(() => {
     if (!data) return;
-    setMins(Object.fromEntries(data.map((p) => [p.id, p.target])));
+    setMins(Object.fromEntries(data.map((p) => [p.id, p.targetPos ?? (p.target === null ? null : { [p.pos1]: p.target })])));
     const st: (number | null)[] = [null, null, null, null, null];
     for (const p of data) if (p.slot !== null) st[p.slot] = p.id;
     setStarters(st);
@@ -1357,7 +1446,7 @@ function LineupEditor({ clubId, nav }: { clubId: number; nav: Nav }) {
     const taken = new Set<number>(starters.filter((x): x is number => x !== null));
     const out: (number | null)[] = [...starters];
     const pairs: { id: number; slot: number; v: number }[] = [];
-    for (const p of data) if (!p.injury && !taken.has(p.id) && p.role !== 'fuera') p.atPos.forEach((v, slot) => out[slot] === null && pairs.push({ id: p.id, slot, v }));
+    for (const p of data) if (!p.injury && !taken.has(p.id) && p.role !== 'fuera') p.pick.forEach((v, slot) => out[slot] === null && pairs.push({ id: p.id, slot, v }));
     pairs.sort((a, b) => b.v - a.v);
     for (const pr of pairs) if (out[pr.slot] === null && !taken.has(pr.id)) { out[pr.slot] = pr.id; taken.add(pr.id); }
     return out;
@@ -1367,7 +1456,7 @@ function LineupEditor({ clubId, nav }: { clubId: number; nav: Nav }) {
   const save = async (st = starters, ro = roles) => {
     setErr(null);
     try {
-      await call('setLineup', { clubId, starters: st, roles: ro, shoot, minutes: mins });
+      await call('setLineup', { clubId, starters: st, roles: ro, shoot, posMinutes: mins });
       setMsg('Guardado. Se aplica desde el próximo partido.');
     } catch (e) {
       setErr((e as Error).message);
@@ -1460,7 +1549,7 @@ function LineupEditor({ clubId, nav }: { clubId: number; nav: Nav }) {
                         </select>
                       )}
                     </td>
-                    <td>{mins[p.id] === null || mins[p.id] === undefined ? <span className="muted">auto</span> : <b>{mins[p.id]}</b>}</td>
+                    <td>{mins[p.id] ? <b>{sumPM(mins[p.id])}</b> : <span className="muted">auto</span>}</td>
                     <td>{p.min !== null ? f1(p.min) : '—'}</td>
                     <td className="l muted">{ROLE_LABEL[p.expected]}</td>
                     <td title={p.mood ?? ''}><span className={p.morale >= 60 ? 'good' : p.morale < 40 ? 'bad' : ''}>{p.morale}</span></td>

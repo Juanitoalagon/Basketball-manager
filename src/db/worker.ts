@@ -21,6 +21,7 @@ import * as CL from '../core/club';
 import { rebalanceYouth, setupWorld } from '../core/world';
 import { migrateCalendar } from '../core/calendar';
 import * as M from '../core/market';
+import { projection } from '../core/projection';
 import { COMP, loadTeam, seasonSetup, advanceDay, chooseClub, createUniverse, getUniverse, prepareLive, setLineup, startNewSeason, standings, type DayReport } from '../core/season';
 import { simulateGame, type Intervention } from '../core/engine';
 import type { Level, Role, Tactics } from '../core/engine';
@@ -501,8 +502,8 @@ const ops: Record<string, (a: any) => unknown> = {
   lineup: ({ clubId }: { clubId: number }) => Q.lineup(db, clubId),
   tactics: ({ clubId }: { clubId: number }) => Q.tactics(db, clubId),
   fits: ({ clubId }: { clubId: number }) => CL.systemFits(loadTeam(db, clubId, getUniverse(db)!.game_season).players),
-  setLineup: ({ clubId, starters, roles, shoot, tactics, minutes }: { clubId: number; starters: (number | null)[]; roles: Record<number, Role>; shoot: Record<number, Level>; tactics?: Tactics; minutes?: Record<number, number | null> }) => {
-    setLineup(db, clubId, starters, roles, shoot, tactics, minutes ?? {});
+  setLineup: ({ clubId, starters, roles, shoot, tactics, minutes, posMinutes }: { clubId: number; starters: (number | null)[]; roles: Record<number, Role>; shoot: Record<number, Level>; tactics?: Tactics; minutes?: Record<number, number | null>; posMinutes?: Record<number, Partial<Record<'PG' | 'SG' | 'SF' | 'PF' | 'C', number>> | null> }) => {
+    setLineup(db, clubId, starters, roles, shoot, tactics, minutes ?? {}, posMinutes ?? {});
     return Q.lineup(db, clubId);
   },
   advance: ({ mode }: { mode: 'day' | 'mine' | 'week' | 'regular' | 'season' }) => advance(mode),
@@ -512,6 +513,7 @@ const ops: Record<string, (a: any) => unknown> = {
   },
   squad: ({ clubId }: { clubId: number }) => Q.squad(db, clubId, getUniverse(db)!.game_season),
   player: ({ id }: { id: number }) => Q.playerDetail(db, id),
+  projection: ({ id }: { id: number }) => projection(db, id),
   shotZones: ({ id, season, last }: { id: number; season: number; last?: number }) => Q.shotZones(db, id, season, last),
   schedule: ({ clubId }: { clubId: number }) => Q.clubSchedule(db, clubId, getUniverse(db)!.game_season),
   compDays: ({ comp }: { comp: number }) => Q.compDays(db, getUniverse(db)!.game_season, comp),

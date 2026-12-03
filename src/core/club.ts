@@ -10,7 +10,7 @@
  */
 import { NCAA_MSG, isNcaaClub } from './leagues';
 import { reviewPromises, trackUnhappiness } from './promises';
-import { ATTRS, ATTR_KEYS, type AttrKey, type Attrs, POSITIONS, type Pos, overallAt } from './attributes';
+import { ATTRS, ATTR_KEYS, type AttrKey, type Attrs, POSITIONS, type Pos, overall, overallAt } from './attributes';
 import { type ArchetypeKey, archetypeKeys } from './archetype';
 import { DEFAULT_TACTICS, DEF_C, DEF_SYS, OFF_C, OFF_SYS, type DefSystem, type EnginePlayer, type OffSystem, type Pace, type Tactics, defFitOf, offFitOf } from './engine';
 import { type Db, bumpRevision, transaction } from './schema';
@@ -151,11 +151,18 @@ export function systemFits(ps: EnginePlayer[]) {
 /** La IA elige el sistema que mejor encaja con su plantilla (con un poco de personalidad del entrenador). */
 export function aiTactics(players: EnginePlayer[], rng: Rng): Tactics {
   const f = systemFits(players);
+  // v0.11: el encaje se mide respecto al nivel del propio equipo (los encajes crecen con la calidad: sin esto, los
+  // equipos buenos elegían siempre sistemas extremos como el blitz o la transición).
+  const top = players.slice(0, 8);
+  const level = top.reduce((a, p) => a + overall(p.attrs, p.pos1, p.height_cm), 0) / Math.max(1, top.length);
+  const lift = level - 61;
   const pick = <T extends string>(xs: { key: T; fit: number }[]) => xs.map((x) => ({ ...x, s: x.fit + rng.next() * 3 })).sort((a, b) => b.s - a.s)[0]!.key;
-  const offense = pick(f.off.map((x) => (x.key === 'equilibrado' ? { ...x, fit: 1 } : x)));
-  const system = pick(f.def.map((x) => (x.key === 'individual' ? { ...x, fit: x.fit + 1 } : x)));
-  const speed = players.slice(0, 8).reduce((a, p) => a + (p.attrs.spd + p.attrs.sta) / 2, 0) / Math.max(1, Math.min(8, players.length));
-  const pace: Pace = offense === 'transicion' || speed > 66 ? 'rapido' : offense === 'poste' || speed < 50 ? 'lento' : 'normal';
+  const offense = pick(f.off.map((x) => (x.key === 'equilibrado' ? { ...x, fit: 1 } : { ...x, fit: x.fit - lift })));
+  const system = pick(f.def.map((x) => (x.key === 'individual' ? { ...x, fit: x.fit + 1 - lift } : { ...x, fit: x.fit - lift })));
+  // El ritmo, también respecto a su nivel.
+  const speed = top.reduce((a, p) => a + (p.attrs.spd + p.attrs.sta) / 2, 0) / Math.max(1, top.length);
+  const rel = speed - level;
+  const pace: Pace = offense === 'transicion' || rel > 6 ? 'rapido' : offense === 'poste' || rel < -9 ? 'lento' : 'normal';
   return { ...DEFAULT_TACTICS, offense, pace, defense: { ...DEFAULT_TACTICS.defense!, system } };
 }
 

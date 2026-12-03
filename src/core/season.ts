@@ -3,16 +3,16 @@
  * Cada jornada se confirma en UNA transacción: si la app se cierra a mitad, la jornada se repite entera.
  */
 import { deflateSync, strToU8 } from 'fflate';
-import { ATTR_KEYS, type Attrs, type NewPlayer, type Pos, developAttrs, overall, makePotential, capToPotential } from './attributes';
+import { ATTR_KEYS, type Attrs, type NewPlayer, type Pos, developAttrs, generatePlayer, overall, makePotential, capToPotential } from './attributes';
 import { BOX_FIELDS, type EngineTeam, type Intervention, type Level, type Role, type Tactics, type TendKey, simulateGame } from './engine';
 import { ROSTER_SIZE, TIER_QUALITY, generateProspect, generateRoster } from './generate';
-import { CUPO_RULES, REAL_CLUBS, cupoOf } from './names';
+import { CUPO_RULES, REAL_CLUBS, cupoOf, makeName } from './names';
 import { computeAwards } from './awards';
 import { addFatigue, aiTactics, endLoans, evaluateObjectives, individualBonus, minutesDevelopment, recoverFatigue, setObjectives, updateChemistry, updateMorale } from './club';
 import { creditGate } from './finance';
 import { pressAfterDay } from './press';
 import { anniversary, crowdBoost, devFactor, evolveWorld, inductRetired, injuryFactor, injuryLength, recoveryBase, staffOf, updateFans } from './organization';
-import { type RosterPack, insertRealRoster } from './realpack';
+import { type RosterPack, applyPackAbroad, insertRealRoster } from './realpack';
 import { NBA, NCAA, collegeExit, leaguesRefill, progressFast, scheduleFast } from './leagues';
 import { addFreeAgents, addNews, assignClauses, ensureEconomy, offseason, rookieContract } from './market';
 import { INTENSITY, aiFillNeeds, isSpanishClub, positionNeeds, afterDay, fixRosterCupos, getTraining, scheduleEurope, setupWorld, trainingBonus, youthOffseason } from './world';
@@ -59,6 +59,20 @@ function saveAttrs(db: Db, playerId: number, season: number, a: Attrs, ovr: numb
     `INSERT OR REPLACE INTO player_attributes (player_id, season, ovr, ${ATTR_KEYS.join(', ')}) VALUES (?,?,?,${ATTR_KEYS.map(() => '?').join(',')})`,
     [playerId, season, ovr, ...ATTR_KEYS.map((k) => a[k])],
   );
+}
+
+/** Completa una plantilla real corta con jóvenes inventados (marcados como generados). */
+export function topUpRoster(db: Db, rng: Rng, clubId: number, n: number, quality: number, country: string, season: number, used: Set<string>) {
+  const nums = new Set(db.rows<{ n: number | null }>('SELECT number AS n FROM player WHERE club_id = ?', [clubId]).map((r) => r.n).filter((x): x is number => x !== null));
+  const have = db.rows<{ pos1: Pos }>('SELECT pos1 FROM player WHERE club_id = ?', [clubId]).map((r) => r.pos1);
+  for (let k = 0; k < n; k++) {
+    // El puesto que menos jugadores tiene.
+    const pos = (['PG', 'SG', 'SF', 'PF', 'C'] as Pos[]).sort((a, b) => have.filter((x) => x === a).length - have.filter((x) => x === b).length)[0]!;
+    have.push(pos);
+    const nat = rng.chance(0.75) ? country : 'US';
+    const p = generatePlayer(rng, { pos, quality: quality + rng.int(-3, 3), age: rng.int(19, 23), season, nationality: nat, name: makeName(rng, nat, used) });
+    insertPlayer(db, p, clubId, freeNumber(rng, nums), season);
+  }
 }
 
 export function freeNumber(rng: Rng, used: Set<number>): number {
@@ -131,7 +145,8 @@ export function createUniverse(db: Db, opts: { name: string; seed: number; id: s
       // Plantilla real (si hay paquete y trae este club) o inventada.
       const real = opts.pack?.clubs[c.short];
       if (real && real.length >= 8) {
-        insertRealRoster(db, rng, id, real, season, used, opts.pack!.source);
+        insertRealRoster(db, rng, id, real, season, used, opts.pack!.sources?.[c.short] ?? opts.pack!.source);
+        if (real.length < 12) topUpRoster(db, rng, id, 12 - real.length, c.tier === 1 ? 56 : 47, 'ES', season, used);
         return;
       }
       const nums = new Set<number>();
@@ -141,6 +156,14 @@ export function createUniverse(db: Db, opts: { name: string; seed: number; id: s
     });
     scheduleSeason(db, season, opts.seed);
     setupWorld(db);
+    // v0.11: plantillas reales también fuera de España (Europa y NBA) si el paquete las trae.
+    if (opts.pack) {
+      const r2 = new Rng(mixSeed(opts.seed, 3131));
+      applyPackAbroad(db, r2, opts.pack, season, used, (clubId, n) => {
+        const c = db.rows<{ country: string; nba: number }>('SELECT country, competition_id = ? AS nba FROM club WHERE id = ?', [NBA, clubId])[0]!;
+        topUpRoster(db, r2, clubId, n, c.nba ? 64 : 58, c.country, season, used);
+      });
+    }
     scheduleEurope(db, season, opts.seed);
     ensureEconomy(db);
     seasonSetup(db, season, null, new Rng(mixSeed(opts.seed, 4711)));
@@ -152,7 +175,8 @@ export function createUniverse(db: Db, opts: { name: string; seed: number; id: s
 }
 
 /** Quinteto y roles del club del usuario. starters: un jugador por hueco (PG..C) o null = automático. */
-export function setLineup(db: Db, clubId: number, starters: (number | null)[], roles: Record<number, Role>, shoot: Record<number, Level> = {}, tactics?: Tactics, minutes: Record<number, number | null> = {}) {
+export type PosMinutes = Partial<Record<Pos, number>>;
+export function setLineup(db: Db, clubId: number, starters: (number | null)[], roles: Record<number, Role>, shoot: Record<number, Level> = {}, tactics?: Tactics, minutes: Record<number, number | null> = {}, posMinutes: Record<number, PosMinutes | null> = {}) {
   const ids = starters.filter((x): x is number => x !== null);
   if (new Set(ids).size !== ids.length) throw new Error('Un jugador no puede ocupar dos huecos del quinteto.');
   transaction(db, () => {
@@ -162,9 +186,11 @@ export function setLineup(db: Db, clubId: number, starters: (number | null)[], r
       const slot = starters.indexOf(pid);
       const role = slot >= 0 ? 'rot' : (roles[pid] ?? 'rot');
       const sh = shoot[pid] ?? 'normal';
-      const min = minutes[pid] ?? null;
+      const pm = posMinutes[pid] ?? null;
+      const pmClean = pm ? Object.fromEntries(Object.entries(pm).filter(([, v]) => Number(v) > 0)) : null;
+      const min = pm ? Object.values(pm).reduce((a, v) => a + (Number(v) || 0), 0) : (minutes[pid] ?? null);
       if (slot >= 0 || role !== 'rot' || sh !== 'normal' || min !== null) {
-        db.exec('INSERT INTO lineup (club_id, player_id, slot, role, shoot, minutes) VALUES (?,?,?,?,?,?)', [clubId, pid, slot >= 0 ? slot : null, role, sh, min]);
+        db.exec('INSERT INTO lineup (club_id, player_id, slot, role, shoot, minutes, pos_minutes) VALUES (?,?,?,?,?,?,?)', [clubId, pid, slot >= 0 ? slot : null, role, sh, min, pmClean ? JSON.stringify(pmClean) : null]);
       }
     }
     if (tactics) db.exec('INSERT OR REPLACE INTO tactics (club_id, data) VALUES (?,?)', [clubId, JSON.stringify(tactics)]);
@@ -221,7 +247,7 @@ export function convocados(db: Db, clubId: number, season: number, comp: number 
 
 export function loadTeam(db: Db, clubId: number, season: number, comp: number | null = null): EngineTeam {
   const rows = convocados(db, clubId, season, comp);
-  const lu = db.rows<{ player_id: number; slot: number | null; role: Role; shoot: Level; minutes: number | null }>('SELECT player_id, slot, role, shoot, minutes FROM lineup WHERE club_id = ?', [clubId]);
+  const lu = db.rows<{ player_id: number; slot: number | null; role: Role; shoot: Level; minutes: number | null; pos_minutes: string | null }>('SELECT player_id, slot, role, shoot, minutes, pos_minutes FROM lineup WHERE club_id = ?', [clubId]);
   const isUser = db.rows<{ u: number | null }>('SELECT user_club_id AS u FROM universe')[0]?.u === clubId;
   const chemistry = db.rows<{ c: number }>('SELECT chemistry AS c FROM club WHERE id = ?', [clubId])[0]?.c ?? 50;
   const tac = db.rows<{ data: string }>('SELECT data FROM tactics WHERE club_id = ?', [clubId])[0];
@@ -244,6 +270,7 @@ export function loadTeam(db: Db, clubId: number, season: number, comp: number | 
           roles: Object.fromEntries(mine.map((l) => [l.player_id, l.role])),
           shoot: Object.fromEntries(mine.map((l) => [l.player_id, l.shoot])),
           minutes: Object.fromEntries(mine.filter((l) => l.minutes !== null).map((l) => [l.player_id, l.minutes!])),
+          posMinutes: Object.fromEntries(mine.filter((l) => l.pos_minutes).map((l) => [l.player_id, JSON.parse(l.pos_minutes!) as PosMinutes])),
         }
       : undefined,
     chemistry,

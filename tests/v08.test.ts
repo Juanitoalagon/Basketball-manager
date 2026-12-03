@@ -95,7 +95,7 @@ describe('v0.8', () => {
     startNewSeason(db);
     const c = db.rows<{ budget: number; budget_extra: number }>('SELECT budget, budget_extra FROM club WHERE id = ?', [ME])[0]!;
     expect(c.budget_extra).toBe(0);
-    expect(c.budget).toBeLessThanOrEqual(Math.round(base * 1.22 / 50_000) * 50_000 + 50_000);
+    expect(c.budget).toBeLessThanOrEqual(Math.round(base * 1.25 / 50_000) * 50_000 + 50_000); // tope de diseño: +25 %
     expect(payroll(db, ME)).toBeGreaterThan(0);
   }, 240_000);
 });
