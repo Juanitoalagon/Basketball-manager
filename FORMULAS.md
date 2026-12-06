@@ -634,3 +634,18 @@ Código: `src/core/advisor.ts`. Necesidades (puestos y perfiles frente a tu liga
 - Justin Jaworski: solo escolta; tiro de tres +10, sin balón +6, defensa −6 a −12.
 - Matija Lukic: alero, con escolta como segundo puesto.
 - Cada atributo queda en su media + ese valor (al menos 3 más o 3 menos que antes) y la media se recalcula. En su ficha pone que es criterio del usuario. En las partidas empezadas se aplica una vez al abrirlas.
+
+## Búsqueda de fichajes y encaje de estilo (v0.15.1)
+
+- Qué buscas (cambia la mejora y lo que pesa el dinero):
+  - Un titular: solo los que superan a tu titular en su puesto (mejora = lo que le supera + la mitad de lo que tu titular supera a tu suplente). Dinero ×2.
+  - Un suplente: los que superan a tu suplente (mejora hasta tu titular + 2; si es mejor que tu titular, se avisa de que querrá minutos de titular). Dinero ×2,6.
+  - A futuro: 23 años o menos y 6 o más de margen hasta su potencial estimado; mejora = 0,6 · (lo que tendría con su potencial − tu titular) + 0,3 · (ahora − tu suplente), al menos 0,5; +0,15 por punto de margen. Dinero ×1,5.
+  - Gangas: (mejora + perfiles + estilo) / (coste del primer año / sueldo medio de tu plantilla + 0,35) · 2: lo que más mejora por euro.
+  - Una estrella: al menos 3 más que tu titular y que la media de titulares de tu liga en ese puesto. Dinero ×0,6.
+  - Lo que más mejore: titular o suplente (como en la 0.15). Dinero ×2.
+- Lo recomendado (★): con presupuesto modesto (último tercio de tu liga), gangas; si tienes un titular flojo, un titular; si no, lo que más mejore.
+- Filtros: puesto, media desde/hasta, edad máxima, sueldo y traspaso máximos, dónde (fichar ahora, cedidos, próxima temporada) y ver también los que no caben. Orden: mejor opción, encaje de estilo, más baratos o más jóvenes.
+- Estilos (código: `src/core/style.ts`), nota 0-99: correr a toda pista (0,35 velocidad + 0,2 agilidad + 0,2 resistencia + 0,15 finalización + 0,1 manejo), triples y espaciado (0,65 tiro de tres + 0,2 sin balón + 0,15 IQ), presionar a toda pista (0,25 velocidad + 0,2 agilidad + 0,2 robo + 0,15 defensa exterior + 0,1 resistencia + 0,1 anticipación), pick and roll (el mejor encaje de manejador, continuación o pick and pop), juego interior (0,35 poste + 0,2 fuerza + 0,2 finalización + 0,15 rebote ofensivo + 0,1 altura), mover el balón (0,3 pase + 0,25 IQ + 0,25 sin balón + 0,2 visión), defensa (0,3 exterior + 0,25 ayudas + 0,2 interior + 0,15 anticipación + 0,1 disciplina) y uno contra uno (el mejor encaje de aislamiento o tiro tras bote).
+- Tu estilo, según tu táctica: todos los estilos pesan 0,5 y suman: ritmo rápido +3 a correr (lento: +1 a interior y a mover el balón); sistema de ataque +3 al suyo (pick and roll → pick and roll; pick and pop → pick and roll +2 y triples +2; movimiento → mover el balón; espaciado y tiro → triples +3 y correr +1; poste → interior; aislamientos → uno contra uno; transición → correr); presión alta +3 a presionar; cambios de asignación +2 a defensa (otras defensas que no sean individual, +1); espaciado abierto +1,5 a triples, dos grandes +1,5 a interior, juego de dos +2 a pick and roll; plan de tiro con más triples +1,5 a triples y más tiros cerca +1 a interior.
+- Encaje con tu estilo = media de sus notas con esos pesos. En la ficha y en las recomendaciones se dice en qué de lo que pide tu estilo está por encima (3 o más) o por debajo de su propia media. En la mejor opción suma 0,1 · (encaje − 60).

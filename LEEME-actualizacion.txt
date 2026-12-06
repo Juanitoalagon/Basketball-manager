@@ -1,42 +1,31 @@
-Actualización completa 0.12.1 -> 0.15.0 (incluye todo lo de la 0.13 y la 0.14)
+Actualización 0.15.0 -> 0.15.1 (solo lo cambiado desde la 0.15.0)
 
 1) Copia el contenido de este zip encima de la carpeta del proyecto (mismas rutas, sustituyendo lo que haya).
-   Archivos nuevos:
-   - src/core/actions.ts
-   - src/core/advisor.ts
-   - src/core/outlook.ts
-   - src/core/rotation.ts
-   - src/ui/actions.tsx
-   - src/ui/advisor.tsx
-   - src/ui/loans.tsx
-   - src/ui/rotation.tsx
-   - tests/v013.test.ts
-   - tests/v014.test.ts
-   - tests/v015.test.ts
+   Archivo nuevo:
+   - src/core/style.ts
 
-2) En docs/assets deben quedar SOLO estos archivos (algunos ya los tienes y no vienen en el zip porque no han cambiado):
-   - build-8YHEzAQx.js
-   - index-BINb-icp.css
-   - index-pcMfxQYb.js
-   - lib-BN1PnoKt.js
-   - lib-FuNWpIw0.js
-   - lib-cvmNn7lJ.js
+2) Borra de docs/assets estos archivos de la 0.15.0, que ya no se usan:
+   - docs/assets/build-8YHEzAQx.js
+   - docs/assets/index-BINb-icp.css
+   - docs/assets/index-pcMfxQYb.js
+   - docs/assets/lib-BN1PnoKt.js
+   - docs/assets/lib-FuNWpIw0.js
+   - docs/assets/lib-cvmNn7lJ.js
+   - docs/assets/worker-C7ywwtfp.js
+
+   Al final en docs/assets deben quedar solo estos (si queda alguno más, bórralo también):
+   - build-Bj9VoM2Z.js
+   - index-CrRr5Ey7.css
+   - index-D11KgBp-.js
+   - lib-BGd6WSqM.js
+   - lib-C_7EvbAp.js
+   - lib-YyjHx8uG.js
    - sqlite3-k2cTanUO.wasm
    - sqlite3-opfs-async-proxy-DeAec6oc.js
    - sqlite3-worker1-BnPkHvZV.js
    - workbox-window.prod.es5-Bd17z0YL.js
-   - worker-C7ywwtfp.js
-
-   Borra cualquier otro que haya en esa carpeta. Si vienes de la 0.12.1, son estos:
-   - docs/assets/build-Bw7u8Hnn.js
-   - docs/assets/index-B1Va6vGb.js
-   - docs/assets/index-BjWhOlZp.css
-   - docs/assets/lib-BWqi5Mg1.js
-   - docs/assets/lib-CEB2jsKN.js
-   - docs/assets/lib-D0SbAdcp.js
-   - docs/assets/worker-BmE5jDr1.js
-   (y si llegaste a subir la 0.13 o la 0.14, también los suyos: por eso la regla es dejar solo los de la lista de arriba).
+   - worker-DE6tBwKT.js
 
 3) Sube la carpeta docs a GitHub como siempre.
 
-Las partidas guardadas siguen valiendo: al abrirlas se añaden solas las tablas nuevas (precontratos, forma y charlas, acciones de ataque), los gemelos Díaz Graham si juegas con el mundo real en 2026-27, y los ajustes del Zaragoza que indicaste.
+Las partidas guardadas siguen valiendo; no hay cambios en lo que se guarda.
