@@ -6,7 +6,7 @@
 import sqlite3InitModule from '@sqlite.org/sqlite-wasm';
 import { buildSave, readSave, type Manifest } from '../core/savefile';
 import { APP_VERSION, ENGINE_VERSION, TABLES, bumpRevision, getSetting, migrate, schemaVersion, setSetting, transaction, type Db } from '../core/schema';
-import { assignClauses, ensureEconomy, rescaleEconomy } from '../core/market';
+import { assignClauses, ensureEconomy, ensureFreeAgentPool, rescaleEconomy } from '../core/market';
 import * as PR from '../core/promises';
 import * as SC from '../core/scouting';
 import * as RP from '../core/realpack';
@@ -29,6 +29,8 @@ import * as Q from '../core/queries';
 import { Rng } from '../core/rng';
 import * as W from '../core/world';
 import * as C from '../core/coach';
+import * as AD from '../core/advisor';
+import type { ActionKey } from '../core/actions';
 import { POSITIONS, type Pos, overallAt } from '../core/attributes';
 import { archetype } from '../core/archetype';
 import { createRealUniverse, readSuperManagerZip, realSummary, type RealData } from '../core/importer';
@@ -73,6 +75,8 @@ function openMain() {
     migrateCalendar(db);
     setupWorld(db);
     ensureEconomy(db);
+    ensureFreeAgentPool(db);
+    RP.applyDataFixes(db);
     const u0 = getUniverse(db);
     if (u0 && !db.rows('SELECT 1 FROM objective WHERE season = ? LIMIT 1', [u0.game_season]).length) seasonSetup(db, u0.game_season, u0.user_club_id, new Rng(u0.seed + 4711));
     assignClauses(db);
@@ -385,7 +389,7 @@ const ops: Record<string, (a: any) => unknown> = {
   liveFinish: ({ interventions }: { interventions: Intervention[] }) => {
     if (!live) throw new Error('No hay partido en directo preparado.');
     const gameId = live.game.id;
-    const report = advanceDay(db, { interventions, liveGameId: gameId });
+    const report = advanceDay(db, { interventions, liveGameId: gameId, liveTeams: { home: live.home, away: live.away, seed: live.seed } });
     live = null;
     return { report, gameId };
   },
@@ -456,6 +460,9 @@ const ops: Record<string, (a: any) => unknown> = {
   loanIn: ({ id, share }: { id: number; share: number }) => CL.loanIn(db, id, share),
   recallLoan: ({ id }: { id: number }) => CL.recallLoan(db, id),
   loans: ({ clubId }: { clubId: number }) => CL.loansOf(db, clubId),
+  precontracts: ({ clubId }: { clubId: number }) => M.precontractView(db, clubId),
+  signPrecontract: ({ clubId, id, salary, years }: { clubId: number; id: number; salary: number; years: number }) => M.signPrecontract(db, clubId, id, salary, years),
+  cancelPrecontract: ({ clubId, id }: { clubId: number; id: number }) => M.cancelPrecontract(db, clubId, id),
   training: ({ clubId }: { clubId: number }) => CL.trainingOverview(db, clubId),
   setPlan: ({ id, clubId, plan }: { id: number; clubId: number; plan: string | null }) => CL.setIndividualPlan(db, id, clubId, plan),
   board: ({ clubId }: { clubId: number }) => {
@@ -492,6 +499,11 @@ const ops: Record<string, (a: any) => unknown> = {
   deletePreset: ({ clubId, slot }: { clubId: number; slot: number }) => SC.deletePreset(db, clubId, slot),
   applyPreset: ({ clubId, slot }: { clubId: number; slot: number }) => SC.applyPreset(db, clubId, slot),
   seasonSummary: ({ season }: { season?: number }) => seasonSummary(db, season),
+  playerActions: ({ id }: { id: number }) => C.playerActions(db, id),
+  setActions: ({ id, acts }: { id: number; acts: (ActionKey | null)[] }) => C.setActions(db, id, acts),
+  teamActions: ({ clubId }: { clubId: number }) => C.teamActions(db, clubId),
+  suggestions: ({ clubId }: { clubId: number }) => AD.marketSuggestions(db, clubId),
+  talk: ({ id, kind }: { id: number; kind: PR.TalkKind }) => PR.talkToPlayer(db, id, kind),
   request: ({ id, action, minutes }: { id: number; action: 'vender' | 'prometer' | 'hablar' | 'quitar'; minutes?: number }) => PR.handleRequest(db, id, action, minutes),
   clubs: () => Q.listClubs(db),
   chooseClub: ({ clubId }: { clubId: number }) => {
