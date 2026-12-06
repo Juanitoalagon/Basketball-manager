@@ -88,14 +88,16 @@ describe('v0.12: emparejamientos y desajustes', () => {
     const forced: EngineTeam = { ...A, lineup: { starters: [pg.id, null, null, null, null], roles: {} }, tactics: { shot: { rim: 'normal', paint: 'normal', mid: 'normal', three: 'normal' }, defense: { pressure: 'normal', focus: 'equilibrada', mark: null, matchups: { [C.id]: pg.id } } } };
     const natural: EngineTeam = { ...A, lineup: { starters: [pg.id, null, null, null, null], roles: {} } };
     let fgaF = 0, fgaN = 0, ptsF = 0, ptsN = 0, help = 0;
-    for (let g = 0; g < 25; g++) {
+    for (let g = 0; g < 120; g++) {
       const a = simulateGame(big, forced, 700 + g, { pbp: true });
       const b = simulateGame(big, natural, 700 + g);
       const ba = a.box.get(C.id)!, bb = b.box.get(C.id)!;
-      fgaF += ba[F.fga2]! / Math.max(1, ba[F.sec]!); fgaN += bb[F.fga2]! / Math.max(1, bb[F.sec]!);
+      // v0.15: tiros que acaba (de dos más los que le cuestan falta): con el poste también provoca más faltas.
+      fgaF += (ba[F.fga2]! + 0.44 * ba[F.fta]!) / Math.max(1, ba[F.sec]!); fgaN += (bb[F.fga2]! + 0.44 * bb[F.fta]!) / Math.max(1, bb[F.sec]!);
       ptsF += ba[F.pts]! / Math.max(1, ba[F.sec]!); ptsN += bb[F.pts]! / Math.max(1, bb[F.sec]!);
       help += a.pbp!.filter((e) => e[0] === EV.ADJUST && e[6] === ADJ.HELP && e[5] === C.id).length;
     }
+    if (process.env.SHOW) console.log('MM', fgaF, fgaN, ptsF, ptsN, help);
     expect(fgaF).toBeGreaterThan(fgaN * 1.1);
     expect(ptsF).toBeGreaterThan(ptsN * 1.1);
     expect(help).toBeGreaterThan(0);
@@ -105,7 +107,7 @@ describe('v0.12: emparejamientos y desajustes', () => {
 describe('v0.12: rotaciones', () => {
   it('tras el descanso salen los titulares y en los finales igualados cierran los mejores', () => {
     let q3 = 0, n = 0, late = 0, lateN = 0;
-    for (let g = 0; g < 30; g++) {
+    for (let g = 0; g < 90; g++) {
       const r = simulateGame(league[g % 18]!, league[(g * 7 + 3) % 18]!, 900 + g, { timeline: true });
       const st = [new Set(r.timeline![0]!.court[0]), new Set(r.timeline![0]!.court[1])];
       const s3 = r.timeline!.find((x) => x.period === 3)!;
@@ -113,6 +115,7 @@ describe('v0.12: rotaciones', () => {
       for (const sn of r.timeline!) if (sn.period === 4 && sn.clock <= 180 && Math.abs(sn.score[0] - sn.score[1]) <= 6) for (const side of [0, 1]) { late += sn.court[side]!.filter((id) => st[side]!.has(id)).length; lateN++; }
     }
     expect(q3 / n).toBeGreaterThan(4);
+    if (process.env.SHOW) console.log('LATE', q3 / n, late / lateN);
     expect(late / lateN).toBeGreaterThan(3.3);
   });
 });

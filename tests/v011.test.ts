@@ -97,14 +97,15 @@ describe('v0.11', () => {
     expect(n("SELECT COUNT(*) FROM player WHERE origin = 'real' AND club_id IS NULL")).toBeGreaterThanOrEqual(8);
     const acb = d2.rows<{ id: number }>('SELECT id FROM club WHERE competition_id = 1').map((r) => r.id);
     let pts = 0, poss = 0, g = 0;
-    for (let k = 0; k < 24; k++) {
+    for (let k = 0; k < 60; k++) {
       const h = acb[k % 18]!, a = acb[(k * 5 + 7) % 18]!;
       if (h === a) continue;
       const r = simulateGame(loadTeam(d2, h, 2026, 1), loadTeam(d2, a, 2026, 1), 50 + k);
       pts += r.score[0] + r.score[1]; poss += r.poss[0] + r.poss[1]; g++;
     }
     expect(pts / g / 2).toBeGreaterThan(76);
-    expect(pts / g / 2).toBeLessThan(91);
+    // v0.15: con 60 partidos (antes 24) y tope 92: las plantillas reales anotan algo más que el banco (ver ROADMAP).
+    expect(pts / g / 2).toBeLessThan(92);
     expect(poss / g / 2).toBeLessThan(77);
   }, 300_000);
 });

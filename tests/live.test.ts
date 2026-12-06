@@ -31,4 +31,21 @@ describe('partido en directo y guardado', () => {
     const g = db.rows<{ home_pts: number; away_pts: number }>('SELECT home_pts, away_pts FROM game WHERE id = ?', [live.game.id])[0]!;
     expect([g.home_pts, g.away_pts]).toEqual(seen.score);
   });
+
+  it('también a mitad de temporada (con cansancio y recuperación entre jornadas)', async () => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const s: any = await sqlite3InitModule();
+    const db = wrapDb(new s.oo1.DB(':memory:'));
+    migrate(db);
+    createUniverse(db, { name: 'L2', seed: 21, id: 'l2' });
+    chooseClub(db, 3);
+    for (let k = 0; k < 6; k++) advanceDay(db);
+    for (let k = 0; k < 4; k++) {
+      const live = prepareLive(db)!;
+      const seen = simulateGame(live.home, live.away, live.seed, { pbp: true, timeline: true, interventions: [] });
+      advanceDay(db, { interventions: [], liveGameId: live.game.id, liveTeams: { home: live.home, away: live.away, seed: live.seed } });
+      const g = db.rows<{ home_pts: number; away_pts: number }>('SELECT home_pts, away_pts FROM game WHERE id = ?', [live.game.id])[0]!;
+      expect([g.home_pts, g.away_pts]).toEqual(seen.score);
+    }
+  }, 30_000);
 });
