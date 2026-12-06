@@ -57,7 +57,10 @@ function draftPool(db: Db, season: number): number[] {
     .sort((a, b) => b - a);
 }
 
-export function outlookOf(db: Db, playerId: number, buyer: number, season: number): Outlook {
+/** Para muchas consultas seguidas (recomendaciones): la tabla del draft y el séptimo de cada plantilla NBA, una vez. */
+export interface OutlookCache { pool?: number[]; seventh?: Map<number, number>; buyerES?: boolean }
+
+export function outlookOf(db: Db, playerId: number, buyer: number, season: number, cache?: OutlookCache): Outlook {
   const p = db.rows<{ club_id: number | null; comp: number | null; birth_year: number; ovr: number; potential_est: number; nationality: string; until: number | null; club: string | null }>(
     `SELECT p.club_id, c.competition_id AS comp, p.birth_year, a.ovr, p.potential_est, p.nationality, k.until, c.name AS club FROM player p
      JOIN player_attributes a ON a.player_id = p.id AND a.season = ? LEFT JOIN club c ON c.id = p.club_id LEFT JOIN contract k ON k.player_id = p.id WHERE p.id = ?`,
@@ -65,14 +68,16 @@ export function outlookOf(db: Db, playerId: number, buyer: number, season: numbe
   )[0];
   const base: Outlook = { kind: 'europa', ok: true, factor: 1, label: '', detail: '', cond: null };
   if (!p) return { ...base, ok: false, detail: 'Jugador no encontrado.' };
-  const buyerES = db.rows<{ country: string | null }>('SELECT country FROM club WHERE id = ?', [buyer])[0]?.country === 'ES';
+  const buyerES = cache?.buyerES ?? db.rows<{ country: string | null }>('SELECT country FROM club WHERE id = ?', [buyer])[0]?.country === 'ES';
+  if (cache) cache.buyerES = buyerES;
   const home = buyerES && p.nationality === 'ES';
   if (p.comp === NCAA) {
     const ageNext = season + 1 - p.birth_year;
     const leaves = leavesCollege(ageNext, p.ovr);
     const yearsLeft = leaves ? 0 : Math.max(1, 23 - ageNext);
     const sc = draftScore(p.ovr, p.potential_est);
-    const pool = draftPool(db, season);
+    const pool = cache?.pool ?? draftPool(db, season);
+    if (cache) cache.pool = pool;
     const pick = p.ovr < 58 ? null : pool.filter((x) => x > sc).length + 1;
     const round = pick === null || pick > 60 ? 0 : pick <= 30 ? 1 : 2;
     const draftTxt = round === 1 ? `1.ª ronda del draft (n.º ~${pick})` : round === 2 ? '2.ª ronda del draft' : 'sin draft';
@@ -88,10 +93,11 @@ export function outlookOf(db: Db, playerId: number, buyer: number, season: numbe
     };
   }
   if (p.comp === NBA) {
-    const seventh = db.rows<{ ovr: number }>(
+    const seventh = cache?.seventh?.get(p.club_id!) ?? db.rows<{ ovr: number }>(
       'SELECT a.ovr FROM player x JOIN player_attributes a ON a.player_id = x.id AND a.season = ? WHERE x.club_id = ? AND x.retired = 0 ORDER BY a.ovr DESC LIMIT 1 OFFSET 6',
       [season, p.club_id],
     )[0]?.ovr ?? 0;
+    if (cache) (cache.seventh ??= new Map()).set(p.club_id!, seventh);
     const age = season + 1 - p.birth_year;
     const keeps = p.ovr >= seventh && age <= 33;
     if (keeps) return { ...base, kind: 'nba', ok: false, label: 'Seguirá en la NBA', detail: `${p.club ?? 'Su equipo'} cuenta con él: le renovará.` };

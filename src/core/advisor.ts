@@ -21,7 +21,9 @@ import { askSalary, marketValue, payroll } from './market';
 import { windowState } from './transfers';
 import { cupoAllowsIn } from './world';
 import { NBA, NCAA } from './leagues';
-import { outlookOf } from './outlook';
+import { type OutlookCache, outlookOf } from './outlook';
+import { STYLES, clubStyleTop, clubStyleWeights, styleFit, styleScores } from './style';
+import { loadTeam } from './season';
 
 interface P {
   id: number; name: string; club_id: number | null; club: string | null; comp: number | null; pos1: Pos; pos2: Pos | null; height_cm: number;
@@ -30,11 +32,38 @@ interface P {
 }
 
 export type SuggestKind = 'ahora' | 'cesion' | 'proxima';
+/** Qué se busca: cambia cómo se mide la mejora y cuánto pesa el dinero. */
+export type SearchGoal = 'titular' | 'suplente' | 'futuro' | 'ganga' | 'estrella' | 'cualquiera';
+export const GOALS: Record<SearchGoal, { label: string; hint: string }> = {
+  titular: { label: 'Un titular', hint: 'Mejor que tu titular en su puesto' },
+  suplente: { label: 'Un suplente', hint: 'Mejor que tu suplente, sin pagar como un titular' },
+  futuro: { label: 'A futuro', hint: '23 años o menos con margen de mejora' },
+  ganga: { label: 'Gangas', hint: 'Lo que más mejora por cada euro' },
+  estrella: { label: 'Una estrella', hint: 'Claramente mejor que los titulares de tu liga, aunque cueste' },
+  cualquiera: { label: 'Lo que más mejore', hint: 'Titular o suplente, lo que más aporte para su coste' },
+};
+export interface SuggestFilters {
+  goal?: SearchGoal;
+  pos?: Pos | '';
+  ovrMin?: number | null;
+  ovrMax?: number | null;
+  maxSalary?: number | null;
+  maxFee?: number | null;
+  maxAge?: number | null;
+  sources?: SuggestKind[];
+  /** Solo los que caben en el presupuesto (por defecto, sí). */
+  affordable?: boolean;
+  order?: 'puntos' | 'estilo' | 'barato' | 'joven';
+}
 export interface Suggestion {
-  id: number; name: string; pos: string; ovr: number; age: number; club: string | null; kind: SuggestKind;
+  id: number; name: string; pos: string; ovr: number; age: number; potential: number; club: string | null; kind: SuggestKind;
   /** Puntos de mejora estimados y puntuación final. */
   gain: number; score: number;
   salary: number; fee: number; reasons: string[];
+  /** Encaje con tu estilo (0-99) y qué estilos marca. */
+  style: number; styleGood: string[]; styleWeak: string[];
+  /** ¿Cabe en el presupuesto? */
+  fits: boolean;
   /** Dónde se hace. */
   how: string;
 }
@@ -50,6 +79,7 @@ type ProfKey = keyof typeof PROFILES;
 const eur = (x: number) => (x >= 1e6 ? `${(x / 1e6).toLocaleString('es-ES', { maximumFractionDigits: 2 })} M€` : `${Math.round(x / 1000).toLocaleString('es-ES')} mil €`);
 
 function load(db: Db, season: number, where: string, args: unknown[]): P[] {
+  const mpg = mpgOf(db, season);
   return db.rows<Record<string, unknown>>(
     `SELECT p.id, p.name, p.club_id, c.name AS club, c.competition_id AS comp, p.pos1, p.pos2, p.height_cm, p.birth_year, p.potential_est, p.morale, p.nationality,
             p.wants_out, p.listed, k.salary, k.until, k.clause, a.*
@@ -62,7 +92,7 @@ function load(db: Db, season: number, where: string, args: unknown[]): P[] {
     morale: Number(r.morale), nationality: String(r.nationality), ovr: Number(r.ovr), attrs: Object.fromEntries(ATTR_KEYS.map((k) => [k, Number(r[k])])) as Attrs,
     salary: r.salary === null || r.salary === undefined ? null : Number(r.salary), until: r.until === null || r.until === undefined ? null : Number(r.until),
     clause: r.clause === null || r.clause === undefined ? null : Number(r.clause), wants_out: Number(r.wants_out ?? 0), listed: Number(r.listed ?? 0),
-    mpg: mpgOf(db, season).get(Number(r.id)) ?? null,
+    mpg: mpg.get(Number(r.id)) ?? null,
   }));
 }
 
@@ -93,7 +123,7 @@ function depth(ps: P[]): Record<Pos, { s: number; b: number; sName: string | nul
   return out;
 }
 
-export function marketSuggestions(db: Db, clubId: number) {
+export function marketSuggestions(db: Db, clubId: number, f: SuggestFilters = {}) {
   const u = getUniverse(db)!;
   const season = u.game_season;
   const comp = db.rows<{ c: number | null }>('SELECT competition_id AS c FROM club WHERE id = ?', [clubId])[0]?.c ?? null;
@@ -101,8 +131,8 @@ export function marketSuggestions(db: Db, clubId: number) {
   const my = depth(mine);
   // Referencia: la media de titulares y suplentes de los clubes de tu liga.
   const ref = {} as Record<Pos, { s: number; b: number }>;
-  const clubs = comp === null ? [] : db.rows<{ id: number }>('SELECT id FROM club WHERE competition_id = ? AND id <> ?', [comp, clubId]).map((r) => r.id);
-  const others = clubs.length ? load(db, season, `p.club_id IN (${clubs.join(',')})`, []) : [];
+  const clubs = comp === null ? [] : db.rows<{ id: number; budget: number }>('SELECT id, budget FROM club WHERE competition_id = ?', [comp]);
+  const others = clubs.length > 1 ? load(db, season, `p.club_id IN (${clubs.filter((c) => c.id !== clubId).map((c) => c.id).join(',')})`, []) : [];
   const byClub = new Map<number, P[]>();
   for (const p of others) (byClub.get(p.club_id!) ?? byClub.set(p.club_id!, []).get(p.club_id!)!).push(p);
   for (const pos of POSITIONS) {
@@ -110,12 +140,12 @@ export function marketSuggestions(db: Db, clubId: number) {
     ref[pos] = { s: ds.length ? ds.reduce((a, d) => a + d.s, 0) / ds.length : my[pos].s, b: ds.length ? ds.reduce((a, d) => a + d.b, 0) / ds.length : my[pos].b };
   }
   // Necesidades.
-  const needs: { text: string; weight: number }[] = [];
+  const needs: { text: string; weight: number; pos?: Pos; starter?: boolean }[] = [];
   for (const pos of POSITIONS) {
     const gs = ref[pos].s - my[pos].s;
     const gb = ref[pos].b - my[pos].b;
-    if (gs >= 2) needs.push({ text: `${pos} titular flojo: ${Math.round(my[pos].s)} de media en el puesto (${my[pos].sName ?? 'nadie'}) frente a ${Math.round(ref[pos].s)} de los titulares de tu liga`, weight: gs });
-    else if (gb >= 3) needs.push({ text: `${pos} suplente flojo: ${Math.round(my[pos].b)} frente a ${Math.round(ref[pos].b)} de los suplentes de tu liga`, weight: gb / 2 });
+    if (gs >= 2) needs.push({ text: `${pos} titular flojo: ${Math.round(my[pos].s)} de media en el puesto (${my[pos].sName ?? 'nadie'}) frente a ${Math.round(ref[pos].s)} de los titulares de tu liga`, weight: gs, pos, starter: true });
+    else if (gb >= 3) needs.push({ text: `${pos} suplente flojo: ${Math.round(my[pos].b)} frente a ${Math.round(ref[pos].b)} de los suplentes de tu liga`, weight: gb / 2, pos, starter: false });
   }
   const top = [...mine].sort((a, b) => b.ovr - a.ovr).slice(0, 10);
   const lacking = new Set<ProfKey>();
@@ -127,52 +157,85 @@ export function marketSuggestions(db: Db, clubId: number) {
   if (expiring.length) needs.push({ text: `Acaban contrato jugadores importantes: ${expiring.map((p) => p.name).join(', ')}. Renueva o busca recambio`, weight: 1 });
   needs.sort((a, b) => b.weight - a.weight);
 
-  // Dinero.
+  // Dinero y nivel de presupuesto frente a tu liga.
   const budget = db.rows<{ budget: number; cash: number }>('SELECT budget, cash FROM club WHERE id = ?', [clubId])[0]!;
   const room = budget.budget - payroll(db, clubId);
   const staying = Number(db.rows<{ s: number | null }>('SELECT SUM(salary) AS s FROM contract WHERE club_id = ? AND until > ?', [clubId, season])[0]?.s ?? 0)
     + Number(db.rows<{ s: number | null }>('SELECT SUM(salary) AS s FROM precontract WHERE club_id = ?', [clubId])[0]?.s ?? 0);
   const roomNext = budget.budget - staying;
   const avgSalary = Math.max(150_000, mine.reduce((a, p) => a + (p.salary ?? 0), 0) / Math.max(1, mine.length));
+  const rank = clubs.length ? [...clubs].sort((a, b) => b.budget - a.budget).findIndex((c) => c.id === clubId) + 1 : 1;
+  const n = Math.max(1, clubs.length);
+  const tier = rank <= Math.ceil(n / 3) ? 'alto' : rank <= Math.ceil((2 * n) / 3) ? 'medio' : 'bajo';
   const win = windowState(db);
+  // Lo que se busca por defecto: con poco presupuesto, gangas; si hay un titular flojo, un titular.
+  const suggestedGoal: SearchGoal = tier === 'bajo' ? 'ganga' : needs.some((x) => x.starter) ? 'titular' : 'cualquiera';
+  const goal = f.goal ?? suggestedGoal;
+  const sources = f.sources?.length ? f.sources : (['ahora', 'cesion', 'proxima'] as SuggestKind[]);
+  const affordable = f.affordable ?? true;
 
-  // Candidatos: libres, Europa y España (fuera de la NCAA y la NBA), NBA en su último año y universitarios.
-  const floor = Math.min(...POSITIONS.map((p) => my[p].b)) - 2;
+  // Tu estilo, según tu táctica.
+  const tac = loadTeam(db, clubId, season).tactics;
+  const sw = clubStyleWeights(tac);
+  const styleTop = clubStyleTop(sw);
+
+  // Candidatos.
+  const floor = goal === 'futuro' ? 45 : Math.min(...POSITIONS.map((p) => my[p].b)) - 4;
+  const minOvr = Math.max(40, Math.round(Math.min(floor, f.ovrMin ?? 99)));
   const pre = new Set(db.rows<{ id: number }>('SELECT player_id AS id FROM precontract').map((r) => r.id));
-  const pool = load(db, season, `(p.club_id IS NULL OR p.club_id <> ?) AND a.ovr >= ?`, [clubId, Math.max(45, Math.round(floor))]).filter((p) => !pre.has(p.id));
+  const pool = load(db, season, `(p.club_id IS NULL OR p.club_id <> ?) AND a.ovr >= ?`, [clubId, minOvr]).filter((p) => !pre.has(p.id));
   // Los tres mejores de cada club: su club pide más (como en las negociaciones).
   const key = new Set<number>();
   {
     const seen = new Map<number, number>();
     for (const r of db.rows<{ id: number; c: number }>('SELECT p.id, p.club_id AS c FROM player p JOIN player_attributes a ON a.player_id = p.id AND a.season = ? WHERE p.club_id IS NOT NULL AND p.retired = 0 ORDER BY a.ovr DESC', [season])) {
-      const n = seen.get(r.c) ?? 0;
-      if (n < 3) key.add(r.id);
-      seen.set(r.c, n + 1);
+      const k = seen.get(r.c) ?? 0;
+      if (k < 3) key.add(r.id);
+      seen.set(r.c, k + 1);
     }
   }
   const out: Suggestion[] = [];
+  const cupoCache = new Map<string, string | null>();
+  const cupoOf = (nat: string) => { if (!cupoCache.has(nat)) cupoCache.set(nat, cupoAllowsIn(db, clubId, nat)); return cupoCache.get(nat)!; };
+  const olCache: OutlookCache = {};
   for (const p of pool) {
     const age = season - p.birth_year;
+    if (f.ovrMin != null && p.ovr < f.ovrMin) continue;
+    if (f.ovrMax != null && p.ovr > f.ovrMax) continue;
+    if (f.maxAge != null && age > f.maxAge) continue;
+    if (goal === 'futuro' && (age > 23 || p.potential_est - p.ovr < 6)) continue;
+    // Mejora en su mejor puesto (o en el elegido), según lo que se busca.
     let gain = 0;
     let gainTxt = '';
-    for (const pos of POSITIONS) {
+    const poss = f.pos ? [f.pos] : POSITIONS;
+    for (const pos of poss) {
       const v = atPos(p, pos);
       if (v < 0) continue;
       const d = my[pos];
-      const g = v > d.s ? v - d.s + 0.5 * (d.s - d.b) : v > d.b ? 0.5 * (v - d.b) : 0;
-      if (g > gain) {
-        gain = g;
-        gainTxt = v > d.s ? `Sería tu titular en ${pos}: ${Math.round(v)} de media en el puesto frente a ${Math.round(d.s)} de ${d.sName ?? 'tu titular'}` : `Mejora tu banquillo en ${pos}: ${Math.round(v)} frente a ${Math.round(d.b)} de tu suplente`;
+      let g = 0;
+      let txt = '';
+      if (goal === 'titular' || goal === 'estrella') {
+        if (v > d.s) { g = v - d.s + 0.5 * (d.s - d.b); txt = `Sería tu titular en ${pos}: ${Math.round(v)} de media en el puesto frente a ${Math.round(d.s)} de ${d.sName ?? 'tu titular'}`; }
+        if (goal === 'estrella' && v < Math.max(d.s, ref[pos].s) + 3) g = 0;
+      } else if (goal === 'suplente') {
+        if (v > d.b) { g = Math.min(v, d.s + 2) - d.b; txt = v > d.s + 2 ? `Mejora tu banquillo en ${pos} (${Math.round(v)} frente a ${Math.round(d.b)}), aunque es mejor que tu titular: querrá minutos de titular` : `Mejora tu banquillo en ${pos}: ${Math.round(v)} frente a ${Math.round(d.b)} de tu suplente`; }
+      } else if (goal === 'futuro') {
+        const potAt = v + (p.potential_est - p.ovr);
+        g = Math.max(0.5, 0.6 * (potAt - d.s) + 0.3 * (v - d.b));
+        txt = `A futuro en ${pos}: ${Math.round(v)} de media ahora y potencial estimado ${p.potential_est} (tu titular tiene ${Math.round(d.s)})`;
+      } else {
+        g = v > d.s ? v - d.s + 0.5 * (d.s - d.b) : v > d.b ? 0.5 * (v - d.b) : 0;
+        txt = v > d.s ? `Sería tu titular en ${pos}: ${Math.round(v)} de media en el puesto frente a ${Math.round(d.s)} de ${d.sName ?? 'tu titular'}` : `Mejora tu banquillo en ${pos}: ${Math.round(v)} frente a ${Math.round(d.b)} de tu suplente`;
       }
+      if (g > gain) { gain = g; gainTxt = txt; }
     }
     const reasons: string[] = [];
     let extra = 0;
     for (const k of lacking) if (PROFILES[k].has(p.attrs, p.height_cm)) { extra += 2.5; reasons.push(`Cubre un hueco: ${PROFILES[k].txt}`); }
-    if (gain <= 0 && extra <= 0) continue;
+    if (gain <= 0 && (extra <= 0 || goal === 'titular' || goal === 'estrella' || goal === 'suplente' || f.pos)) continue;
     if (gainTxt) reasons.unshift(gainTxt);
-    if (age <= 23 && p.potential_est - p.ovr >= 8) { extra += 1.5; reasons.push(`Joven con margen: ${age} años y potencial estimado ${p.potential_est}`); }
+    if (goal !== 'futuro' && age <= 23 && p.potential_est - p.ovr >= 8) { extra += 1.5; reasons.push(`Joven con margen: ${age} años y potencial estimado ${p.potential_est}`); }
     if (age >= 33) extra -= 1;
-    const cupo = cupoAllowsIn(db, clubId, p.nationality);
     // Cómo y cuánto.
     const ask = askSalary({ ovr: p.ovr, age, potential_est: p.potential_est, morale: p.morale });
     let kind: SuggestKind = 'ahora';
@@ -183,8 +246,10 @@ export function marketSuggestions(db: Db, clubId: number) {
       reasons.push('Agente libre: sin traspaso');
       how = 'Fichar desde su ficha';
     } else if (p.comp === NCAA || p.comp === NBA) {
-      const o = outlookOf(db, p.id, clubId, season);
-      if (!o.ok || (p.comp === NBA && (p.until ?? 99) > season)) continue;
+      if (!sources.includes('proxima')) continue;
+      if (p.comp === NBA && (p.until ?? 99) > season) continue;
+      const o = outlookOf(db, p.id, clubId, season, olCache);
+      if (!o.ok) continue;
       kind = 'proxima';
       salary = Math.round((ask * o.factor) / 10_000) * 10_000;
       reasons.push(p.comp === NCAA ? `Universitario: ${o.label.toLowerCase()}` : `NBA: ${o.detail}`);
@@ -207,25 +272,66 @@ export function marketSuggestions(db: Db, clubId: number) {
       if (p.clause !== null && fee === p.clause) reasons.push(`Cláusula asequible: ${eur(p.clause)}`);
       how = 'Hacer una oferta desde su ficha';
     }
-    if (cupo && kind !== 'proxima') continue;
+    if (!sources.includes(kind)) continue;
+    if (f.maxSalary != null && salary > f.maxSalary) continue;
+    if (f.maxFee != null && fee > f.maxFee) continue;
+    if (kind !== 'proxima' && cupoOf(p.nationality)) continue;
+    if (kind !== 'proxima' && !win.open && p.club_id !== null) continue;
     const years = age >= 31 ? 1 : 2;
     const firstYear = salary + fee / years;
     const fits = kind === 'proxima' ? salary <= roomNext : salary <= room && fee <= Math.max(0, budget.cash);
-    if (!fits) continue;
-    if (kind !== 'proxima' && !win.open && p.club_id !== null) continue;
-    reasons.push(`Coste: ${eur(salary)} de sueldo${fee ? ` + ${eur(fee)} de traspaso` : ''}${kind === 'proxima' ? ` (te quedan ${eur(Math.max(0, roomNext))} para la temporada que viene)` : ` (te quedan ${eur(Math.max(0, room))} de presupuesto)`}`);
-    const score = gain + extra - 2 * (firstYear / avgSalary) + (kind === 'ahora' ? 0.5 : 0);
-    if (score <= 0.5) continue;
-    out.push({ id: p.id, name: p.name, pos: `${p.pos1}${p.pos2 ? `/${p.pos2}` : ''}`, ovr: p.ovr, age, club: p.club, kind, gain: Math.round(gain * 10) / 10, score: Math.round(score * 10) / 10, salary, fee, reasons, how });
+    if (!fits && affordable) continue;
+    reasons.push(`Coste: ${eur(salary)} de sueldo${fee ? ` + ${eur(fee)} de traspaso` : ''}${fits ? (kind === 'proxima' ? ` (te quedan ${eur(Math.max(0, roomNext))} para la temporada que viene)` : ` (te quedan ${eur(Math.max(0, room))} de presupuesto)`) : ' — no cabe en tu presupuesto ahora mismo'}`);
+    // Estilo.
+    const sf = styleFit(styleScores(p.attrs, p.height_cm), sw);
+    if (sf.good.length) reasons.push(`Encaja con tu estilo: ${sf.good.map((k) => STYLES[k].label.toLowerCase()).join(', ')}`);
+    if (sf.weak.length) reasons.push(`Flojea en lo que pide tu estilo: ${sf.weak.map((k) => STYLES[k].label.toLowerCase()).join(', ')}`);
+    const styleAdj = 0.1 * (sf.fit - 60);
+    // Cuánto pesa el dinero según lo que se busca (y si te sobra o te falta).
+    const costW = goal === 'estrella' ? 0.6 : goal === 'suplente' ? 2.6 : goal === 'futuro' ? 1.5 : 2;
+    const cost = firstYear / avgSalary;
+    const score = goal === 'ganga'
+      ? (gain + extra + styleAdj) / (cost + 0.35) * 2
+      : gain + extra + styleAdj - costW * cost + (kind === 'ahora' ? 0.5 : 0) + (goal === 'futuro' ? 0.15 * (p.potential_est - p.ovr) : 0);
+    if (score <= 0.3) continue;
+    out.push({
+      id: p.id, name: p.name, pos: `${p.pos1}${p.pos2 ? `/${p.pos2}` : ''}`, ovr: p.ovr, age, potential: p.potential_est, club: p.club, kind,
+      gain: Math.round(gain * 10) / 10, score: Math.round(score * 10) / 10, salary, fee, reasons, how,
+      style: sf.fit, styleGood: sf.good.map((k) => STYLES[k].label), styleWeak: sf.weak.map((k) => STYLES[k].label), fits,
+    });
   }
-  out.sort((a, b) => b.score - a.score);
-  const pick = (k: SuggestKind, n: number) => out.filter((s) => s.kind === k).slice(0, n);
+  const order = f.order ?? 'puntos';
+  out.sort((a, b) => order === 'estilo' ? b.style - a.style || b.score - a.score
+    : order === 'barato' ? a.salary + a.fee / 2 - (b.salary + b.fee / 2)
+    : order === 'joven' ? a.age - b.age || b.score - a.score
+    : b.score - a.score);
+  const count = (k: SuggestKind) => out.filter((s) => s.kind === k).length;
   return {
     window: win.label,
     room, roomNext,
-    needs: needs.slice(0, 6).map((n) => n.text),
-    now: pick('ahora', 8),
-    loans: pick('cesion', 5),
-    next: pick('proxima', 6),
+    tier, rank, clubs: n, budget: budget.budget,
+    styleTop: styleTop.map((k) => STYLES[k].label),
+    needs: needs.slice(0, 6).map((x) => x.text),
+    goal, suggestedGoal,
+    list: out.slice(0, 25),
+    counts: { ahora: count('ahora'), cesion: count('cesion'), proxima: count('proxima'), total: out.length },
+  };
+}
+
+/** Encaje de un jugador con cada estilo y con el tuyo (para su ficha). */
+export function playerStyle(db: Db, playerId: number) {
+  const u = getUniverse(db)!;
+  const p = load(db, u.game_season, 'p.id = ?', [playerId])[0];
+  if (!p) return null;
+  const sw = clubStyleWeights(loadTeam(db, u.user_club_id!, u.game_season).tactics);
+  const sc = styleScores(p.attrs, p.height_cm);
+  const sf = styleFit(sc, sw);
+  return {
+    scores: sc,
+    fit: sf.fit,
+    good: sf.good.map((k) => STYLES[k].label),
+    weak: sf.weak.map((k) => STYLES[k].label),
+    own: sf.own.map((k) => STYLES[k].label),
+    clubTop: clubStyleTop(sw).map((k) => STYLES[k].label),
   };
 }

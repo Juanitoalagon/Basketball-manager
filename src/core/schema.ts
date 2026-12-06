@@ -5,7 +5,7 @@ import { ATTR_KEYS } from './attributes';
  * Regla: nunca se edita una migración ya publicada; se añade otra al final.
  */
 
-export const APP_VERSION = '0.12.0';
+export const APP_VERSION = '0.15.1';
 export const FORMAT_VERSION = 1;
 /** Hasta la fase 3 no hay motor real: los partidos de prueba son sintéticos. */
 export const ENGINE_VERSION = '0.1';
@@ -402,6 +402,43 @@ MIGRATIONS.push({
   `,
 });
 
+MIGRATIONS.push({
+  version: 12,
+  name: 'precontratos',
+  sql: `
+    CREATE TABLE precontract (
+      player_id INTEGER PRIMARY KEY, club_id INTEGER NOT NULL, salary INTEGER NOT NULL, years INTEGER NOT NULL,
+      season INTEGER NOT NULL, day INTEGER NOT NULL
+    );
+  `,
+});
+
+MIGRATIONS.push({
+  version: 13,
+  name: 'forma y charlas',
+  sql: `
+    ALTER TABLE player ADD COLUMN form REAL NOT NULL DEFAULT 0;          -- estado de forma (−10 a 10)
+    ALTER TABLE player ADD COLUMN accept_min REAL;                       -- minutos que ha aceptado tras una charla
+    ALTER TABLE player ADD COLUMN accept_left INTEGER NOT NULL DEFAULT 0; -- partidos que le dura esa aceptación
+    ALTER TABLE precontract ADD COLUMN cond TEXT;                        -- 'draft': se anula si sale en 1.ª ronda
+  `,
+});
+
+MIGRATIONS.push({
+  version: 14,
+  name: 'acciones de ataque',
+  sql: `
+    CREATE TABLE player_actions (
+      player_id INTEGER PRIMARY KEY, a1 TEXT, a2 TEXT, a3 TEXT    -- NULL = automática
+    );
+    CREATE TABLE player_action_stats (
+      player_id INTEGER NOT NULL, season INTEGER NOT NULL, club_id INTEGER NOT NULL, action TEXT NOT NULL,
+      uses INTEGER NOT NULL DEFAULT 0, pts INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY (player_id, season, club_id, action)
+    ) WITHOUT ROWID;
+  `,
+});
+
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.version;
 
 export function schemaVersion(db: Db): number {
@@ -436,10 +473,10 @@ export const TABLES = [
   'game_team_box', 'game_player_box', 'game_shots', 'game_pbp', 'playoff_series', 'season_result',
   'player_season_stats', 'shot_zone_stats', 'import_batch', 'lineup', 'tactics', 'real_game_line', 'real_prediction', 'contract', 'transfer', 'news', 'club_season_finance', 'comp_group',
   'player_tendency', 'negotiation', 'market_offer', 'award', 'watch', 'scouted', 'player_training', 'loan', 'objective',
-  'promise', 'lineup_unit', 'tactic_preset', 'draft_pick', 'hall_of_fame', 'retired_number',
+  'promise', 'lineup_unit', 'tactic_preset', 'draft_pick', 'hall_of_fame', 'retired_number', 'precontract', 'player_actions', 'player_action_stats',
 ] as const;
 /** Tablas de la partida (todas menos ajustes y migraciones): se vacían al crear un universo. */
-export const GAME_TABLES = ['draft_pick', 'hall_of_fame', 'retired_number', 'promise', 'lineup_unit', 'tactic_preset', 'player_training', 'loan', 'objective', 'player_tendency', 'negotiation', 'market_offer', 'award', 'watch', 'scouted', 'comp_group', 'lineup', 'tactics', 'real_game_line', 'real_prediction', 'contract', 'transfer', 'news', 'club_season_finance', 'shot_zone_stats', 'player_season_stats', 'season_result', 'playoff_series', 'game_pbp', 'game_shots', 'game_player_box', 'game_team_box', 'game', 'season', 'player_attributes', 'player', 'club', 'competition', 'universe', 'import_batch'];
+export const GAME_TABLES = ['player_actions', 'player_action_stats', 'precontract', 'draft_pick', 'hall_of_fame', 'retired_number', 'promise', 'lineup_unit', 'tactic_preset', 'player_training', 'loan', 'objective', 'player_tendency', 'negotiation', 'market_offer', 'award', 'watch', 'scouted', 'comp_group', 'lineup', 'tactics', 'real_game_line', 'real_prediction', 'contract', 'transfer', 'news', 'club_season_finance', 'shot_zone_stats', 'player_season_stats', 'season_result', 'playoff_series', 'game_pbp', 'game_shots', 'game_player_box', 'game_team_box', 'game', 'season', 'player_attributes', 'player', 'club', 'competition', 'universe', 'import_batch'];
 
 export function getSetting(db: Db, key: string): string | null {
   return db.rows<{ value: string }>('SELECT value FROM settings WHERE key = ?', [key])[0]?.value ?? null;
