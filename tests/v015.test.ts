@@ -5,7 +5,9 @@ import { migrate, type Db } from '../src/core/schema';
 import { chooseClub, createUniverse } from '../src/core/season';
 import { BOX_FIELDS, EV, type EngineTeam, simulateGame } from '../src/core/engine';
 import { ACTIONS, ACTION_KEYS, actionFit, actionPhrase, autoActions, resolveActions } from '../src/core/actions';
-import { marketSuggestions } from '../src/core/advisor';
+import { marketSuggestions, playerStyle } from '../src/core/advisor';
+import { clubStyleTop, clubStyleWeights, styleFit, styleScores } from '../src/core/style';
+import { DEFAULT_TACTICS } from '../src/core/engine';
 import { playerActions, setActions } from '../src/core/coach';
 import { BUILTIN_PACK } from '../src/core/realpack';
 import { makeLeague } from './calib';
@@ -146,15 +148,67 @@ describe('v0.15: partida (acciones, recomendaciones y ajustes del Zaragoza)', ()
   it('recomendaciones: necesidades del equipo y fichajes con sus razones, dentro del presupuesto', () => {
     const zar = db.rows<{ u: number }>('SELECT user_club_id AS u FROM universe')[0]!.u;
     db.exec('UPDATE club SET budget = budget + 2000000, cash = cash + 3000000 WHERE id = ?', [zar]);
-    const s = marketSuggestions(db, zar);
-    const all = [...s.now, ...s.loans, ...s.next];
+    const s = marketSuggestions(db, zar, { goal: 'cualquiera' });
+    const all = s.list;
     expect(all.length).toBeGreaterThan(3);
     for (const x of all) {
       expect(x.reasons.length).toBeGreaterThanOrEqual(2);
       expect(x.reasons.some((r) => r.startsWith('Coste'))).toBe(true);
     }
-    expect(s.now.every((x) => x.salary <= s.room)).toBe(true);
+    const now = all.filter((x) => x.kind === 'ahora');
+    expect(now.every((x) => x.salary <= s.room)).toBe(true);
     // Ordenados por puntuación.
-    expect(s.now.map((x) => x.score)).toEqual([...s.now.map((x) => x.score)].sort((a, b) => b - a));
+    expect(all.map((x) => x.score)).toEqual([...all.map((x) => x.score)].sort((a, b) => b - a));
+  });
+
+
+  it('búsqueda: titular, suplente, a futuro y gangas dan listas distintas y respetan los filtros', () => {
+    const zar = db.rows<{ u: number }>('SELECT user_club_id AS u FROM universe')[0]!.u;
+    const tit = marketSuggestions(db, zar, { goal: 'titular' });
+    expect(['alto', 'medio', 'bajo']).toContain(tit.tier);
+    expect(tit.list.every((x) => /Sería tu titular/.test(x.reasons[0]!) || /Cubre/.test(x.reasons[0]!))).toBe(true);
+    const fut = marketSuggestions(db, zar, { goal: 'futuro' });
+    expect(fut.list.length).toBeGreaterThan(0);
+    expect(fut.list.every((x) => x.age <= 23 && x.potential - x.ovr >= 6)).toBe(true);
+    const sup = marketSuggestions(db, zar, { goal: 'suplente' });
+    expect(sup.list.some((x) => !tit.list.slice(0, 5).some((y) => y.id === x.id))).toBe(true);
+    const gan = marketSuggestions(db, zar, { goal: 'ganga' });
+    const avg = (l: { salary: number; fee: number }[]) => l.slice(0, 8).reduce((a, x) => a + x.salary + x.fee, 0) / Math.max(1, Math.min(8, l.length));
+    expect(avg(gan.list)).toBeLessThan(avg(tit.list));
+    // Filtros.
+    const f = marketSuggestions(db, zar, { goal: 'cualquiera', pos: 'C', ovrMin: 60, maxAge: 30, maxSalary: 600_000, sources: ['ahora'] });
+    for (const x of f.list) {
+      expect(x.pos.includes('C')).toBe(true);
+      expect(x.ovr).toBeGreaterThanOrEqual(60);
+      expect(x.age).toBeLessThanOrEqual(30);
+      expect(x.salary).toBeLessThanOrEqual(600_000);
+      expect(x.kind).toBe('ahora');
+    }
+    // Ver también los que no caben.
+    const all = marketSuggestions(db, zar, { goal: 'estrella', affordable: false });
+    expect(all.counts.total).toBeGreaterThanOrEqual(marketSuggestions(db, zar, { goal: 'estrella' }).counts.total);
+    // Orden por estilo.
+    const st = marketSuggestions(db, zar, { goal: 'cualquiera', order: 'estilo' });
+    expect(st.list.map((x) => x.style)).toEqual([...st.list.map((x) => x.style)].sort((a, b) => b - a));
+  });
+
+  it('estilo: el tirador destaca en triples, el rápido en correr; tu táctica cambia lo que pide', () => {
+    const lg = makeLeague(3).flatMap((t) => t.players);
+    const shooter = [...lg].sort((a, b) => b.attrs.sht3 - a.attrs.sht3)[0]!;
+    const fast = [...lg].sort((a, b) => b.attrs.spd - a.attrs.spd)[0]!;
+    const ss = styleScores(shooter.attrs, shooter.height_cm);
+    expect(ss.triples).toBeGreaterThan(ss.interior);
+    const sf = styleScores(fast.attrs, fast.height_cm);
+    expect(sf.correr).toBeGreaterThan(55);
+    const run = clubStyleWeights({ ...DEFAULT_TACTICS, pace: 'rapido', offense: 'transicion', defense: { ...DEFAULT_TACTICS.defense!, pressure: 'mas' } });
+    expect(clubStyleTop(run)).toEqual(expect.arrayContaining(['correr', 'presion']));
+    const three = clubStyleWeights({ ...DEFAULT_TACTICS, offense: 'pacespace', spacing: 'esquinas' });
+    expect(clubStyleTop(three)[0]).toBe('triples');
+    expect(styleFit(ss, three).fit).toBeGreaterThan(styleFit(ss, clubStyleWeights({ ...DEFAULT_TACTICS, offense: 'poste', spacing: 'grandes' })).fit);
+    const zar = db.rows<{ u: number }>('SELECT user_club_id AS u FROM universe')[0]!.u;
+    const id = db.rows<{ id: number }>('SELECT id FROM player WHERE club_id = ? LIMIT 1', [zar])[0]!.id;
+    const ps = playerStyle(db, id)!;
+    expect(ps.own.length).toBe(2);
+    expect(ps.fit).toBeGreaterThan(0);
   });
 });
