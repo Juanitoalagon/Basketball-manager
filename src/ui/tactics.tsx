@@ -4,9 +4,11 @@ import { ATTRS, type AttrKey, type Attrs } from '../core/attributes';
  * Lo de equipo se ajusta en Equipo › Tácticas; lo de cada jugador, en su ficha › Tendencias.
  */
 import { useEffect, useState } from 'react';
-import { DEFAULT_DEFENSE, DEFAULT_TACTICS, DEF_SYS, OFF_SYS, type DefFocus, type DefSystem, type Defense, type Level, type OffSystem, type Pace, TEND_INFO, TEND_KEYS, type Tactics, type TendKey } from '../core/engine';
+import { DEFAULT_DEFENSE, DEFAULT_TACTICS, DEF_SYS, OFF_SYS, SPACINGS, type Spacing, type DefFocus, type DefSystem, type Defense, type Level, type OffSystem, type Pace, TEND_INFO, TEND_KEYS, type Tactics, type TendKey } from '../core/engine';
 import { call } from '../db/client';
-import { Loading, Tabs, useData, Toast } from './kit';
+import { Loading, type Nav, Tabs, useData, Toast } from './kit';
+import { RivalReport } from './preview';
+import { TeamActions } from './actions';
 
 export const LEVELS: [Level, string][] = [['menos', 'Menos'], ['normal', 'Normal'], ['mas', 'Más']];
 const KIND_LABEL: Record<string, string> = { rim: 'Cerca del aro', paint: 'Pintura', mid: 'Media distancia', three: 'Triples' };
@@ -78,9 +80,11 @@ export function PresetsPanel({ clubId, current, onApplied }: { clubId: number; c
   );
 }
 
-export function TacticsEditor({ clubId }: { clubId: number }) {
+export function TacticsEditor({ clubId, nav }: { clubId: number; nav: Nav }) {
   const { data, error, reload } = useData<Tactics>('tactics', { clubId }, [clubId]);
   const fits = useData<Fits>('fits', { clubId }, [clubId]);
+  const roster = useData<{ id: number; name: string; pos1: string; ovr: number }[]>('lineup', { clubId }, [clubId]);
+  const next = useData<{ game: { id: number } } | null>('preview', {}, []);
   const [t, setT] = useState<Tactics | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   useEffect(() => {
@@ -98,6 +102,7 @@ export function TacticsEditor({ clubId }: { clubId: number }) {
   return (
     <div>
       <Toast text={msg} />
+      {next.data?.game && <RivalReport gameId={next.data.game.id} nav={nav} onApplied={(x) => setT({ ...DEFAULT_TACTICS, ...x, defense: { ...DEFAULT_DEFENSE, ...x.defense, mark: null } })} />}
       <PresetsPanel clubId={clubId} current={t} onApplied={(x) => { setT({ ...DEFAULT_TACTICS, ...x, defense: { ...DEFAULT_DEFENSE, ...x.defense, mark: null } }); setMsg('Plan aplicado y guardado.'); }} />
       <section>
         <h3>Sistema de ataque</h3>
@@ -107,6 +112,26 @@ export function TacticsEditor({ clubId }: { clubId: number }) {
           <Tabs<Pace> small value={t.pace ?? 'normal'} onChange={(v) => up({ pace: v })} options={PACES} />
         </div>
         <p className="muted small">El encaje compara a tu mejor quinteto con lo que pide cada sistema. Un sistema que encaja mejora el acierto (hasta un 3 %); uno que no encaja, lo empeora. Ritmo rápido: más posesiones y contraataques; lento: menos posesiones, útil contra rivales mejores.</p>
+      </section>
+      <section>
+        <h3>Espaciado</h3>
+        <div className="segs wrap">
+          {(Object.keys(SPACINGS) as Spacing[]).map((k) => <button key={k} className={(t.spacing ?? 'auto') === k ? 'on' : ''} onClick={() => up({ spacing: k })}>{SPACINGS[k].label}</button>)}
+        </div>
+        <p className="muted small">{SPACINGS[t.spacing ?? 'auto'].hint}.</p>
+        <div className="slot">
+          <span className="sl">Jugar para</span>
+          <select value={t.focus ?? ''} onChange={(e) => up({ focus: e.target.value ? Number(e.target.value) : null })}>
+            <option value="">Nadie en especial</option>
+            {(roster.data ?? []).map((p) => <option key={p.id} value={p.id}>{p.name} · {p.pos1} · {p.ovr}</option>)}
+          </select>
+        </div>
+        <p className="muted small">Más balones para ese jugador, sin cambiar sus tendencias (en directo se cambia al momento).</p>
+      </section>
+      <section>
+        <h3>Qué hace cada uno en ataque</h3>
+        <p className="muted small">Tres acciones por jugador, en orden de preferencia (en verde, las que has elegido tú; el resto, automáticas). Cuánto usa cada una cambia en cada posesión según el partido.</p>
+        <TeamActions clubId={clubId} nav={nav} />
       </section>
       <section>
         <h3>Plan de tiro del equipo</h3>

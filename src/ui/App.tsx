@@ -6,16 +6,20 @@ import type * as Q from '../core/queries';
 import type { DayReport } from '../core/season';
 import { call, cancelLoad, setProgressListener } from '../db/client';
 import type { ImportReport, LoadProgress, LoadResult, Status } from '../db/protocol';
-import { type Nav, Loading, Tabs, f0, seasonLabel, useData, Toast } from './kit';
+import { type Nav, Loading, Tabs, f0, seasonLabel, useData, useSticky, Toast } from './kit';
 import { GameScreen, GamesScreen, HomeScreen, LeagueScreen, PlayerScreen, SquadScreen } from './screens';
-import { PlayersScreen } from './market';
+import { PrecontractView } from './loans';
+import { SuggestionsView } from './advisor';
+import { YouthScreen } from './club';
+import { ClubHistory } from './history';
+import { FinanceScreen, PlayersScreen } from './market';
 import { LiveScreen } from './live';
 
 const mb = (b: number) => (b < 1024 * 1024 ? `${Math.round(b / 1024)} KB` : `${(b / 1024 / 1024).toFixed(1)} MB`);
 const fecha = (iso: string | number | null) => (iso ? new Date(iso).toLocaleString('es-ES', { dateStyle: 'short', timeStyle: 'short' }) : 'nunca');
 const num = (n: number) => n.toLocaleString('es-ES');
 
-type TabKey = 'home' | 'squad' | 'players' | 'games' | 'league' | 'data';
+type TabKey = 'home' | 'squad' | 'market' | 'comp' | 'club';
 type View = { kind: 'player'; id: number } | { kind: 'game'; id: number } | { kind: 'club'; id: number } | { kind: 'live' };
 
 /** Vuelve a una posición de la página cuando el contenido ya tiene altura suficiente (máx. 1,5 s). */
@@ -70,6 +74,51 @@ function FaceSettings() {
       </div>
       <p className="muted small">Las caras solo se inventan para jugadores generados; los reales importados llevan su dorsal.</p>
     </section>
+  );
+}
+
+/** v0.13: iconos de la barra inferior (dibujados, no letras sueltas). */
+function NavIcon({ k }: { k: TabKey }) {
+  const d: Record<TabKey, string> = {
+    home: 'M4 11.5 12 5l8 6.5V20a1 1 0 0 1-1 1h-4.5v-6h-5v6H5a1 1 0 0 1-1-1z',
+    squad: 'M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zm7 0a2.5 2.5 0 1 0 0-5M3.5 20c0-3.3 2.5-5.5 5.5-5.5s5.5 2.2 5.5 5.5M15.5 14.6c2.6.2 4.5 2.3 4.5 5.4',
+    market: 'M10.5 17a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13zM15.5 15.5 21 21',
+    comp: 'M7 4h10v4a5 5 0 0 1-10 0zM7 6H4v1.5A3.5 3.5 0 0 0 7.5 11M17 6h3v1.5A3.5 3.5 0 0 1 16.5 11M12 13v4M8.5 21h7M9.5 17h5v4h-5z',
+    club: 'M3 21h18M5 21V9l7-5 7 5v12M9 21v-6h6v6M9.5 11h.01M14.5 11h.01',
+  };
+  return <svg className="ic" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={d[k]} /></svg>;
+}
+
+/** v0.13: Mercado: buscar jugadores (y agentes libres) y fichar para la temporada siguiente. */
+function MarketScreen({ nav, myClub }: { nav: Nav; myClub: number }) {
+  const [v, setV] = useSticky<'reco' | 'buscar' | 'pre'>('market.view', 'buscar');
+  return (
+    <div>
+      <Tabs<'reco' | 'buscar' | 'pre'> value={v} onChange={setV} options={[['reco', 'Recomendados'], ['buscar', 'Jugadores'], ['pre', 'Próxima temporada']]} />
+      {v === 'reco' ? <SuggestionsView clubId={myClub} nav={nav} /> : v === 'buscar' ? <PlayersScreen nav={nav} myClub={myClub} /> : <PrecontractView clubId={myClub} nav={nav} />}
+    </div>
+  );
+}
+
+/** v0.13: Competición: tus partidos y calendario, y clasificaciones de todas las competiciones. */
+function CompScreen({ nav, myClub }: { nav: Nav; myClub: number }) {
+  const [v, setV] = useSticky<'partidos' | 'liga'>('comp.view', 'liga');
+  return (
+    <div>
+      <Tabs<'partidos' | 'liga'> value={v} onChange={setV} options={[['liga', 'Clasificaciones'], ['partidos', 'Partidos y calendario']]} />
+      {v === 'liga' ? <LeagueScreen nav={nav} myClub={myClub} /> : <GamesScreen clubId={myClub} nav={nav} />}
+    </div>
+  );
+}
+
+/** v0.13: Club: finanzas, cantera, historia y la partida (guardar, cargar, ajustes). */
+function ClubScreen({ nav, myClub, data }: { nav: Nav; myClub: number; data: React.ReactNode }) {
+  const [v, setV] = useSticky<'finanzas' | 'cantera' | 'historia' | 'datos'>('club.view2', 'finanzas');
+  return (
+    <div>
+      <Tabs<typeof v> value={v} onChange={setV} options={[['finanzas', 'Finanzas'], ['cantera', 'Cantera'], ['historia', 'Historia'], ['datos', 'Partida y ajustes']]} />
+      {v === 'finanzas' ? <FinanceScreen clubId={myClub} nav={nav} /> : v === 'cantera' ? <YouthScreen clubId={myClub} nav={nav} /> : v === 'historia' ? <ClubHistory clubId={myClub} nav={nav} /> : data}
+    </div>
   );
 }
 
@@ -155,15 +204,14 @@ export function App() {
          top?.kind === 'club' ? <SquadScreen clubId={top.id} nav={nav} isMine={top.id === u.user_club_id} onBack={nav.back} /> :
          tab === 'home' ? <HomeScreen nav={nav} onChanged={() => void refresh()} log={log} setLog={setLog} /> :
          tab === 'squad' ? <SquadScreen clubId={u.user_club_id} nav={nav} isMine /> :
-         tab === 'players' ? <PlayersScreen nav={nav} myClub={u.user_club_id} /> :
-         tab === 'games' ? <GamesScreen clubId={u.user_club_id} nav={nav} /> :
-         tab === 'league' ? <LeagueScreen nav={nav} myClub={u.user_club_id} /> :
-         <DataScreen st={st} setSt={setSt} onChanged={changed} />}
+         tab === 'market' ? <MarketScreen nav={nav} myClub={u.user_club_id} /> :
+         tab === 'comp' ? <CompScreen nav={nav} myClub={u.user_club_id} /> :
+         <ClubScreen nav={nav} myClub={u.user_club_id} data={<DataScreen st={st} setSt={setSt} onChanged={changed} />} />}
       </main>
       <nav className="bottom">
-        {([['home', 'Inicio', '⌂'], ['squad', 'Equipo', '☰'], ['players', 'Jugadores', '⌕'], ['games', 'Partidos', '◷'], ['league', 'Liga', '★'], ['data', 'Datos', '⛁']] as [TabKey, string, string][]).map(([k, label, icon]) => (
+        {([['home', 'Inicio'], ['squad', 'Equipo'], ['market', 'Mercado'], ['comp', 'Competición'], ['club', 'Club']] as [TabKey, string][]).map(([k, label]) => (
           <button key={k} className={tab === k && !top ? 'on' : ''} onClick={() => { if (stack.length) history.go(-stack.length); setStack([]); setTab(k); window.scrollTo(0, 0); }}>
-            <span className="ic" aria-hidden="true">{icon}</span>
+            <NavIcon k={k} />
             {label}
           </button>
         ))}

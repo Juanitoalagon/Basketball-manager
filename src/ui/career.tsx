@@ -32,9 +32,8 @@ const GROUPS: Record<Grp, { label: string; get: (l: PlayerLine) => string }[]> =
   ],
   adv: [
     { label: 'USG%', get: (l) => pcRaw(l.usg) },
-    { label: 'WS', get: (l) => f1(l.ws) },
     { label: 'VA', get: (l) => f1(l.va) },
-    { label: '+/-', get: (l) => (l.gp ? signed(Math.round(l.pm / l.gp)) : '—') },
+    { label: '±/40', get: (l) => (l.sec >= 600 ? signed(Math.round((l.pm * 2400) / l.sec)) : '—') },
   ],
 };
 const SUB: Record<Grp, (l: PlayerLine) => string> = {

@@ -8,13 +8,13 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { COURT, CORNER_Y } from '../core/court';
-import { DEFAULT_DEFENSE, DEFAULT_TACTICS, DEF_SYS, OFF_SYS, SUB_ROLES, type SubRole, type DefFocus, type DefSystem, type Defense, EV, type Intervention, PLAYS, type PlayKey, type Level, type OffSystem, type Pace, type Snapshot, type Tactics } from '../core/engine';
-import { COMP_INFO } from '../core/names';
+import { DEFAULT_DEFENSE, DEFAULT_TACTICS, DEF_SYS, OFF_SYS, SPACINGS, type Spacing, SUB_ROLES, type SubRole, type DefFocus, type DefSystem, type Defense, EV, type Intervention, PLAYS, type PlayKey, type Level, type OffSystem, type Pace, type Snapshot, type Tactics } from '../core/engine';
 import { call } from '../db/client';
 import { Face, parseColors } from './Face';
 import { Loading, type Nav, Tabs, clock, f1, shortName, useData, useSticky } from './kit';
 import { DEF_HELP, FOCUS, PACES, PRESSURE, SystemPicker } from './tactics';
 import { PreviewView } from './preview';
+import type * as SC from '../core/scouting';
 import { pbpText } from './screens';
 
 interface Person { id: number; name: string; number: number | null; pos1: string; ovr: number; nationality: string; birth_year: number; origin: string }
@@ -53,11 +53,24 @@ function hexDist(a: string, b: string) {
 function teamInk(home: string | null, away: string | null): [string, string] {
   const h = parseColors(home);
   const a = parseColors(away);
-  const pick = (c: [string, string, string]) => (c[0].toLowerCase() === '#ffffff' ? c[1] : c[0]);
+  // v0.13: un color que se lea sobre el fondo oscuro (contraste ≥ 3) sin llegar a casi blanco.
+  // Si ninguno de los del club sirve, se aclara el principal mezclándolo con blanco.
+  const lin = (v: number) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+  const rgb = (c: string) => [1, 3, 5].map((i) => (parseInt(c.slice(i, i + 2), 16) || 0) / 255) as [number, number, number];
+  const lum = (c: string) => { const [r, g, b] = rgb(c).map(lin) as [number, number, number]; return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+  const ok = (c: string) => /^#[0-9a-f]{6}$/i.test(c) && lum(c) >= 0.15 && lum(c) <= 0.8;
+  const lighten = (c: string) => {
+    if (!/^#[0-9a-f]{6}$/i.test(c)) return '#8a96a8';
+    for (let t = 0.1; t <= 0.9; t += 0.1) {
+      const m = '#' + rgb(c).map((v) => Math.round((v + (1 - v) * t) * 255).toString(16).padStart(2, '0')).join('');
+      if (ok(m)) return m;
+    }
+    return '#8a96a8';
+  };
+  const pick = (c: [string, string, string]) => c.find(ok) ?? lighten(c[0]);
   const hc = pick(h);
   let ac = pick(a);
-  if (hexDist(hc, ac) < 120) ac = a[1].toLowerCase() === '#ffffff' ? a[2] : a[1];
-  if (hexDist(hc, ac) < 120) ac = '#ffffff';
+  if (hexDist(hc, ac) < 120) ac = [a[1], a[2], a[0]].find((x) => ok(x) && hexDist(hc, x) >= 120) ?? (hexDist(hc, '#4aa3e8') >= 120 ? '#4aa3e8' : '#e8772e');
   return [hc, ac];
 }
 
@@ -226,7 +239,7 @@ function PlayView({ ev, ink, side, people, snap, shorts }: { ev: PlayEv | null; 
   const dcolor = ink[1 - att]!;
   const num = (id: number) => String(people.get(id)?.number ?? '');
   const isShot = type === EV.MADE || type === EV.MISS;
-  const x = isShot ? Math.floor(e[6]! / 1000) - 100 : 0;
+  const x = isShot ? (Math.floor(e[6]! / 1000) % 1000) - 100 : 0;
   const y = isShot ? e[8] ?? 0 : 0;
   const pts = Math.floor((e[6]! % 100) / 10);
   const blocked = type === EV.MISS && Math.floor(e[6]! / 100) % 10 === 1;
@@ -281,6 +294,30 @@ function PlayView({ ev, ink, side, people, snap, shorts }: { ev: PlayEv | null; 
 /* ───────────── Estadísticas en directo ───────────── */
 
 interface LB { pts: number; m2: number; a2: number; m3: number; a3: number; ftm: number; fta: number; orb: number; drb: number; ast: number; stl: number; blk: number; tov: number; pf: number; sec: number }
+/**
+ * v0.13: qué avisos del ayudante hay en un momento (solo las claves, sin acciones). Se usa para que «Solo claves»
+ * pare cuando aparece un aviso nuevo y puedas reaccionar. Mismas condiciones que los avisos de la pantalla.
+ */
+function warnKeys(t: Snapshot, box: Map<number, LB>, roster: [number[], number[]], side: 0 | 1, specialId: number | null, focus: string | undefined): Set<string> {
+  const other = (1 - side) as 0 | 1;
+  const out = new Set<string>();
+  const b = (id: number) => box.get(id) ?? zero();
+  const sum = (ids: number[], f: (x: LB) => number) => ids.reduce((a, id) => a + f(b(id)), 0);
+  for (const id of t.court[side]) {
+    if ((t.energy[id] ?? 1) < 0.6) out.add(`e${id}`);
+    const f = t.fouls[id] ?? 0;
+    if (f >= 4 || (f >= 3 && t.period <= 2)) out.add(`f${id}`);
+  }
+  if (t.run[other] >= 6) out.add('run');
+  const hot = [...roster[other]].sort((x, y) => b(y).pts - b(x).pts)[0];
+  if (hot !== undefined && b(hot).pts >= 12 && specialId !== hot) out.add('hot');
+  const o3a = sum(roster[other], (x) => x.a3);
+  if (o3a >= 8 && sum(roster[other], (x) => x.m3) / o3a >= 0.45 && focus !== 'perimetro') out.add('t3');
+  const o2a = sum(roster[other], (x) => x.a2);
+  if (o2a >= 14 && sum(roster[other], (x) => x.m2) / o2a >= 0.62 && focus !== 'pintura') out.add('t2');
+  if (sum(roster[side], (x) => x.tov) >= 10 && t.period <= 3) out.add('tov');
+  return out;
+}
 const zero = (): LB => ({ pts: 0, m2: 0, a2: 0, m3: 0, a3: 0, ftm: 0, fta: 0, orb: 0, drb: 0, ast: 0, stl: 0, blk: 0, tov: 0, pf: 0, sec: 0 });
 function liveBox(sim: Sim, cursor: number): Map<number, LB> {
   const m = new Map<number, LB>();
@@ -316,6 +353,119 @@ function liveBox(sim: Sim, cursor: number): Map<number, LB> {
   return m;
 }
 const val = (b: LB) => b.pts + b.orb + b.drb + b.ast + b.stl + b.blk - (b.a2 - b.m2) - (b.a3 - b.m3) - (b.fta - b.ftm) - b.tov - b.pf;
+
+/** Rachas: tiros seguidos anotados o fallados de cada jugador hasta ahora (solo tiros de campo). */
+function streaks(pbp: number[][]): Map<number, number> {
+  const m = new Map<number, number>();
+  for (const e of pbp) {
+    if (e[0] !== EV.MADE && e[0] !== EV.MISS) continue;
+    const id = e[4]!;
+    const cur = m.get(id) ?? 0;
+    m.set(id, e[0] === EV.MADE ? (cur > 0 ? cur + 1 : 1) : cur < 0 ? cur - 1 : -1);
+  }
+  return m;
+}
+
+/**
+ * v0.13: resumen del partido en directo: comparación de los dos equipos, quién lleva más de cada cosa,
+ * quién está en racha o frío y a quién hay que vigilar (faltas y cansancio).
+ */
+function LiveSummary({ box, roster, people, snap, side, shorts, ink, pbp }: { box: Map<number, LB>; roster: [number[], number[]]; people: Map<number, Person>; snap: Snapshot; side: 0 | 1; shorts: [string, string]; ink: [string, string]; pbp: number[][] }) {
+  const b = (id: number) => box.get(id) ?? zero();
+  const sum = (ids: number[], f: (x: LB) => number) => ids.reduce((a, id) => a + f(b(id)), 0);
+  // Apellido corto: el primero, pero con su partícula si la lleva (El Amin, De Colo, Van Rossom).
+  const nm = (id: number) => {
+    const w = (people.get(id)?.name ?? '').trim().split(/\s+/).slice(1);
+    if (!w.length) return people.get(id)?.name ?? '';
+    return /^(el|al|de|da|del|di|do|dos|du|la|le|van|von|der|mc|st\.?)$/i.test(w[0]!) && w[1] ? `${w[0]} ${w[1]}` : w[0]!;
+  };
+  const t = (ids: number[]) => {
+    const fgm = sum(ids, (x) => x.m2 + x.m3), fga = sum(ids, (x) => x.a2 + x.a3);
+    return {
+      fg: fga ? fgm / fga : 0, fgTxt: `${fgm}/${fga}`,
+      t3: sum(ids, (x) => x.a3) ? sum(ids, (x) => x.m3) / sum(ids, (x) => x.a3) : 0, t3Txt: `${sum(ids, (x) => x.m3)}/${sum(ids, (x) => x.a3)}`,
+      reb: sum(ids, (x) => x.orb + x.drb), orb: sum(ids, (x) => x.orb), ast: sum(ids, (x) => x.ast), tov: sum(ids, (x) => x.tov), stl: sum(ids, (x) => x.stl + x.blk),
+    };
+  };
+  const T = [t(roster[0]), t(roster[1])];
+  const rows: { label: string; a: number; b: number; ta?: string; tb?: string; low?: boolean; pct?: boolean }[] = [
+    { label: 'Tiro de campo', a: T[0]!.fg, b: T[1]!.fg, ta: T[0]!.fgTxt, tb: T[1]!.fgTxt, pct: true },
+    { label: 'Triples', a: T[0]!.t3, b: T[1]!.t3, ta: T[0]!.t3Txt, tb: T[1]!.t3Txt, pct: true },
+    { label: 'Rebotes', a: T[0]!.reb, b: T[1]!.reb, ta: `${T[0]!.reb} (${T[0]!.orb} of.)`, tb: `${T[1]!.reb} (${T[1]!.orb} of.)` },
+    { label: 'Asistencias', a: T[0]!.ast, b: T[1]!.ast },
+    { label: 'Pérdidas', a: T[0]!.tov, b: T[1]!.tov, low: true },
+    { label: 'Robos y tapones', a: T[0]!.stl, b: T[1]!.stl },
+  ];
+  const lead = (ids: number[], f: (x: LB) => number) => {
+    const id = [...ids].sort((x, y) => f(b(y)) - f(b(x)))[0];
+    return id !== undefined && f(b(id)) > 0 ? { id, v: f(b(id)) } : null;
+  };
+  const st = streaks(pbp);
+  const hot = [...st].filter(([, v]) => v >= 3).sort((x, y) => y[1] - x[1]).slice(0, 3);
+  const cold = [...st].filter(([, v]) => v <= -4).sort((x, y) => x[1] - y[1]).slice(0, 3);
+  const sideOf = (id: number) => (roster[0].includes(id) ? 0 : 1);
+  const watch = snap.court[side].filter((id) => (snap.fouls[id] ?? 0) >= (snap.period <= 2 ? 3 : 4) || (snap.energy[id] ?? 1) < 0.65);
+  return (
+    <section className="lsum">
+      <div className="lsum-head"><b style={{ color: ink[0] }}>{shorts[0]}</b><span /><b style={{ color: ink[1] }}>{shorts[1]}</b></div>
+      {rows.map((r) => {
+        const tot = r.a + r.b || 1;
+        const better = r.a === r.b ? -1 : (r.low ? r.a < r.b : r.a > r.b) ? 0 : 1;
+        return (
+          <div key={r.label} className="lsum-row">
+            <span className={better === 0 ? 'b' : ''}>{r.ta ?? (r.pct ? `${Math.round(r.a * 100)} %` : r.a)}{r.pct && r.ta ? <small> {Math.round(r.a * 100)} %</small> : null}</span>
+            <span className="lsum-mid">
+              <small>{r.label}</small>
+              <span className="lsum-bar"><i style={{ width: `${(r.a / tot) * 100}%`, background: ink[0] }} /><i style={{ width: `${(r.b / tot) * 100}%`, background: ink[1] }} /></span>
+            </span>
+            <span className={better === 1 ? 'b' : ''}>{r.tb ?? (r.pct ? `${Math.round(r.b * 100)} %` : r.b)}{r.pct && r.tb ? <small> {Math.round(r.b * 100)} %</small> : null}</span>
+          </div>
+        );
+      })}
+      <div className="lsum-leaders">
+        {([['Puntos', (x: LB) => x.pts], ['Rebotes', (x: LB) => x.orb + x.drb], ['Asist.', (x: LB) => x.ast]] as [string, (x: LB) => number][]).map(([label, f]) => {
+          const a = lead(roster[0], f), c = lead(roster[1], f);
+          return (
+            <div key={label} className="lsum-row lead">
+              <span>{a ? <>{nm(a.id)} <b>{a.v}</b></> : '—'}</span>
+              <span className="lsum-mid"><small>{label}</small></span>
+              <span>{c ? <>{nm(c.id)} <b>{c.v}</b></> : '—'}</span>
+            </div>
+          );
+        })}
+      </div>
+      {(hot.length > 0 || cold.length > 0 || watch.length > 0) && (
+        <div className="lsum-notes small">
+          {hot.map(([id, v]) => <span key={`h${id}`} className="chip hot">🔥 {nm(id)} <small>({shorts[sideOf(id)]}) {v} seguidas</small></span>)}
+          {cold.map(([id, v]) => <span key={`c${id}`} className="chip cold">🧊 {nm(id)} <small>({shorts[sideOf(id)]}) {-v} falladas</small></span>)}
+          {watch.map((id) => <span key={`w${id}`} className="chip warn">⚠️ {nm(id)} <small>{(snap.fouls[id] ?? 0) >= 3 ? `${snap.fouls[id]} faltas` : `energía ${Math.round((snap.energy[id] ?? 1) * 100)} %`}</small></span>)}
+        </div>
+      )}
+    </section>
+  );
+}
+
+type ScoutReport = NonNullable<ReturnType<typeof SC.scoutRival>>;
+/** v0.13: sugerencias del ayudante en directo: las del informe del rival y las del momento (mano caliente). */
+function LiveAdvice({ gameId, extra, disabled, onApply }: { gameId: number; extra: { text: string; advice: SC.Advice }[]; disabled: boolean; onApply: (a: SC.Advice) => void }) {
+  const { data } = useData<ScoutReport | null>('scoutRival', { gameId }, [gameId]);
+  const [done, setDone] = useState<Set<string>>(new Set());
+  const list = [...extra, ...(data?.advice ?? [])];
+  if (!list.length) return null;
+  return (
+    <section className="report">
+      <h3>📋 El ayudante sugiere</h3>
+      <ul className="plain advice">
+        {list.map((a) => (
+          <li key={a.text}>
+            <span>{a.text}</span>
+            <button className="sec" disabled={disabled || done.has(a.text)} onClick={() => { onApply(a.advice); setDone(new Set([...done, a.text])); }}>{done.has(a.text) ? '✓' : 'Aplicar'}</button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
 
 function LiveBox({ ids, box, people, onCourt, title }: { ids: number[]; box: Map<number, LB>; people: Map<number, Person>; onCourt: number[]; title: string }) {
   const rows = ids.map((id) => ({ id, b: box.get(id) ?? zero() })).sort((x, y) => Number(onCourt.includes(y.id)) - Number(onCourt.includes(x.id)) || y.b.sec - x.b.sec);
@@ -359,6 +509,7 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useSticky('live.speed', '600');
   const [keyMode, setKeyMode] = useSticky('live.key', false);
+  const [showCourt, setShowCourt] = useSticky('live.court', false);
   const [tab, setTab] = useState<LTab>('previa');
   const [pick, setPick] = useState<number | null>(null);
   const [subRole, setSubRole] = useState<SubRole>('normal');
@@ -411,6 +562,17 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
     void call<Sim>('liveSim', { interventions: ivs }).then(setSim).catch((e: Error) => setErr(e.message));
   }, [info, ivs]);
   const last = sim ? sim.timeline.length - 1 : 0;
+  // v0.13: al llegar al final el partido se guarda solo y se abre su hoja de estadísticas.
+  const saveRef = useRef<(() => Promise<void>) | null>(null);
+  const autoSaved = useRef(false);
+  useEffect(() => {
+    autoSaved.current = false;
+  }, [gameId]);
+  useEffect(() => {
+    if (!sim || last <= 0 || cursor < last || autoSaved.current) return;
+    autoSaved.current = true;
+    void saveRef.current?.();
+  }, [cursor, last, sim]);
 
   // Jugadas clave: final apretado, parciales, faltas de los tuyos, tiempos muertos y comienzos de cuarto.
   const keys = useMemo(() => {
@@ -427,8 +589,16 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
       prev = t;
     }
     for (const e of sim.pbp) if (e[0] === EV.TIMEOUT) out.add(e[7]! + 1);
+    // v0.13: también para cuando el ayudante tiene un aviso nuevo.
+    let before = new Set<string>();
+    for (const t of sim.timeline) {
+      if (t.i === 0) continue;
+      const now = warnKeys(t, liveBox(sim, t.i), info.roster, side, tac?.defense?.special?.id ?? null, tac?.defense?.focus);
+      for (const k of now) if (!before.has(k)) { out.add(t.i); break; }
+      before = now;
+    }
     return out;
-  }, [sim, info]);
+  }, [sim, info, tac]);
 
   useEffect(() => {
     if (!playing || !sim) return;
@@ -452,7 +622,7 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
     const out: ShotEv[] = [];
     (sim?.pbp ?? []).forEach((e, k) => {
       if (e[7]! >= cursor || (e[0] !== EV.MADE && e[0] !== EV.MISS)) return;
-      out.push({ k, side: e[3]!, x: Math.floor(e[6]! / 1000) - 100, y: e[8] ?? 0, made: e[0] === EV.MADE, period: e[1]!, who: e[4]!, pts: Math.floor((e[6]! % 100) / 10) });
+      out.push({ k, side: e[3]!, x: (Math.floor(e[6]! / 1000) % 1000) - 100, y: e[8] ?? 0, made: e[0] === EV.MADE, period: e[1]!, who: e[4]!, pts: Math.floor((e[6]! % 100) / 10) });
     });
     return out;
   }, [sim, cursor]);
@@ -531,6 +701,7 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
       setSaving(false);
     }
   };
+  saveRef.current = save;
   // v0.12: un cambio manual ya no apaga los automáticos.
   const doSub = (inId: number) => {
     if (pick === null) return;
@@ -539,6 +710,29 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
     setSubRole('normal');
   };
   const timeout = () => add({ kind: 'timeout' } as Intervention);
+  const setFocus = (id: number | null) => { setTac({ ...tac, focus: id }); add({ kind: 'focus', target: id } as Intervention); };
+  const setSpacing = (sp: Spacing) => { setTac({ ...tac, spacing: sp }); add({ kind: 'spacing', spacing: sp } as Intervention); };
+  /** Un consejo del ayudante, aplicado en directo como orden del entrenador. */
+  const applyAdvice = (a: SC.Advice) => {
+    if (a.kind === 'matchup') {
+      const m = { ...(def.matchups ?? {}) };
+      for (const [k, v] of Object.entries(m)) if (v === a.defender) delete m[Number(k)];
+      m[a.attacker] = a.defender;
+      setDefense({ ...def, matchups: m, special: a.special ? { id: a.attacker, mode: a.special } : def.special ?? null });
+    } else if (a.kind === 'focus') setDefense({ ...def, focus: a.focus });
+    else if (a.kind === 'system') setDefense({ ...def, system: a.system });
+    else if (a.kind === 'playfor') setFocus(a.target);
+    else if (a.kind === 'spacing') setSpacing(a.spacing);
+    else if (a.kind === 'offense') { setTac({ ...tac, offense: a.offense }); add({ kind: 'offense', offense: a.offense, pace: tac.pace ?? 'normal' } as Intervention); }
+    else if (a.kind === 'pace') { setTac({ ...tac, pace: a.pace }); add({ kind: 'offense', offense: tac.offense ?? 'equilibrado', pace: a.pace } as Intervention); }
+  };
+  // Consejos del momento: mano caliente propia.
+  const liveExtra: { text: string; advice: SC.Advice }[] = [];
+  {
+    const st = streaks(sim.pbp.filter((e) => e[7]! < cursor));
+    const mineHot = court.filter((id) => (st.get(id) ?? 0) >= 3 && tac.focus !== id).sort((a, b) => (st.get(b) ?? 0) - (st.get(a) ?? 0))[0];
+    if (mineHot !== undefined) liveExtra.push({ text: `${shortName(people.get(mineHot)?.name ?? '')} lleva ${st.get(mineHot)} tiros seguidos dentro: juega para él.`, advice: { kind: 'playfor', target: mineHot } });
+  }
   const myMargin = snap.score[side] - snap.score[other];
   /** Decide el ayudante: perdiendo, tiempo muerto y balón a la estrella (y faltas al final); empatados o ganando, agotar posesión. */
   const assistantCall = () => {
@@ -690,8 +884,10 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
 
       {curTab === 'jugada' && (
         <>
+          <LiveSummary box={box} roster={info.roster} people={people} snap={snap} side={side} shorts={shorts} ink={ink} pbp={pbpUpTo} />
           <section className="hero playbox">
-            <PlayView ev={lastEv} ink={ink} side={side} people={people} snap={snap} shorts={shorts} />
+            {showCourt && <PlayView ev={lastEv} ink={ink} side={side} people={people} snap={snap} shorts={shorts} />}
+            <button className="link small" onClick={() => setShowCourt(!showCourt)}>{showCourt ? 'Ocultar la pista' : 'Ver la jugada en la pista'}</button>
             <p className="lastplay">{lastEv ? <><span className="muted">{clock(lastEv.e[2]!)} · {shorts[lastEv.e[3]!]}</span> {pbpText(lastEv.e, names)}</> : <span className="muted">Aún no ha empezado.</span>}</p>
           </section>
           <section>
@@ -754,6 +950,23 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
             add({ kind: 'defense', defense: d } as Intervention);
             if (nt.autoTimeout) add({ kind: 'autoTimeout', ...nt.autoTimeout } as Intervention);
           }} />
+          <LiveAdvice gameId={info.game.id} disabled={finished} extra={liveExtra} onApply={applyAdvice} />
+          <section>
+            <h3>Jugar para</h3>
+            <p className="muted small">Más balones para un jugador (sin cambiar sus tendencias): para castigar a un rival flojo o aprovechar a quien está enchufado.</p>
+            <div className="segs wrap">
+              <button className={!tac.focus ? 'on' : ''} disabled={finished} onClick={() => setFocus(null)}>Nadie</button>
+              {court.map((id) => <button key={id} className={tac.focus === id ? 'on' : ''} disabled={finished} onClick={() => setFocus(id)}>{shortName(people.get(id)?.name ?? '').split(' ').slice(-1)[0]} <small>{box.get(id)?.pts ?? 0}p</small></button>)}
+            </div>
+            {tac.focus && !court.includes(tac.focus) && <p className="muted small">{shortName(people.get(tac.focus)?.name ?? '')} está en el banquillo: cuando vuelva a pista, se jugará para él.</p>}
+          </section>
+          <section>
+            <h3>Espaciado</h3>
+            <div className="segs wrap">
+              {(Object.keys(SPACINGS) as Spacing[]).map((k) => <button key={k} className={(tac.spacing ?? 'auto') === k ? 'on' : ''} disabled={finished} title={SPACINGS[k].hint} onClick={() => setSpacing(k)}>{SPACINGS[k].label}</button>)}
+            </div>
+            <p className="muted small">{SPACINGS[tac.spacing ?? 'auto'].hint}.</p>
+          </section>
           <section>
             <h3>Próximo ataque</h3>
             <p className="muted small">Una jugada diseñada para tu siguiente posesión. Justo después de un tiempo muerto sale mejor.</p>

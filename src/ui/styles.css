@@ -572,3 +572,112 @@ table td, table th { font-variant-numeric: tabular-nums; }
 .proj li a.tap { color: var(--accent); text-decoration: underline; }
 .minlist .mrow > .mn { flex: 1; min-width: 0; }
 .minlist .mrow > .row, .minlist .mrow > button { flex: none; flex-wrap: nowrap; }
+
+/* v0.13: el banquillo entero a la vista (antes había que deslizar y parecía que faltaban jugadores) */
+.bench.oncourt { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); overflow: visible; }
+.bench.oncourt .pc { flex: none; }
+
+/* v0.13: resumen del partido en directo */
+.lsum { padding: 10px 12px; }
+.lsum-head, .lsum-row { display: grid; grid-template-columns: 1fr 1.25fr 1fr; align-items: center; gap: 6px; }
+.lsum-head { font-size: 0.9rem; margin-bottom: 4px; }
+.lsum-head b:last-child, .lsum-row > span:last-child { text-align: right; }
+.lsum-row { padding: 3px 0; font-variant-numeric: tabular-nums; font-size: 0.9rem; }
+.lsum-row small { color: var(--muted); font-size: 0.72rem; }
+.lsum-mid { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.lsum-bar { display: flex; width: 100%; height: 6px; border-radius: 3px; overflow: hidden; background: var(--card2); }
+.lsum-bar i { display: block; height: 100%; opacity: 0.85; }
+.lsum-leaders { border-top: 1px solid var(--line); margin-top: 6px; padding-top: 4px; }
+.lsum-row.lead > span:first-child, .lsum-row.lead > span:last-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lsum-notes { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.chip { border: 1px solid var(--line); border-radius: 999px; padding: 2px 10px; background: var(--card2); }
+.chip.hot { border-color: var(--hot); } .chip.cold { border-color: var(--cold); } .chip.warn { border-color: var(--warn); color: var(--ink); }
+button.link { background: none; border: none; color: var(--accent2); min-height: 32px; padding: 0; font-weight: 500; }
+
+/* v0.13: rotación */
+.five { display: grid; gap: 6px; }
+.fiverow { display: grid; grid-template-columns: 74px 1fr; align-items: center; gap: 8px; }
+.fiverow select { width: 100%; min-width: 0; }
+.fpos { display: flex; flex-direction: column; line-height: 1.1; }
+.fpos small { color: var(--muted); font-size: 0.72rem; }
+.rolelist li { display: grid; grid-template-columns: 1fr auto 54px; gap: 8px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.rolelist li:last-child { border-bottom: none; }
+.rolelist li.inj { opacity: 0.55; }
+.rolelist .rn { display: flex; flex-direction: column; min-width: 0; }
+.rolelist .rn b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rolelist select { min-height: 38px; padding: 0 8px; max-width: 150px; }
+.rmin { text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
+.pill { display: inline-block; margin-left: 6px; font-size: 0.66rem; font-weight: 700; padding: 0 6px; border-radius: 999px; background: var(--me); color: var(--accent); vertical-align: middle; }
+.depth { display: grid; gap: 10px; margin-top: 8px; }
+.dpos { border: 1px solid var(--line); border-radius: 10px; padding: 8px; }
+.dhead { display: flex; justify-content: space-between; font-variant-numeric: tabular-nums; padding: 2px 6px; border-radius: 6px; margin-bottom: 4px; }
+.dhead.ok { background: rgba(94, 201, 139, 0.15); }
+.dhead.warnbox { background: rgba(240, 179, 74, 0.15); }
+.drow { display: flex; justify-content: space-between; align-items: center; gap: 6px; padding: 3px 0; }
+.dn { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stepper { display: inline-flex; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; }
+.stepper button { min-height: 34px; width: 34px; padding: 0; }
+.stepper b { min-width: 22px; text-align: center; }
+.dadd { width: 100%; min-height: 36px; margin-top: 4px; }
+.savebar { position: sticky; bottom: calc(68px + env(safe-area-inset-bottom)); display: flex; gap: 8px; padding: 8px 0; background: linear-gradient(transparent, var(--bg) 30%); z-index: 3; }
+.savebar button:first-child { flex: 1; }
+@media (min-width: 640px) { .depth { grid-template-columns: repeat(5, 1fr); } }
+
+/* v0.13: aspecto más limpio */
+nav.bottom { background: color-mix(in srgb, var(--card) 90%, transparent); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
+nav.bottom button { gap: 2px; }
+nav.bottom .ic { width: 22px; height: 22px; padding: 3px 14px; border-radius: 999px; box-sizing: content-box; transition: background 0.15s; }
+nav.bottom button.on .ic { background: var(--me); }
+.tabs { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 4px; }
+.tabs button { border: none; background: transparent; border-radius: 9px; }
+.tabs button.on { background: var(--accent); color: #17100a; }
+.tabs.small { background: transparent; border: none; padding: 0; }
+.tabs.small button { border: 1px solid var(--line); background: var(--card); }
+.tabs.small button.on { background: var(--accent); border-color: var(--accent); }
+section, .card { border-radius: 14px; }
+section > h3:first-child { font-size: 1rem; letter-spacing: 0.01em; }
+.segs.wrap { display: flex; flex-wrap: wrap; gap: 6px; }
+.segs.wrap button { min-height: 38px; }
+.segs button.on { background: var(--accent); border-color: var(--accent); color: #17100a; }
+/* cedidos y precontratos */
+.loans li, .targets li { border-bottom: 1px solid var(--line); padding: 8px 0; }
+.loans li:last-child, .targets li:last-child { border-bottom: none; }
+.loan-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.loan-stats { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; margin-top: 6px; text-align: center; font-variant-numeric: tabular-nums; }
+.loan-stats span { display: flex; flex-direction: column; background: var(--card2); border-radius: 8px; padding: 4px 2px; }
+.loan-stats small { font-size: 0.62rem; color: var(--muted); }
+.pill.bad { background: rgba(240, 104, 95, 0.15); color: var(--bad); }
+.nego { background: var(--card2); border-radius: 10px; padding: 8px; margin-top: 6px; }
+@media (max-width: 420px) { .loan-stats { grid-template-columns: repeat(3, 1fr); } }
+
+/* v0.14: forma, explicación de los minutos y charlas */
+.fchip { display: inline-block; font-size: 0.68rem; font-weight: 700; padding: 0 6px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); margin-right: 4px; white-space: nowrap; }
+.fchip.up { color: var(--good); border-color: var(--good); }
+.fchip.down { color: var(--warn); border-color: var(--warn); }
+.rchips { display: flex; flex-wrap: wrap; gap: 2px; margin-top: 2px; }
+.rchips:empty { display: none; }
+.rolelist .rmin { min-height: 38px; padding: 0 2px; color: var(--ink); text-decoration: none; }
+.rolelist .rmin small { color: var(--muted); }
+.rolelist .why { grid-column: 1 / -1; background: var(--card2); border-radius: 10px; padding: 8px 10px; display: grid; gap: 6px; }
+.wparts { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 0.85rem; font-variant-numeric: tabular-nums; }
+.talk { display: grid; gap: 6px; margin-top: 4px; }
+.talk .row { flex-wrap: wrap; gap: 6px; }
+.talk button.small { min-height: 38px; font-size: 0.85rem; padding: 0 10px; }
+.hero .talk { margin-top: 8px; }
+.targets li.dim .tap b { opacity: 0.65; }
+.olabel { display: block; font-size: 0.75rem; color: var(--good); }
+.olabel.no { color: var(--warn); }
+
+/* v0.15: acciones de ataque y recomendaciones */
+.acts { display: grid; gap: 8px; }
+.actslot { grid-template-columns: 34px 1fr 40px; }
+.actslot select { min-width: 0; width: 100%; }
+.fitb { display: inline-grid; place-items: center; min-width: 34px; height: 28px; border-radius: 8px; font-weight: 800; font-variant-numeric: tabular-nums; color: #111; }
+.fitb.a4 { background: #5bd07a; } .fitb.a3 { background: #a6d96a; } .fitb.a2 { background: #e8d36a; } .fitb.a1 { background: #f0a25a; } .fitb.a0 { background: #e2675a; }
+.acthints li { margin: 4px 0; }
+.teamacts li { padding: 8px 0; border-bottom: 1px solid var(--line); display: grid; gap: 6px; }
+.ta-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.ta-acts { display: flex; flex-wrap: wrap; gap: 4px; }
+.ta-acts .chip.on { border-color: var(--good); color: var(--good); }
+.sug .olabel { color: var(--muted); }
+.needs li { margin: 3px 0; }

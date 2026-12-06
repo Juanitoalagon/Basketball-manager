@@ -8,10 +8,9 @@ import { SeasonSummary } from './summary';
 import { PO_SIZE } from '../core/leagues';
 import { RequestPanel } from './inbox';
 import type { Projection } from '../core/projection';
-import { ATTRS, GROUP_LABEL, POS_LABEL, type AttrGroup, type Pos, POSITIONS } from '../core/attributes';
+import { ATTRS, GROUP_LABEL, POS_LABEL, type AttrGroup, type Pos } from '../core/attributes';
 import { ZONES } from '../core/court';
 import { ADJ, EV } from '../core/engine';
-import { COUNTRY_LABEL } from '../core/names';
 import type * as Q from '../core/queries';
 import type { DayReport } from '../core/season';
 import { fga, fgm, pir, reb } from '../core/stats';
@@ -19,16 +18,20 @@ import type { Line } from '../core/stats';
 import { call, cancelLoad, setProgressListener } from '../db/client';
 import type { AdvanceResult, LoadProgress } from '../db/protocol';
 import { DotMap, ZoneMap } from './ShotMap';
-import { ContractCard, FinanceScreen, MarketBanner, MoneyBar, NewsList, eur } from './market';
-import type { Level, Role, Tactics } from '../core/engine';
+import { ContractCard, MarketBanner, MoneyBar, eur } from './market';
 import { Face, parseColors } from './Face';
 import { AwardsView, ClubHistory, PlayerCompare, RecordsView } from './history';
-import { IndividualTraining, TrainingScreen, YouthScreen } from './club';
+import { IndividualTraining, TrainingScreen } from './club';
 import { BoardCard, InboxPanel } from './inbox';
 import { AnalysisView, EvolutionView } from './analysis';
+import { RotationEditor, TalkPanel } from './rotation';
+import { ActionsEditor } from './actions';
+import { formLabel } from '../core/rotation';
+import { actionPhrase } from '../core/actions';
+import { LoansView } from './loans';
 import { TacticsEditor, TendencyEditor } from './tactics';
 import { PreviewView } from './preview';
-import { Back, type Col, CupoSummary, CupoTag, Loading, type Nav, POS_ORDER, Table, Tabs, Tag, clock, posSort, shortName, useSticky, f0, f1, f2, mins, pc, pcRaw, seasonLabel, signed, useData, Toast } from './kit';
+import { Back, type Col, CupoSummary, CupoTag, Loading, type Nav, Table, Tabs, Tag, clock, posSort, shortName, useSticky, f0, f1, f2, mins, pc, pcRaw, seasonLabel, signed, useData, Toast } from './kit';
 
 type HomeData = NonNullable<ReturnType<typeof Q.home>> & { club: NonNullable<ReturnType<typeof Q.home>>['club'] };
 type GameRow = Q.GameListRow;
@@ -257,13 +260,14 @@ type SquadRow = SquadData['players'][number];
 type Group = 'basic' | 'shoot' | 'adv' | 'bio';
 
 export function SquadScreen({ clubId, nav, isMine, onBack }: { clubId: number; nav: Nav; isMine: boolean; onBack?: () => void }) {
-  type V = 'plantilla' | 'quinteto' | 'quintetos' | 'tacticas' | 'entreno' | 'cantera' | 'finanzas' | 'historia';
-  const [view, setView] = useSticky<V>('squad.view', 'plantilla');
+  type V = 'plantilla' | 'quinteto' | 'quintetos' | 'tacticas' | 'entreno' | 'cedidos';
+  const [view0, setView] = useSticky<V>('squad.view', 'plantilla');
+  const view: V = ['plantilla', 'quinteto', 'quintetos', 'tacticas', 'entreno', 'cedidos'].includes(view0) ? view0 : 'plantilla';
   if (isMine && !onBack) {
     return (
       <div>
-        <Tabs<V> value={view} onChange={setView} options={[['plantilla', 'Plantilla'], ['quinteto', 'Quinteto'], ['quintetos', 'Quintetos +/-'], ['tacticas', 'Tácticas'], ['entreno', 'Entreno'], ['cantera', 'Cantera'], ['finanzas', 'Finanzas'], ['historia', 'Historia']]} />
-        {view === 'plantilla' ? <SquadTable clubId={clubId} nav={nav} /> : view === 'quinteto' ? <LineupEditor clubId={clubId} nav={nav} /> : view === 'quintetos' ? <UnitsView clubId={clubId} nav={nav} /> : view === 'tacticas' ? <TacticsEditor clubId={clubId} /> : view === 'entreno' ? <><TrainingScreen clubId={clubId} /><IndividualTraining clubId={clubId} nav={nav} /></> : view === 'cantera' ? <YouthScreen clubId={clubId} nav={nav} /> : view === 'historia' ? <ClubHistory clubId={clubId} nav={nav} /> : <FinanceScreen clubId={clubId} nav={nav} />}
+        <Tabs<V> value={view} onChange={setView} options={[['plantilla', 'Plantilla'], ['quinteto', 'Rotación'], ['tacticas', 'Táctica'], ['quintetos', 'Quintetos'], ['entreno', 'Entreno'], ['cedidos', 'Cedidos']]} />
+        {view === 'plantilla' ? <SquadTable clubId={clubId} nav={nav} /> : view === 'quinteto' ? <RotationEditor clubId={clubId} nav={nav} /> : view === 'quintetos' ? <UnitsView clubId={clubId} nav={nav} /> : view === 'tacticas' ? <TacticsEditor clubId={clubId} nav={nav} /> : view === 'entreno' ? <><TrainingScreen clubId={clubId} /><IndividualTraining clubId={clubId} nav={nav} /></> : <LoansView clubId={clubId} nav={nav} />}
       </div>
     );
   }
@@ -332,9 +336,7 @@ function SquadTable({ clubId, nav, onBack, tabs }: { clubId: number; nav: Nav; o
       { key: 'astp', label: 'AST%', value: (r) => L(r)?.astPct ?? null, render: (r) => pcRaw(L(r)?.astPct) },
       { key: 'rebp', label: 'REB%', value: (r) => L(r)?.rebPct ?? null, render: (r) => pcRaw(L(r)?.rebPct) },
       { key: 'tovp', label: 'PÉR%', value: (r) => L(r)?.tovPct ?? null, render: (r) => pcRaw(L(r)?.tovPct) },
-      { key: 'ows', label: 'OWS', value: (r) => L(r)?.ows ?? null, render: (r) => f1(L(r)?.ows) },
-      { key: 'dws', label: 'DWS', value: (r) => L(r)?.dws ?? null, render: (r) => f1(L(r)?.dws) },
-      { key: 'ws', label: 'WS', value: (r) => L(r)?.ws ?? null, render: (r) => f1(L(r)?.ws) },
+      { key: 'pm40', label: '±/40', title: '+/- del equipo por cada 40 minutos con él en pista', value: (r) => (L(r) && L(r)!.sec >= 600 ? (L(r)!.pm * 2400) / L(r)!.sec : null), render: (r) => (L(r) && L(r)!.sec >= 600 ? signed(Math.round((L(r)!.pm * 2400) / L(r)!.sec)) : '—') },
       { key: 'va', label: 'VA', title: 'Victorias añadidas sobre un jugador de reemplazo', value: (r) => L(r)?.va ?? null, render: (r) => f1(L(r)?.va) },
       { key: 'pm', label: '+/-', value: (r) => L(r)?.pm ?? null, render: (r) => (L(r) ? signed(L(r)!.pm) : '—') },
     ],
@@ -467,6 +469,8 @@ export function PlayerScreen({ id, nav, myClub, onChanged }: { id: number; nav: 
           <span>{p.hand === 'L' ? 'Zurdo' : 'Diestro'}</span>
         </div>
         {p.mood_note && <p className="small" style={{ margin: '6px 0 0' }}>Moral {String(p.morale)} · <span className="muted">{String(p.mood_note)}</span>{Number(p.fatigue) > 0.25 && <span className="warn"> · cansado ({Math.round(Number(p.fatigue) * 100)} %)</span>}</p>}
+        {p.club_id !== null && <p className="small" style={{ margin: '4px 0 0' }}>Forma: {formLabel(Number(p.form ?? 0))} <span className="muted">({Number(p.form ?? 0) > 0 ? '+' : ''}{f1(Number(p.form ?? 0))}, según su valoración en los últimos partidos frente a la esperada por su media)</span></p>}
+        {data.mine && <TalkPanel id={id} name={String(p.name)} wait={p.last_talk === null || p.last_talk === undefined ? 0 : Math.max(0, 6 - (data.day - Number(p.last_talk)))} onDone={reload} />}
         {data.mine && (Number(p.wants_out) > 0 || Number(p.listed) > 0 || data.promise) && <RequestPanel id={id} wantsOut={Number(p.wants_out) > 0} listed={Number(p.listed) > 0} promise={data.promise} onDone={reload} />}
         {p.origin === 'real' && String(p.ext_ids ?? '').includes('"fuente"')
           ? (() => {
@@ -492,7 +496,7 @@ export function PlayerScreen({ id, nav, myClub, onChanged }: { id: number; nav: 
               {[
                 ['PTS', f1(reg.pts / reg.gp)], ['REB', f1(reb(reg) / reg.gp)], ['AST', f1(reg.ast / reg.gp)], ['MIN', mins(reg.sec, reg.gp)],
                 ['T2%', pc(reg.fga2 ? reg.fgm2 / reg.fga2 : null)], ['T3%', pc(reg.fga3 ? reg.fgm3 / reg.fga3 : null)], ['T1%', pc(reg.fta ? reg.ftm / reg.fta : null)], ['TS%', pc(reg.ts)],
-                ['VAL', f1(reg.pir / reg.gp)], ['USG%', pcRaw(reg.usg)], ['WS', f1(reg.ws)], ['VA', f1(reg.va)],
+                ['VAL', f1(reg.pir / reg.gp)], ['USG%', pcRaw(reg.usg)], ['VA', f1(reg.va)], ['±/40', reg.sec >= 600 ? signed(Math.round((reg.pm * 2400) / reg.sec)) : '—'],
               ].map(([k, v]) => (
                 <div key={k}><div className="kv">{v}</div><div className="kk">{k}</div></div>
               ))}
@@ -524,7 +528,12 @@ export function PlayerScreen({ id, nav, myClub, onChanged }: { id: number; nav: 
         </section>
       )}
 
-      {tab === 'tend' && <TendencyEditor id={id} attrs={data.attrs} />}
+      {tab === 'tend' && (
+        <>
+          <section><h3>Acciones en ataque</h3><ActionsEditor id={id} /></section>
+          <TendencyEditor id={id} attrs={data.attrs} />
+        </>
+      )}
       {tab === 'ana' && <AnalysisView id={id} season={data.season} />}
       {tab === 'evo' && <EvolutionView id={id} />}
       {tab === 'cmp' && <PlayerCompare a={data} myClub={myClub} nav={nav} />}
@@ -747,12 +756,14 @@ export function pbpText(e: number[], names: Record<number, string>): string {
     case EV.MADE: {
       const k = (extra % 100) % 10;
       const pts = Math.floor((extra % 100) / 10);
-      return `${n(p1)} anota ${KIND_NAME[k]} (${pts})${p2 ? `, asistencia de ${n(p2)}` : ''}`;
+      const how = actionPhrase(Math.floor(extra / 1_000_000));
+      return `${n(p1)} anota ${KIND_NAME[k]}${how ? ` ${how}` : ''} (${pts})${p2 ? `, asistencia de ${n(p2)}` : ''}`;
     }
     case EV.MISS: {
       const k = (extra % 100) % 10;
       const blocked = Math.floor(extra / 100) % 10 === 1;
-      return `${n(p1)} falla ${KIND_NAME[k]}${blocked ? `: tapón de ${n(p2)}` : ''}`;
+      const how = actionPhrase(Math.floor(extra / 1_000_000));
+      return `${n(p1)} falla ${KIND_NAME[k]}${how ? ` ${how}` : ''}${blocked ? `: tapón de ${n(p2)}` : ''}`;
     }
     case EV.FT_MADE: return `${n(p1)} anota un tiro libre`;
     case EV.FT_MISS: return `${n(p1)} falla un tiro libre`;
@@ -990,8 +1001,8 @@ const LEADER_CATS: { key: string; label: string; value: (l: Q.PlayerLine) => num
   { key: 'stl', label: 'Robos', value: (l) => l.stl / l.gp, fmt: f1 },
   { key: 'blk', label: 'Tapones', value: (l) => l.blk / l.gp, fmt: f1 },
   { key: 'pir', label: 'Valoración', value: (l) => l.pir / l.gp, fmt: f1 },
-  { key: 'ws', label: 'Win Shares', value: (l) => l.ws, fmt: f1 },
-  { key: 'va', label: 'Victorias añadidas', value: (l) => l.va, fmt: f1 },
+  { key: 'va', label: 'Victorias aportadas', value: (l) => l.va, fmt: f1 },
+  { key: 'pm40', label: '+/- por 40 min', value: (l) => (l.sec > 0 ? (l.pm * 2400) / l.sec : null), fmt: f1, min: (l) => l.sec >= l.gp * 900 },
   { key: 'ts', label: 'TS%', value: (l) => l.ts, fmt: pc, min: (l) => fga(l) >= l.gp * 4 },
   { key: 't2', label: 'Tiros de 2 %', value: (l) => (l.fga2 ? l.fgm2 / l.fga2 : null), fmt: pc, min: (l) => l.fga2 >= l.gp * 3 },
   { key: 't3', label: 'Triples %', value: (l) => (l.fga3 ? l.fgm3 / l.fga3 : null), fmt: pc, min: (l) => l.fga3 >= l.gp * 1.5 },
@@ -1255,8 +1266,8 @@ function Glossary() {
         <dt>USG%</dt><dd>Porcentaje de las jugadas del equipo que acaba él (tiro, tiros libres o pérdida) mientras está en pista.</dd>
         <dt>AST% / REB%</dt><dd>Porcentaje de canastas de sus compañeros que asiste / de rebotes disponibles que coge mientras juega.</dd>
         <dt>PÉR%</dt><dd>Pérdidas por cada 100 jugadas que acaba.</dd>
-        <dt>WS (Win Shares)</dt><dd>Victorias del equipo que se le atribuyen por lo que aporta en ataque (OWS) y en defensa (DWS). La suma de un equipo se acerca a sus victorias.</dd>
-        <dt>VA (victorias añadidas)</dt><dd>Victorias que aporta por encima de un suplente de nivel mínimo en sus mismos minutos. 0 = un jugador cualquiera habría hecho lo mismo.</dd>
+        <dt>VA (victorias aportadas)</dt><dd>Victorias que aporta por encima de un suplente de nivel mínimo en sus mismos minutos (0 = un jugador cualquiera habría hecho lo mismo). Con 34 partidos de liga, una estrella llega a 4-6 en toda la temporada, así que al principio los números son pequeños.</dd>
+        <dt>±/40</dt><dd>Diferencia de puntos de su equipo por cada 40 minutos con él en pista. Sirve desde las primeras jornadas para ver quién hace mejor al equipo (con al menos 10 minutos jugados).</dd>
       </dl>
     </details>
   );
@@ -1281,7 +1292,6 @@ function Tendencies({ natural, real, shots }: { natural: Record<string, number>;
   );
 }
 
-type LineupRow = ReturnType<typeof Q.lineup>[number];
 
 /** v0.11: suelo y techo de un joven, con su nivel y un jugador comparable del juego. */
 function ProjectionCard({ id, nav }: { id: number; nav: Nav }) {
@@ -1304,279 +1314,6 @@ function ProjectionCard({ id, nav }: { id: number; nav: Nav }) {
     </section>
   );
 }
-const SLOT_SHORT = ['PG', 'SG', 'SF', 'PF', 'C'];
-const SLOT_LABEL = ['Base (PG)', 'Escolta (SG)', 'Alero (SF)', 'Ala-pívot (PF)', 'Pívot (C)'];
-const LEVELS: [Level, string][] = [['menos', 'Menos'], ['normal', 'Normal'], ['mas', 'Más']];
-const ROLE_LABEL: Record<string, string> = { estrella: 'Estrella', titular: 'Titular', rotacion: 'Rotación', suplente: 'Suplente', reserva: 'Reserva' };
-
-/**
- * Minutos a mano (v0.10): − / + de minuto en minuto, total sobre 200 y atajos. Los que quedan en «auto» se reparten
- * los minutos que sobran según el entrenador. 0 = no juega (salvo faltas o lesiones).
- */
-type PosMins = Partial<Record<Pos, number>>;
-const sumPM = (m: PosMins | null | undefined) => (m ? Object.values(m).reduce((a, v) => a + (v ?? 0), 0) : 0);
-/** v0.11: minutos por puesto. Cada puesto tiene 40 minutos (200 en total); el resumen dice cuántos llevas en cada uno. */
-function MinutesPanel({ players, mins, setMins }: { players: LineupRow[]; mins: Record<number, PosMins | null>; setMins: (m: Record<number, PosMins | null>) => void }) {
-  const fixed = players.filter((p) => mins[p.id]);
-  const total = fixed.reduce((a, p) => a + sumPM(mins[p.id]), 0);
-  const autos = players.length - fixed.length;
-  const perPos = POSITIONS.map((pos) => fixed.reduce((a, p) => a + (mins[p.id]?.[pos] ?? 0), 0));
-  const setPos = (id: number, pos: Pos, v: number) => {
-    const cur = { ...(mins[id] ?? {}) };
-    const others = sumPM(cur) - (cur[pos] ?? 0);
-    cur[pos] = Math.max(0, Math.min(40 - others, 40, v));
-    setMins({ ...mins, [id]: cur });
-  };
-  const fix = (p: LineupRow) => setMins({ ...mins, [p.id]: { [p.pos1]: Math.round(p.min ?? 15) } });
-  const suggest = () => {
-    // Reparto por puesto: primero los de puesto principal (el mejor ~30, el siguiente lo que falte), luego los de
-    // puesto secundario y, si aún falta, los de un puesto vecino. Nadie pasa de 34.
-    const healthy = players.filter((p) => !p.injury && p.role !== 'fuera');
-    const out: Record<number, PosMins> = Object.fromEntries(players.map((p) => [p.id, {}]));
-    const left = (id: number) => 34 - sumPM(out[id]);
-    const need = POSITIONS.map(() => 40);
-    const give = (p: LineupRow, k: number, cap: number) => {
-      const g = Math.max(0, Math.min(need[k]!, cap, left(p.id)));
-      if (g <= 0) return;
-      out[p.id]![POSITIONS[k]!] = (out[p.id]![POSITIONS[k]!] ?? 0) + g;
-      need[k]! -= g;
-    };
-    POSITIONS.forEach((pos, k) => healthy.filter((p) => p.pos1 === pos).sort((a, b) => b.atPos[k]! - a.atPos[k]!).forEach((p, i) => give(p, k, i === 0 ? 30 : i === 1 ? 18 : 10)));
-    POSITIONS.forEach((pos, k) => healthy.filter((p) => p.pos2 === pos).sort((a, b) => b.atPos[k]! - a.atPos[k]!).forEach((p) => give(p, k, 16)));
-    POSITIONS.forEach((_, k) => [...healthy].sort((a, b) => b.pick[k]! - a.pick[k]!).forEach((p) => give(p, k, 40)));
-    setMins(out);
-  };
-  const fit40 = () => {
-    const out: Record<number, PosMins | null> = { ...mins };
-    POSITIONS.forEach((pos, k) => {
-      const tot = perPos[k]!;
-      if (!tot || tot === 40) return;
-      const who = fixed.filter((p) => (mins[p.id]?.[pos] ?? 0) > 0);
-      let sum = 0;
-      for (const p of who) { const v = Math.round(((mins[p.id]?.[pos] ?? 0) * 40) / tot); out[p.id] = { ...out[p.id], [pos]: v }; sum += v; }
-      const top = [...who].sort((x, y) => (out[y.id]?.[pos] ?? 0) - (out[x.id]?.[pos] ?? 0))[0];
-      if (top) out[top.id] = { ...out[top.id], [pos]: (out[top.id]?.[pos] ?? 0) + 40 - sum };
-    });
-    setMins(out);
-  };
-  return (
-    <section>
-      <h3>Minutos por puesto</h3>
-      <div className="posmins">
-        {POSITIONS.map((pos, k) => (
-          <div key={pos} className={perPos[k] === 40 ? 'ok' : autos === 0 || perPos[k]! > 40 ? 'warn' : ''}>
-            <b>{pos}</b>
-            <span>{perPos[k]}/40</span>
-          </div>
-        ))}
-      </div>
-      <div className={`mintotal ${autos === 0 && total !== 200 ? 'warnbox' : ''}`}>
-        <b>{total}</b> / 200 minutos fijados{autos > 0 ? ` · ${autos} en automático` : ''}
-        {autos === 0 && total !== 200 && <span> · {total < 200 ? `faltan ${200 - total}` : `sobran ${total - 200}`}: el entrenador ajustará</span>}
-      </div>
-      <ul className="plain minlist">
-        {players.map((p) => {
-          const m = mins[p.id];
-          const shown = m ? POSITIONS.filter((pos) => pos === p.pos1 || pos === p.pos2 || (m[pos] ?? 0) > 0) : [];
-          const extra = POSITIONS.filter((pos) => !shown.includes(pos));
-          return (
-            <li key={p.id} className={m ? '' : 'auto'}>
-              <div className="mrow">
-                <span className="mn">{shortName(p.name)} <small className="muted">{p.pos1}{p.pos2 ? `/${p.pos2}` : ''} · {p.ovr}{p.injury ? ' · ✚' : ''}</small></span>
-                {m ? (
-                  <span className="row tight">
-                    <b className="mtot">{sumPM(m)}′</b>
-                    <button className="sec mv" onClick={() => setMins({ ...mins, [p.id]: null })} title="Volver a automático">auto</button>
-                  </span>
-                ) : (
-                  <button className="sec mv" onClick={() => fix(p)} title="Fijar minutos">auto</button>
-                )}
-              </div>
-              {m && (
-                <div className="pmchips">
-                  {shown.map((pos) => (
-                    <span key={pos} className={`pmchip ${pos === p.pos1 || pos === p.pos2 ? '' : 'off'}`}>
-                      <small>{pos}</small>
-                      <button className="sec" aria-label={`Menos minutos de ${pos} a ${p.name}`} onClick={() => setPos(p.id, pos, (m[pos] ?? 0) - 1)}>−</button>
-                      <b>{m[pos] ?? 0}</b>
-                      <button className="sec" aria-label={`Más minutos de ${pos} a ${p.name}`} onClick={() => setPos(p.id, pos, (m[pos] ?? 0) + 1)}>+</button>
-                    </span>
-                  ))}
-                  {extra.length > 0 && (
-                    <select aria-label={`Otro puesto para ${p.name}`} value="" onChange={(e) => e.target.value && setPos(p.id, e.target.value as Pos, 1)}>
-                      <option value="">+ puesto</option>
-                      {extra.map((pos) => <option key={pos} value={pos}>{pos} ({p.atPos[POSITIONS.indexOf(pos)]})</option>)}
-                    </select>
-                  )}
-                </div>
-              )}
-            </li>
-          );
-        })}
-      </ul>
-      <div className="row">
-        <button className="sec" onClick={suggest}>Repartir por puestos</button>
-        <button className="sec" disabled={!fixed.length || perPos.every((x) => x === 40 || x === 0)} onClick={fit40}>Ajustar a 40 por puesto</button>
-        <button className="sec" onClick={() => setMins(Object.fromEntries(players.map((p) => [p.id, null])))}>Todo automático</button>
-      </div>
-      <p className="muted small">Toca «auto» para fijar los minutos de un jugador y repártelos entre sus puestos (con «+ puesto» le das minutos en otro). Cada puesto suma 40. El entrenador los cumple con un margen de 2-4 minutos: las faltas, las lesiones y las prórrogas mandan. Sin minutos fijados, cada hueco lo ocupan primero los de ese puesto principal, luego los que lo tienen de secundario y solo después los de otro puesto. Recuerda guardar.</p>
-    </section>
-  );
-}
-
-function LineupEditor({ clubId, nav }: { clubId: number; nav: Nav }) {
-  const { data, error } = useData<LineupRow[]>('lineup', { clubId }, [clubId]);
-  const [starters, setStarters] = useState<(number | null)[]>([null, null, null, null, null]);
-  const [roles, setRoles] = useState<Record<number, Role>>({});
-  const [mins, setMins] = useState<Record<number, PosMins | null>>({});
-  const [msg, setMsg] = useState<string | null>(null);
-  const [err, setErr] = useState<string | null>(null);
-  useEffect(() => {
-    if (!data) return;
-    setMins(Object.fromEntries(data.map((p) => [p.id, p.targetPos ?? (p.target === null ? null : { [p.pos1]: p.target })])));
-    const st: (number | null)[] = [null, null, null, null, null];
-    for (const p of data) if (p.slot !== null) st[p.slot] = p.id;
-    setStarters(st);
-    setRoles(Object.fromEntries(data.map((p) => [p.id, p.role as Role])));
-  }, [data]);
-  if (!data) return <Loading error={error} />;
-  const byId = new Map(data.map((p) => [p.id, p]));
-  // Quinteto que pondría el entrenador automático (misma regla que el motor: los mejores por puesto, sin lesionados).
-  const autoFive = (() => {
-    const taken = new Set<number>(starters.filter((x): x is number => x !== null));
-    const out: (number | null)[] = [...starters];
-    const pairs: { id: number; slot: number; v: number }[] = [];
-    for (const p of data) if (!p.injury && !taken.has(p.id) && p.role !== 'fuera') p.pick.forEach((v, slot) => out[slot] === null && pairs.push({ id: p.id, slot, v }));
-    pairs.sort((a, b) => b.v - a.v);
-    for (const pr of pairs) if (out[pr.slot] === null && !taken.has(pr.id)) { out[pr.slot] = pr.id; taken.add(pr.id); }
-    return out;
-  })();
-  // La libertad de tiro antigua (Más/Menos) se conserva tal cual; ahora se ajusta con las tendencias del jugador.
-  const shoot = Object.fromEntries(data.map((p) => [p.id, p.shoot as Level]));
-  const save = async (st = starters, ro = roles) => {
-    setErr(null);
-    try {
-      await call('setLineup', { clubId, starters: st, roles: ro, shoot, posMinutes: mins });
-      setMsg('Guardado. Se aplica desde el próximo partido.');
-    } catch (e) {
-      setErr((e as Error).message);
-    }
-  };
-  const bench = data.filter((p) => !starters.includes(p.id));
-  return (
-    <div>
-      <Toast text={msg} />
-      {err && <p className="error">{err}</p>}
-      <section>
-        <h3>Quinteto titular</h3>
-        <div className="oncourt">
-          {starters.map((id, slot) => {
-            const auto = id === null;
-            const p = byId.get((id ?? autoFive[slot]) as number);
-            return (
-              <div key={slot} className="pc" onClick={() => p && nav.player(p.id)}>
-                {p && p.origin !== 'real' ? <Face id={p.id} nationality={p.nationality} age={p.age} colors={p.colors} size={38} /> : <span className="face" style={{ width: 38, height: 57, display: 'grid', placeItems: 'center', margin: '0 auto', color: 'var(--muted)' }}>{p?.number ?? '?'}</span>}
-                <div className="n">{p ? shortName(p.name) : '—'}</div>
-                {auto && <div className="muted" style={{ fontSize: '0.62rem' }}>automático</div>}
-                <div className="muted">{SLOT_SHORT[slot]}{p ? ` · ${p.atPos[slot]}` : ''}</div>
-                {p && <div className="arch">{p.archetype.label}</div>}
-              </div>
-            );
-          })}
-        </div>
-        {starters.map((id, slot) => (
-          <div key={slot} className="slot">
-            <span className="sl">{SLOT_LABEL[slot]}</span>
-            <select
-              value={id ?? ''}
-              onChange={(e) => {
-                const v = e.target.value ? Number(e.target.value) : null;
-                // Si el elegido ya estaba en otro hueco, se intercambian.
-                const prev = starters[slot] ?? null;
-                const next = starters.map((x, i) => (i === slot ? v : x === v ? prev : x));
-                setStarters(next);
-                setMsg(null);
-              }}
-            >
-              <option value="">Automático</option>
-              {(() => {
-                // Primero los libres, por su media en este puesto; los que ya están en otro hueco, al final.
-                const sorted = [...data].sort((a, b) => Number(a.injury) - Number(b.injury) || b.atPos[slot]! - a.atPos[slot]!);
-                const busyIn = (p: LineupRow) => starters.findIndex((x, i) => x === p.id && i !== slot);
-                const free = sorted.filter((p) => busyIn(p) < 0);
-                const taken = sorted.filter((p) => busyIn(p) >= 0);
-                const label = (p: LineupRow) => `${p.atPos[slot]} · ${shortName(p.name)} · ${p.pos1}${p.pos2 ? `/${p.pos2}` : ''} · ${p.archetype.label}${p.injury ? ' · LESIONADO' : ''}`;
-                return (
-                  <>
-                    <optgroup label="Disponibles (media en este puesto)">
-                      {free.map((p) => <option key={p.id} value={p.id}>{label(p)}</option>)}
-                    </optgroup>
-                    {taken.length > 0 && (
-                      <optgroup label="Ya en el quinteto (se intercambian)">
-                        {taken.map((p) => <option key={p.id} value={p.id}>{label(p)} · ahora de {SLOT_SHORT[busyIn(p)]}</option>)}
-                      </optgroup>
-                    )}
-                  </>
-                );
-              })()}
-            </select>
-          </div>
-        ))}
-        <p className="muted small">El primer número es su media jugando en ese puesto. «Automático» deja que el entrenador elija. Con cansancio o faltas, el titular también se sienta.</p>
-      </section>
-
-      <MinutesPanel players={[...starters.filter((x): x is number => x !== null).map((id) => byId.get(id)!), ...bench]} mins={mins} setMins={(m) => { setMins(m); setMsg(null); }} />
-
-      <section>
-        <h3>Rotación</h3>
-        <div className="tbl">
-          <table>
-            <thead><tr><th className="l">Jugador</th><th>Pos.</th><th>Media</th><th className="l">Papel</th><th>Min. fijados</th><th>MIN</th><th className="l">Espera</th><th>Moral</th><th>Cansancio</th><th className="l">Perfil</th></tr></thead>
-            <tbody>
-              {[...starters.filter((x): x is number => x !== null).map((id) => byId.get(id)!), ...bench].map((p) => {
-                const isStarter = starters.includes(p.id);
-                return (
-                  <tr key={p.id}>
-                    <td className="l tap" onClick={() => nav.player(p.id)}>{isStarter ? <b>{shortName(p.name)}</b> : shortName(p.name)}{p.injury && <span className="bad"> ✚</span>}</td>
-                    <td>{p.pos1}{p.pos2 ? `/${p.pos2}` : ''}</td>
-                    <td><b className={`ovr ${ovrClass(p.ovr)}`}>{p.ovr}</b></td>
-                    <td className="l">
-                      {isStarter ? <span className="muted">Titular</span> : (
-                        <select value={roles[p.id] ?? 'rot'} onChange={(e) => { setRoles({ ...roles, [p.id]: e.target.value as Role }); setMsg(null); }}>
-                          <option value="rot">Rotación</option>
-                          <option value="poco">Pocos min.</option>
-                          <option value="fuera">Fuera</option>
-                        </select>
-                      )}
-                    </td>
-                    <td>{mins[p.id] ? <b>{sumPM(mins[p.id])}</b> : <span className="muted">auto</span>}</td>
-                    <td>{p.min !== null ? f1(p.min) : '—'}</td>
-                    <td className="l muted">{ROLE_LABEL[p.expected]}</td>
-                    <td title={p.mood ?? ''}><span className={p.morale >= 60 ? 'good' : p.morale < 40 ? 'bad' : ''}>{p.morale}</span></td>
-                    <td>{p.fatigue > 0.05 ? <span className={p.fatigue > 0.4 ? 'bad' : p.fatigue > 0.2 ? 'warn' : ''}>{Math.round(p.fatigue * 100)} %</span> : '—'}</td>
-                    <td className="l">{p.archetype.label}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-        <p className="muted small">Papel: titular, rotación, pocos minutos o fuera. Min. fijados: los que pusiste en el panel de minutos. MIN: minutos por partido esta temporada. Espera: el papel que cree merecer; si juega mucho menos, baja su moral. Cansancio acumulado: se recupera con los días; si es alto, rinde menos y se lesiona más. Lo que hace cada jugador cuando está en pista (cuánto tira, desde dónde, cuánto defiende) se ajusta en su ficha, pestaña «Tendencias».</p>
-      </section>
-
-      <div className="row">
-        <button onClick={() => void save()}>Guardar</button>
-        <button className="sec" onClick={() => {
-          const st = [null, null, null, null, null];
-          const ro = {};
-          setStarters(st); setRoles(ro);
-          void save(st, ro);
-        }}>Quinteto automático</button>
-      </div>
-    </div>
-  );
-}
-
 function RealData({ id }: { id: number }) {
   const { data, error } = useData<{
     seasons: { season: number; gp: number; min: number; val: number; sm: number | null; wins: number }[];
