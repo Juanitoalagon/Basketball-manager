@@ -25,10 +25,11 @@ import { Rng, mixSeed } from './rng';
 
 export type RoleKey = 'estrella' | 'titular' | 'rotacion' | 'suplente' | 'reserva';
 export const ROLE_INFO: Record<RoleKey, { label: string; min: number }> = {
-  estrella: { label: 'Estrella', min: 30 },
-  titular: { label: 'Titular', min: 25 },
-  rotacion: { label: 'Rotación', min: 17 },
-  suplente: { label: 'Suplente', min: 9 },
+  // v0.14: ajustados al reparto real de minutos (la estrella de un equipo de la ACB juega unos 27-29).
+  estrella: { label: 'Estrella', min: 27 },
+  titular: { label: 'Titular', min: 23 },
+  rotacion: { label: 'Rotación', min: 16 },
+  suplente: { label: 'Suplente', min: 10 },
   reserva: { label: 'Reserva', min: 3 },
 };
 /** Rol que espera según su puesto en la plantilla (por media); los menores de 22 se conforman con uno menos. */
@@ -59,8 +60,8 @@ function recentMinutes(db: Db, clubId: number): Map<number, number> {
  */
 export function updateMorale(db: Db, clubId: number, won: boolean, intensityMorale: number, userClub: number | null) {
   const u = getUniverse(db)!;
-  const roster = db.rows<{ id: number; name: string; morale: number; ovr: number; birth_year: number; salary: number | null }>(
-    `SELECT p.id, p.name, p.morale, a.ovr, p.birth_year, c.salary FROM player p JOIN player_attributes a ON a.player_id = p.id AND a.season = ?
+  const roster = db.rows<{ id: number; name: string; morale: number; ovr: number; birth_year: number; salary: number | null; form: number; accept_min: number | null; accept_left: number }>(
+    `SELECT p.id, p.name, p.morale, a.ovr, p.birth_year, c.salary, p.form, p.accept_min, p.accept_left FROM player p JOIN player_attributes a ON a.player_id = p.id AND a.season = ?
      LEFT JOIN contract c ON c.player_id = p.id WHERE p.club_id = ? AND p.retired = 0 ORDER BY a.ovr DESC`,
     [u.game_season, clubId],
   );
@@ -71,7 +72,12 @@ export function updateMorale(db: Db, clubId: number, won: boolean, intensityMora
   const promised = clubId === userClub ? reviewPromises(db, clubId, mins, injured) : new Map<number, { delta: number; note: string | null }>();
   roster.forEach((p, rank) => {
     const role = expectedRole(rank, u.game_season - p.birth_year);
-    const exp = ROLE_INFO[role].min;
+    // v0.14: quien está bajo de forma entiende que juegue algo menos; quien está en racha espera algo más.
+    // Si aceptó su papel en una charla, espera los minutos que habló con el entrenador.
+    const accepted = p.accept_left > 0 && p.accept_min !== null;
+    const formAdj = p.form <= -3 ? -Math.min(8, (-p.form - 2) * 1.5) : p.form >= 4 ? Math.min(4, (p.form - 3) * 1.5) : 0;
+    const exp = accepted ? Math.min(ROLE_INFO[role].min + formAdj, p.accept_min! + 2) : ROLE_INFO[role].min + formAdj;
+    if (p.accept_left > 0) db.exec('UPDATE player SET accept_left = accept_left - 1, accept_min = CASE WHEN accept_left - 1 <= 0 THEN NULL ELSE accept_min END WHERE id = ?', [p.id]);
     const got = mins.get(p.id) ?? 0;
     const minPart = Math.max(-2.2, Math.min(1.2, (got - exp) / 5));
     const result = (won ? 2.5 : -2.5) * (rank < 8 ? 1 : 0.5);
@@ -80,7 +86,11 @@ export function updateMorale(db: Db, clubId: number, won: boolean, intensityMora
     m += (68 - m) * 0.05; // vuelve poco a poco a lo normal
     m = Math.round(Math.max(0, Math.min(100, m)));
     const note = pr?.note ?? (got < exp - 6
-      ? `Quiere más minutos: juega ${got.toFixed(0)} y espera unos ${exp} como ${ROLE_INFO[role].label.toLowerCase()}`
+      ? `Quiere más minutos: juega ${got.toFixed(0)} y espera unos ${Math.round(exp)}${accepted ? ' (lo que hablasteis)' : ` como ${ROLE_INFO[role].label.toLowerCase()}`}`
+      : accepted && got >= exp - 6
+        ? `Acepta su papel: unos ${Math.round(p.accept_min!)} minutos`
+      : formAdj < 0 && got < ROLE_INFO[role].min - 6
+        ? 'Sabe que no está fino y entiende que juegue menos'
       : got > exp + 8 && rank >= 8
         ? `Encantado: juega más de lo que esperaba (${got.toFixed(0)} min)`
         : m < 40 ? 'Desanimado por los resultados' : m >= 75 ? 'Contento con su papel' : 'Normal');
@@ -338,6 +348,7 @@ export function loanOut(db: Db, playerId: number, toClub: number): MarketResult 
     db.exec('UPDATE player SET club_id = ? WHERE id = ?', [toClub, playerId]);
     db.exec('DELETE FROM lineup WHERE player_id = ?', [playerId]);
     db.exec('DELETE FROM player_tendency WHERE player_id = ?', [playerId]);
+    db.exec('DELETE FROM player_actions WHERE player_id = ?', [playerId]);
     addNews(db, 'cesion', `${p.name} se va cedido a ${club} hasta final de temporada (paga el ${Math.round(opt.share * 100)} % de su sueldo).`, u.user_club_id, playerId, { type: 'player', id: playerId });
     bumpRevision(db);
   });
@@ -400,15 +411,24 @@ export function endLoans(db: Db, userClub: number | null, events: string[]) {
 }
 export function loansOf(db: Db, clubId: number) {
   const u = getUniverse(db)!;
-  return db.rows<{ player_id: number; name: string; owner_id: number; club_id: number; owner: string; club: string; share: number; gp: number | null; sec: number | null; pts: number | null }>(
-    `SELECT l.player_id, p.name, l.owner_id, l.club_id, o.name AS owner, c.name AS club, l.share,
+  const rows = db.rows<{ player_id: number; name: string; owner_id: number; club_id: number; owner: string; club: string; share: number; gp: number | null; sec: number | null; pts: number | null; reb: number | null; ast: number | null; ovr: number; age: number; pos1: string }>(
+    `SELECT l.player_id, p.name, l.owner_id, l.club_id, o.name AS owner, c.name AS club, l.share, p.pos1, ? - p.birth_year AS age,
+       (SELECT ovr FROM player_attributes a WHERE a.player_id = l.player_id AND a.season = ?) AS ovr,
        (SELECT SUM(gp) FROM player_season_stats s WHERE s.player_id = l.player_id AND s.season = ? AND s.club_id = l.club_id) AS gp,
        (SELECT SUM(sec) FROM player_season_stats s WHERE s.player_id = l.player_id AND s.season = ? AND s.club_id = l.club_id) AS sec,
-       (SELECT SUM(pts) FROM player_season_stats s WHERE s.player_id = l.player_id AND s.season = ? AND s.club_id = l.club_id) AS pts
+       (SELECT SUM(pts) FROM player_season_stats s WHERE s.player_id = l.player_id AND s.season = ? AND s.club_id = l.club_id) AS pts,
+       (SELECT SUM(orb + drb) FROM player_season_stats s WHERE s.player_id = l.player_id AND s.season = ? AND s.club_id = l.club_id) AS reb,
+       (SELECT SUM(ast) FROM player_season_stats s WHERE s.player_id = l.player_id AND s.season = ? AND s.club_id = l.club_id) AS ast
      FROM loan l JOIN player p ON p.id = l.player_id JOIN club o ON o.id = l.owner_id JOIN club c ON c.id = l.club_id
      WHERE l.owner_id = ? OR l.club_id = ?`,
-    [u.game_season, u.game_season, u.game_season, clubId, clubId],
+    [u.game_season, u.game_season, u.game_season, u.game_season, u.game_season, u.game_season, u.game_season, clubId, clubId],
   );
+  // v0.13: minutos en los últimos 5 partidos de su club (si es una liga con hoja de partido).
+  return rows.map((r) => {
+    const games = db.rows<{ id: number }>("SELECT id FROM game WHERE season = ? AND status = 'jugado' AND (home_id = ? OR away_id = ?) ORDER BY day DESC, id DESC LIMIT 5", [u.game_season, r.club_id, r.club_id]).map((g) => g.id);
+    const last = games.map((g) => db.rows<{ sec: number }>('SELECT sec FROM game_player_box WHERE game_id = ? AND player_id = ?', [g, r.player_id])[0]?.sec ?? 0);
+    return { ...r, last5: games.length ? last.reduce((a, b) => a + b, 0) / 60 / games.length : null, mine: r.owner_id === clubId };
+  });
 }
 
 /* ───────────── Desarrollo por minutos ───────────── */

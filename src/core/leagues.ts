@@ -132,7 +132,7 @@ export const LEAGUE_BY_ID = new Map(LEAGUES.map((l) => [l.id, l]));
 export const PO_SIZE: Record<number, number> = Object.fromEntries(LEAGUES.map((l) => [l.id, l.po]));
 export const isFastComp = (comp: number | null | undefined) => comp !== null && comp !== undefined && LEAGUE_BY_ID.has(comp);
 export const FAST_COMPS = LEAGUES.map((l) => l.id);
-export const NCAA_MSG = 'Juega en la NCAA: no se puede fichar ni ceder hasta que acabe su etapa universitaria.';
+export const NCAA_MSG = 'Juega en la NCAA: no hay traspaso ni cesión posible. Puedes ofrecerle un contrato para la temporada que viene en Mercado › Próxima temporada (en pretemporada deja la universidad y se incorpora ya).';
 
 /** Universitarios: no tienen contrato ni se pueden fichar hasta que acaban. */
 export function isNcaaClub(db: Db, clubId: number | null): boolean {
@@ -506,9 +506,11 @@ export function collegeExit(db: Db, oldSeason: number, newSeason: number, rng: R
      JOIN player_attributes a ON a.player_id = p.id AND a.season = ? WHERE p.retired = 0`,
     [NCAA, newSeason],
   );
+  // v0.14: los que firmaron un precontrato con un club europeo también dejan la universidad.
+  const pre = new Map(db.rows<{ player_id: number; club_id: number }>('SELECT player_id, club_id FROM precontract').map((x) => [x.player_id, x.club_id]));
   const out = rows.filter((r) => {
     const age = newSeason - r.birth_year;
-    return age >= 23 || (age >= 21 && r.ovr >= 64) || (age >= 20 && r.ovr >= 69);
+    return pre.has(r.id) || age >= 23 || (age >= 21 && r.ovr >= 64) || (age >= 20 && r.ovr >= 69);
   }).sort((a, b) => b.ovr + 0.5 * (b.potential_est - b.ovr) - (a.ovr + 0.5 * (a.potential_est - a.ovr)));
   if (!out.length) return;
   for (const r of out) {
@@ -530,10 +532,12 @@ export function collegeExit(db: Db, oldSeason: number, newSeason: number, rng: R
     lottery.splice(lottery.indexOf(hit.c), 1);
   }
   const order = [...top, ...inverse.filter((c) => !top.includes(c))];
-  const pool = out.filter((r) => r.ovr >= 58);
+  let pool = out.filter((r) => r.ovr >= 58);
   const picks: string[] = [];
   let pickNo = 0;
   for (let round = 0; round < 2; round++) {
+    // v0.14: con precontrato en Europa solo se le elige en la primera ronda (en la segunda se queda en Europa).
+    if (round === 1) pool = pool.filter((r) => !pre.has(r.id));
     for (const club of order) {
       const size = db.rows<{ n: number }>('SELECT COUNT(*) AS n FROM player WHERE club_id = ? AND retired = 0', [club])[0]!.n;
       if (size >= 15 || !pool.length) continue;
@@ -546,6 +550,13 @@ export function collegeExit(db: Db, oldSeason: number, newSeason: number, rng: R
       db.exec("INSERT INTO transfer (season, day, player_id, from_club, to_club, fee, salary, until, kind) VALUES (?,0,?,NULL,?,0,?,?,'draft')", [newSeason, p.id, club, salary, newSeason + 3]);
       db.exec('INSERT OR REPLACE INTO draft_pick (season, pick, club_id, player_id, ovr, potential, age, from_club) VALUES (?,?,?,?,?,?,?,?)', [newSeason, pickNo, club, p.id, p.ovr, p.potential_est, newSeason - p.birth_year, p.club_id]);
       if (picks.length < 3) picks.push(p.name);
+      if (pre.has(p.id)) {
+        const to = pre.get(p.id)!;
+        db.exec('DELETE FROM precontract WHERE player_id = ?', [p.id]);
+        const cname = db.rows<{ name: string }>('SELECT name FROM club WHERE id = ?', [to])[0]?.name ?? '';
+        db.exec('INSERT INTO news (season, day, club_id, player_id, kind, text, action) VALUES (?,?,?,?,?,?,NULL)', [newSeason, 0, to, p.id, 'fichaje', `${p.name} sale elegido en el puesto ${pickNo} del draft de la NBA: su precontrato con ${cname} queda anulado.`]);
+        events.push(`${p.name} sale en la primera ronda del draft (n.º ${pickNo}): se anula su precontrato con ${cname}.`);
+      }
     }
   }
   const drafted = out.length - out.filter((r) => db.rows<{ c: number | null }>('SELECT club_id AS c FROM player WHERE id = ?', [r.id])[0]?.c === null).length;

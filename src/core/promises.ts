@@ -13,7 +13,9 @@
  * 0,35 + liderazgo / 200 + moral / 300; una vez cada 6 días).
  */
 import { type Db, bumpRevision, transaction } from './schema';
-import { getUniverse } from './season';
+import { getUniverse, loadTeam } from './season';
+import { type TalkKind, planRotation, rotPlayerOf } from './rotation';
+export type { TalkKind } from './rotation';
 import { addNews, type MarketResult } from './market';
 
 export type PromiseKind = 'titular' | 'rotacion' | 'minutos';
@@ -132,6 +134,89 @@ export function handleRequest(db: Db, playerId: number, action: 'vender' | 'prom
           db.exec('UPDATE player SET morale = MAX(0, morale - 5) WHERE id = ? ', [playerId]);
           r = { ok: false, message: `${p.name} no queda convencido. Sigue queriendo salir.` };
         }
+      }
+    }
+    bumpRevision(db);
+    return r;
+  });
+}
+
+/* ───────────── Charlas sobre su papel (v0.14) ───────────── */
+
+/** Minutos que le da el plan del entrenador con los papeles actuales y los que le daría en automático. */
+export function planFor(db: Db, clubId: number, playerId: number): { now: number; auto: number } {
+  const u = getUniverse(db)!;
+  const team = loadTeam(db, clubId, u.game_season);
+  const roles = team.lineup?.roles ?? {};
+  const players = team.players.map((p) => rotPlayerOf(p, roles[p.id] && roles[p.id] !== 'rot' ? roles[p.id] : undefined));
+  const now = planRotation(players).get(playerId)?.min ?? 0;
+  const auto = planRotation(players.map((p) => (p.id === playerId ? { ...p, role: undefined } : p))).get(playerId)?.min ?? now;
+  return { now, auto };
+}
+
+/**
+ * Charla con un jugador (una cada 6 días con cada uno):
+ *  - Explicarle su papel: lo acepta con probabilidad 0,45 + 0,25 si está bajo de forma (−2 o menos) − 0,25 si está
+ *    en racha (3 o más) + 0,2 si el plan no le quita más de 3 minutos respecto a lo que le daría el entrenador en
+ *    automático − 0,2 si le quita más de 8 + (liderazgo − 50)/200 + (disciplina − 50)/250 + (moral − 50)/250
+ *    − 0,1 si es de las dos estrellas del equipo (entre 0,1 y 0,9). Si acepta, durante 10 partidos espera los
+ *    minutos que hablasteis (−1 de moral); si no, −6 de moral.
+ *  - Darle confianza: +7 de moral y +1,5 de forma si está por debajo de 65 de moral o con la forma en negativo; si no, +2.
+ *  - Exigirle más: si está bajo de forma (−2 o menos), reacciona con probabilidad 0,45 + (disciplina − 50)/150
+ *    + (experiencia − 50)/300: +3 de forma y −2 de moral; si no, −7 de moral. Si no está bajo de forma, −4 de moral.
+ */
+export function talkToPlayer(db: Db, playerId: number, kind: TalkKind): MarketResult {
+  const u = getUniverse(db)!;
+  const p = db.rows<{ name: string; club_id: number | null; morale: number; form: number; lead: number; disc: number; exp: number; last_talk: number | null; ovr: number }>(
+    'SELECT p.name, p.club_id, p.morale, p.form, a.lead, a.disc, a.exp, p.last_talk, a.ovr FROM player p JOIN player_attributes a ON a.player_id = p.id AND a.season = ? WHERE p.id = ?',
+    [u.game_season, playerId],
+  )[0];
+  if (!p || p.club_id !== u.user_club_id) return { ok: false, message: 'No es jugador tuyo.' };
+  if (p.last_talk !== null && u.game_day - p.last_talk < 6 && u.game_day >= p.last_talk) return { ok: false, message: `Ya hablaste con ${p.name} hace poco. Espera unos días.` };
+  const roll = ((playerId * 9301 + u.game_day * 49297 + u.game_season * 7 + kind.length * 131) % 233280) / 233280;
+  const first = p.name.split(' ')[0];
+  return transaction(db, () => {
+    db.exec('UPDATE player SET last_talk = ? WHERE id = ?', [u.game_day, playerId]);
+    let r: MarketResult;
+    if (kind === 'papel') {
+      const plan = planFor(db, p.club_id!, playerId);
+      const stars = db.rows<{ id: number }>(
+        'SELECT p.id FROM player p JOIN player_attributes a ON a.player_id = p.id AND a.season = ? WHERE p.club_id = ? AND p.retired = 0 ORDER BY a.ovr DESC LIMIT 2',
+        [u.game_season, p.club_id],
+      ).some((x) => x.id === playerId);
+      const cut = plan.auto - plan.now;
+      const chance = Math.max(0.1, Math.min(0.9,
+        0.45 + (p.form <= -2 ? 0.25 : 0) - (p.form >= 3 ? 0.25 : 0) + (cut <= 3 ? 0.2 : 0) - (cut > 8 ? 0.2 : 0)
+        + (p.lead - 50) / 200 + (p.disc - 50) / 250 + (p.morale - 50) / 250 - (stars ? 0.1 : 0)));
+      const m = Math.round(plan.now);
+      if (roll < chance) {
+        db.exec('UPDATE player SET accept_min = ?, accept_left = 10, morale = MAX(0, morale - 1), mood_note = ? WHERE id = ?', [plan.now, `Acepta su papel: unos ${m} minutos`, playerId]);
+        r = { ok: true, message: `${first} lo entiende: sabe que jugará unos ${m} minutos${p.form <= -2 ? ' hasta que recupere la forma' : ''}. No se quejará en las próximas semanas.` };
+      } else {
+        db.exec('UPDATE player SET morale = MAX(0, morale - 6), mood_note = ? WHERE id = ?', ['No entiende por qué juega menos', playerId]);
+        r = { ok: false, message: `${first} no lo acepta: cree que merece más que unos ${m} minutos${cut > 8 ? ' (el cuerpo técnico le daría bastantes más)' : ''}.` };
+      }
+    } else if (kind === 'confianza') {
+      if (p.morale < 65 || p.form < 0) {
+        db.exec('UPDATE player SET morale = MIN(100, morale + 7), form = MIN(10, form + 1.5), mood_note = ? WHERE id = ?', ['El entrenador le ha dado confianza', playerId]);
+        r = { ok: true, message: `${first} agradece la confianza: sale de la charla más suelto (+7 de moral).` };
+      } else {
+        db.exec('UPDATE player SET morale = MIN(100, morale + 2) WHERE id = ?', [playerId]);
+        r = { ok: true, message: `${first} ya estaba bien; lo agradece (+2 de moral).` };
+      }
+    } else {
+      if (p.form <= -2) {
+        const chance = 0.45 + (p.disc - 50) / 150 + (p.exp - 50) / 300;
+        if (roll < chance) {
+          db.exec('UPDATE player SET form = MIN(10, form + 3), morale = MAX(0, morale - 2), mood_note = ? WHERE id = ?', ['Se ha picado tras la charla y quiere demostrar', playerId]);
+          r = { ok: true, message: `${first} se pica y promete responder en la pista (+3 de forma).` };
+        } else {
+          db.exec('UPDATE player SET morale = MAX(0, morale - 7), mood_note = ? WHERE id = ?', ['Se tomó mal la bronca del entrenador', playerId]);
+          r = { ok: false, message: `${first} se lo toma mal (−7 de moral).` };
+        }
+      } else {
+        db.exec('UPDATE player SET morale = MAX(0, morale - 4), mood_note = ? WHERE id = ?', ['No entiende por qué le exige más si está rindiendo', playerId]);
+        r = { ok: false, message: `${first} no entiende la bronca: está rindiendo bien (−4 de moral).` };
       }
     }
     bumpRevision(db);
