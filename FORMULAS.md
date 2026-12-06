@@ -272,7 +272,7 @@ Liga ACB y Primera FEB, fase regular, mínimo la mitad de los partidos y de los 
 - Desarrollo por minutos (≤23 años): con ≥20 min por partido, +1 en 3 atributos de su puesto; con <6, −1 en 2.
 
 ## Roles, moral y química (v0.7)
-- Rol esperado según su puesto en la plantilla por media: estrella (30 min), titular (25), rotación (17), suplente (9) o reserva (3). Los de 21 años o menos esperan un escalón menos.
+- Rol esperado según su puesto en la plantilla por media: estrella (27 min desde la v0.14; antes 30), titular (23; antes 25), rotación (16; antes 17), suplente (10; antes 9) o reserva (3). Los de 21 años o menos esperan un escalón menos. v0.14: con la forma en −3 o menos espera hasta 8 minutos menos (1,5 por punto por debajo de −2); en racha (4 o más), hasta 4 más. Si aceptó su papel en una charla, espera como mucho los minutos hablados + 2 durante 10 partidos.
 - Moral tras cada partido: ±2,5 por el resultado (la mitad fuera del top 8), más clamp((min. recientes − esperados)/5, −2,2, +1,2), más (química − 50)/50. Luego vuelve un 5 % hacia 68.
 - Química (15-95) = 50 + 30·(continuidad del top 8 − 0,5) + 0,35·(moral media − 65) + min(10, partidos/3).
 - En el partido, la química da ±0,05 de logit en acierto y quita pérdidas en la misma medida.
@@ -519,3 +519,118 @@ Lotería para los 4 primeros puestos entre los 14 peores, con pesos 140, 140, 14
 
 - Rolands Smits entra en Baskonia (fichaje oficial del 11-11-2026 según Eurohoops; no estaba en la descarga de acb.com). Su ficha cita esa fuente.
 - Agentes libres ex ACB comprobados uno a uno el 3-12-2026, cada uno con su fuente en la ficha: Vincent Poirier (deja el Efes en junio y sigue sin equipo en agosto, sin fichaje conocido después), Alex Len (Baskonia rescinde su contrato el 23-9-2026) y Mindaugas Kuzminskas (agente libre según Wikipedia). Otros candidatos se descartaron porque ya tenían equipo (Mirotic en Valencia, Angola en Japón, Caboclo en Brasil) o porque no se pudo confirmar.
+
+## Arreglos (v0.12.1)
+
+- Partido en directo: se guarda con los mismos equipos y la misma semilla que se vieron. Antes el guardado volvía a cargar los equipos después de recuperar el cansancio de los días sin jugar, así que a mitad de temporada el resultado podía cambiar (prueba: 80-104 en directo, 96-97 guardado).
+- Convocatoria: 12 jugadores (antes hasta 16). Primero los titulares elegidos, luego por media; los que dejas «fuera», solo si faltan. Se mantiene el límite de 2 extracomunitarios en competiciones españolas.
+- Agentes libres: siempre al menos 30 generados (marcados como simulados) además de los reales.
+
+## Papeles y minutos (v0.13)
+
+- Papeles: Automático, Estrella (32 min), Titular (27), Sexto hombre (23), Rotación (17), Especialista (10), Poco (4) y Fuera (0). Son objetivos, no límites: el cansancio, las faltas y el marcador mandan.
+- Plan de minutos antes del partido: cada papel elegido aporta sus minutos; a los «Automático» se les reparte el resto con la plantilla 30-28-27-26-25-22-19-17-13-9-4-1 (ordenados por media) más un ajuste por calidad. Todo se escala a 200 minutos y nadie pasa de 36.
+- Durante el partido (cuartos 1 a 4, sin minutos a mano): valor −= k × (minutos jugados − objetivo × tiempo transcurrido / 40), con k = 8 y tope ±45 para papeles elegidos (`roleK`), y k = 2,2 y tope ±9 para automáticos (`planK`). Al principio del partido, −0,6 (elegidos) o −0,35 (automáticos) × (objetivo − 20), que se apaga en los primeros 5 minutos. Solo cuenta en su puesto natural (o adyacente si el papel es elegido); fuera de sitio solo resta.
+- Rendimiento: desde el minuto 6, ±5 según su valoración (VAL − 0,42 × minutos) × 0,5. Solo suma en su puesto natural.
+- Cierre: +7 también a Estrella y Titular.
+- Resultado (banco de calibración, 800 partidos): minutos del 1.º al 12.º de cada equipo 30,2 / 27,6 / 25,7 / 23,7 / 21,5 / 19,0 / 15,9 / 13,4 / 10,8 / 7,6 / 3,7 / 1,4.
+
+## Jugar para y espaciado (v0.13)
+
+- «Jugar para» un jugador: su peso al elegir quién tira se multiplica por 1,5 (`focusMult`).
+- Espaciado:
+  - Tiradores en las esquinas: triples ×1,1; con dos tiradores en pista (triple ≥ 62), +25 % de triples desde la esquina y +0,04 en el aro; sin ellos, −0,03 en el aro.
+  - Cinco abierto: poste ×0,6 y aro ×1,12; +0,06 en el aro si el pívot tira (≥ 62), y −0,03 en triples si no; rebote ofensivo −0,04.
+  - Dos grandes: poste ×1,25 y triples ×0,88; −0,03 en el aro y +0,03 en el poste; rebote ofensivo +0,035.
+- Las dos cosas se pueden cambiar en directo y quedan en el jugada a jugada.
+
+## Consejos del ayudante en ataque (v0.13)
+
+- Jugar para: el jugador con más ventaja (5 o más) sobre su defensor.
+- Espaciado: esquinas si hay al menos dos tiradores (triple ≥ 68); cinco abierto si el pívot tira (≥ 62); dos grandes si los interiores son claramente mejores.
+- Sistema de ataque: el que mejor rinde contra su defensa.
+- Ritmo: según la diferencia de velocidad y resistencia (±4).
+
+## Mercado (v0.13)
+
+- Precontratos: con jugadores a los que les acaba el contrato esta temporada en otro club (ni NCAA ni NBA). Comprueba cupo, plaza en la plantilla de la temporada que viene y presupuesto (presupuesto − contratos que siguen − otros precontratos); el jugador decide como en cualquier oferta. Llegan al empezar la temporada siguiente, sin traspaso.
+- Cedidos: estadísticas en su club y minutos de media en sus 5 últimos partidos; se pueden recuperar.
+
+## Estadísticas (v0.13)
+
+- Se quita WS (y OWS/DWS): se queda VA (victorias añadidas), que mide lo mismo frente a un jugador de reemplazo.
+- ±/40: diferencia de puntos del equipo por cada 40 minutos con él en pista (desde 10 minutos jugados).
+
+## Plan de minutos por valor (v0.14)
+
+Sustituye a la plantilla fija de la v0.13 (30, 28, 27, 26…). Código: `src/core/rotation.ts`, el mismo para el motor y para la pantalla Rotación.
+
+- Valor de un jugador en un puesto = media en ese puesto + 0,7 · (media − 60) − penalización por no ser su puesto (0 el suyo, 1 el segundo, 12/24/36 según la distancia) + 0,6 · forma + impacto − 10 · cansancio acumulado.
+- Impacto = 0,3 · (su ±/40 esta temporada con el club − el ±/40 del equipo) · minutos / (minutos + 300), con tope de ±3.
+- Reparto: los papeles elegidos ponen primero sus minutos (en sus puestos naturales); luego los 200 minutos que quedan (40 por puesto) se reparten minuto a minuto al jugador y puesto con más valor en ese momento. Cada minuto ya asignado le resta 1 punto (3 más por minuto por encima de su tope físico); entrar en la rotación cuesta 10 puntos de una vez, así que el 11.º y el 12.º casi no juegan.
+- Tope físico = 28 + 0,2 · (resistencia − 60), entre 25 y 32, menos 6 · cansancio acumulado.
+- En el partido el entrenador sigue el plan con la misma fuerza que antes (`planK` 2,2 y tope ±9) y, fuera de su puesto natural, un jugador pierde 4 puntos si el plan no le da minutos en ese puesto.
+- Resultado (banco de calibración, 800 partidos): minutos del 1.º al 12.º de cada equipo 31,2 / 28,4 / 26,2 / 24,3 / 21,9 / 19,0 / 16,4 / 13,4 / 9,8 / 6,6 / 2,8 / 0,8. Con las plantillas reales de la ACB, 27,3 / 24,7 / 23,1 / 21,6 / 19,9 / 18,3 / 17,0 / 15,2 / 13,1 / 10,2 / 7,1 / 3,3 (más repartido porque las plantillas son más igualadas), y el plan se cumple con una diferencia media de 2,9 minutos por jugador y partido. Puntos: 89,2-90,6 por equipo (tres semillas).
+
+## Estado de forma (v0.14)
+
+- Tras cada partido (ACB, Primera FEB, Copa y Europa): esperada = (0,48 + 0,02 · (media − 63)) · minutos (ajustada con el motor: 0,477 VAL por minuto con 63 de media y +0,0198 por punto). Partido = clamp((VAL − esperada) / máx(10, minutos) · 20, −10, 10). Forma nueva = forma · (1 − p) + partido · p, con p = 0,3 · minutos / (minutos + 10). Quien juega menos de 3 minutos (o no juega) se queda con el 95 % de la que tenía.
+- La forma típica se mueve entre −2 y +2, con rachas de ±5.
+- Pesa en los minutos (0,6 puntos de valor por punto de forma) y da confianza: +0,15 a sus valores de juego por punto de forma.
+- Etiquetas: en racha (5 o más), buena forma (2), normal, bajo de forma (−2), muy mal (−5).
+
+## Charlas con los jugadores (v0.14)
+
+Una charla cada 6 días con cada jugador (desde Rotación o desde su ficha).
+- Explicarle su papel: acepta con probabilidad 0,45 + 0,25 si está bajo de forma (−2 o menos) − 0,25 si está en racha (3 o más) + 0,2 si el plan no le quita más de 3 minutos respecto a lo que le daría el entrenador en automático − 0,2 si le quita más de 8 + (liderazgo − 50)/200 + (disciplina − 50)/250 + (moral − 50)/250 − 0,1 si es una de las dos estrellas (entre 0,1 y 0,9). Si acepta: −1 de moral y durante 10 partidos espera los minutos hablados. Si no: −6.
+- Darle confianza: +7 de moral y +1,5 de forma si tiene la moral por debajo de 65 o la forma en negativo; si no, +2 de moral.
+- Exigirle más: si está bajo de forma, reacciona con probabilidad 0,45 + (disciplina − 50)/150 + (experiencia − 50)/300 (+3 de forma, −2 de moral) o se lo toma mal (−7 de moral). Si no está bajo de forma: −4 de moral.
+
+## Precontratos con universitarios y NBA (v0.14)
+
+Código: `src/core/outlook.ts`.
+- NCAA: a cualquier universitario, le queden o no años. Proyección en el draft = su puesto por media + la mitad de lo que le falta hasta su potencial estimado, entre los que se presentarían este verano (los de 23 años; de 21-22 con 64 o más; de 20 con 69 o más) y los que ya tienen precontrato; con menos de 58 de media, sin draft. Entre los 14 primeros no escucha ofertas. Pide ×1,4 si sale en primera ronda, ×1,1 en segunda y ×0,9 sin draft; +15 % por cada año de universidad que le quede (años = 23 − su edad la temporada que viene); −15 % si es español y el club también.
+- El acuerdo se anula si sale elegido en la primera ronda del draft (noticia para el club). En la segunda ronda no se le elige: se queda en Europa. Si no, llega al empezar la temporada.
+- En pretemporada (antes de la primera jornada, con la NCAA sin empezar) deja la universidad y se incorpora ya, como un fichaje libre.
+- NBA: solo en su último año de contrato. Si su equipo le renovaría (está entre los 7 mejores de su plantilla y tendrá 33 años o menos), no escucha. Si no, pide ×1,2 (en lugar del ×1,6 de quien deja la NBA con contrato); un español con un club español, un 10 % menos.
+
+## Datos reales (v0.14)
+
+- Jorge y Guillermo Díaz Graham: acabaron la NCAA en 2026 (Oregon State y San Francisco) y juegan en la G League con los Texas Legends (números 1 y 3 del draft internacional de la G League, 3-7-2026; debut el 8-11-2026). Como el juego no simula la G League, aparecen sin equipo, igual que el resto de agentes libres reales (definidos como «sin equipo en las ligas del juego»), y su ficha lo explica. Alturas de los Texas Legends (2,11 y 2,13), nacimiento de FIBA (29-6-2003); media y cupo estimados.
+- Aday Mara y Baba Miller: nacionalidad española (antes estimada como estadounidense) según la prensa (zonadebasquet.com, 19-10-2026).
+- Otros españoles que acabaron la NCAA en 2026 ya estaban en el juego con su club (Pablo Tamba, Owen Aquino, Adrià Rodríguez, Mario Saint-Supéry); de Valentino Pinedo no se pudo confirmar su equipo y no se añade.
+- En las partidas ya empezadas en 2026-27 con el mundo real, estos cambios se aplican solos al abrirlas.
+
+## Acciones de ataque por jugador (v0.15)
+
+Código: `src/core/actions.ts` (definiciones y encaje) y el motor («acción del jugador»).
+- 13 acciones. Con balón: pick and roll (manejador), penetrar y doblar, aislamiento, tiro tras bote, poste bajo, dirigir desde el poste alto. Sin balón: tirador de esquina, salir de bloqueos, cortes y puerta atrás, continuación, pick and pop. Hábitos: ir al rebote ofensivo y salir a la contra.
+- Encaje (0-99), por ejemplo: pick and roll = 0,3 manejo + 0,2 penetración + 0,2 visión + 0,15 pase + 0,15 tiro de dos; tirador de esquina = 0,75 tiro de tres + 0,15 IQ + 0,1 movimiento sin balón; continuación = 0,35 finalización + 0,25 salto + 0,2 fuerza + 0,2 altura (50 + 2,5 por cm por encima de 2,00, entre 15 y 95). El resto, en el código.
+- Automáticas: las tres de mejor encaje más un extra por puesto (base: pick and roll +7; pívot: continuación +7, poste +4…). Rebote y contra solo si su encaje es 75 o más.
+- Peso en cada posesión = orden (1 / 0,6 / 0,35) · e^((encaje − 60)/30) · e^(0,02 · deslizadores de ataque que la empujan) · partido. El partido multiplica por: la posesión que se agota (menos de 6 s: aislamiento y tiro tras bote ×1,7, pick and roll ×1,2, poste alto, cortes y bloqueos ×0,5); final igualado (últimos 3 min, ±6): pick and roll, aislamiento y tiro tras bote ×1,25 (×1,5 con sangre fría 60+); perdiendo de 8 o más en los últimos 5 minutos: triples ×1,5, cortes y poste ×0,7; ganando de 10 o más: poste, aislamiento y poste alto ×1,2; ventaja contra su defensor (×e^(0,06·ventaja) al atacar el aro, ×e^(0,1·ventaja) al poste; con ventaja clara se abre menos); defensa rival (zona: esquina ×1,25-1,4, poste alto ×1,15-1,3, poste ×0,7-0,85; cambios: aislamiento ×1,3, poste ×1,2, pick and roll ×0,8; drop: pick and pop ×1,35, tiro tras bote ×1,2; dos contra uno al bloqueo: continuación ×1,3, pick and roll ×0,75…); sistema propio (pick and roll: pick and roll y continuación ×1,4; movimiento: cortes ×1,4, bloqueos ×1,35; aislamientos: aislamiento ×1,6…); espaciado; compañeros (el pick and roll sin bloqueador en pista ×0,7; continuación y pick and pop sin manejador ×0,65; esquina sin quien penetre ×0,8; con 3 o más que quieren el balón, las de balón ×0,85); cansancio (bloqueos, cortes y contra ×(0,6 + 0,4 · energía)); y lo que funciona ese partido (tras 4 usos, ×e^(0,6 · (puntos por uso − 1)) entre 0,7 y 1,4; si una acción pasa del 35 % de las del equipo, ×0,85: la defensa se ajusta).
+- Lo que cambia: el tipo de tiro (multiplicadores de cada acción divididos por los de sus automáticas: con todo en automático el reparto medio no cambia), asistido (0,6 · diferencia respecto a sus automáticas, y −0,3 porque parte de las asistencias ya salen de los pases), esquina, acierto (0,12 por cada 20 puntos de encaje respecto a sus automáticas; −0,025 en los tiros de dos) y más o menos tiros (×e^(0,5 · diferencia de acciones con balón respecto a sus automáticas)).
+- Pases: penetrar y doblar (0,2), pick and roll (0,19), poste alto (0,3) y poste bajo (0,1, ×1,6 si le dobla uno más fuerte) pueden acabar en pase (× pase/60 entre 0,5 y 1,4; ×0,3 con ventaja clara; ×0,5 al jugador para el que se juega). El que recibe: tirador (esquina, bloqueos, pick and pop), bloqueador (continuación o pick and pop) o el que corta, según sus acciones. Su tiro, −0,15 de logit (la defensa rota).
+- Ayudas que dejan a alguien solo: cuando una acción acaba cerca del aro, la ayuda llega con probabilidad 0,04 (0,08 con el campo abierto, 0,22 en el juego de dos) · e^((ayuda rival − 50)/40); si el que ataca ve el pase (pase/75 entre 0,35 y 0,9), triple de esquina asistido para el tirador que esté solo (+0,15 de logit).
+- Asistencias: el pasador al azar pesa ×(1 + 1,2 · (pick and roll + 0,7 · penetrar + 0,8 · poste alto)) según sus acciones: los que dirigen dan más asistencias.
+- Rebote ofensivo: +0,08 de logit por peso de los que van al rebote y ×(1 + 0,6 · peso) para quién lo coge; los que salen a la contra suman 0,025 a la probabilidad de correr y el rival rebotea algo mejor.
+- Estadísticas: usos y puntos por acción y temporada (los pases que dan canasta cuentan para la acción del pasador).
+- Calibración: pase al aro un poco menos de faltas (−3,5 %), posesiones algo más largas (16,72 s) y +8 % de triples con acciones (`actThree`). Banco (1.500 partidos, semillas 1-3): 88,8-90,0 puntos, 74,2-74,9 posesiones, 0,532-0,552 en tiros de dos, 0,425-0,440 de triples por tiro.
+
+## Espaciado (v0.15)
+
+- Según quién esté en pista (por defecto): cinco abiertos si los interiores tiran y hay 3 tiradores; cuatro abiertos y uno dentro con un interior que no tira y 3 tiradores; dos grandes con dos interiores que no tiran; esquinas con dos tiradores; si no, normal.
+- Cuatro abiertos y uno dentro: el interior (el pívot que menos tira) recibe ×1,15 balones, poste ×1,4 y triples ×0,8; los demás, triples ×1,08 y poste ×0,6; aro ×1,08 (+0,04 con 3 tiradores); esquina +0,15 para los tiradores; rebote ofensivo −0,015.
+- Juego de dos: el que mejor juega el pick and roll (×1,5 balones) y el interior que mejor continúa o se abre (×1,35); los demás ×0,8. Pick and roll ×2, continuación y pick and pop ×1,8 (la que le encaje, ×2,5), pases del pick and roll ×1,6 hacia ese interior; aro +0,05 con 3 tiradores, poste −0,04; rebote ofensivo −0,03.
+
+## Recomendaciones de fichajes (v0.15)
+
+Código: `src/core/advisor.ts`. Necesidades (puestos y perfiles frente a tu liga), candidatos (libres, traspasos, cesiones de los que juegan menos de 12 minutos, precontratos y universitarios o NBA que escuchan), mejora en su mejor puesto (+2,5 por perfil que falta, +1,5 joven con margen, −1 con 33 años o más) y coste (sueldo + traspaso entre los años; el club pide un 30 % más por sus tres mejores y un 20 % menos si el jugador quiere salir). Puntuación = mejora − 2 · coste del primer año / sueldo medio de tu plantilla. Solo los que caben en el presupuesto y en el cupo, y con el mercado abierto.
+
+## Ajustes indicados por el usuario (v0.15)
+
+- Trae Bell-Haynes: creación +8, manejo +4, penetración +2, pase y visión +8 (se genera sus tiros y es mejor pasador).
+- Miguel González: alero y ala-pívot; buen defensor exterior y defensa +8/+6/+4.
+- Nico Brussino: alero y ala-pívot, todoterreno (pase, visión, rebote y defensa +2 a +4).
+- Justin Jaworski: solo escolta; tiro de tres +10, sin balón +6, defensa −6 a −12.
+- Matija Lukic: alero, con escolta como segundo puesto.
+- Cada atributo queda en su media + ese valor (al menos 3 más o 3 menos que antes) y la media se recalcula. En su ficha pone que es criterio del usuario. En las partidas empezadas se aplica una vez al abrirlas.
