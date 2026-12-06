@@ -681,3 +681,17 @@ section > h3:first-child { font-size: 1rem; letter-spacing: 0.01em; }
 .ta-acts .chip.on { border-color: var(--good); color: var(--good); }
 .sug .olabel { color: var(--muted); }
 .needs li { margin: 3px 0; }
+
+/* v0.15.1: búsqueda de fichajes y estilo de juego */
+.filters { display: grid; gap: 8px; margin-top: 8px; padding: 10px; border-radius: 12px; background: var(--card2); }
+.filters label.mini { display: inline-flex; align-items: center; gap: 6px; font-size: 0.85rem; }
+.filters label.mini input { width: 64px; }
+.filters label.check { display: flex; align-items: center; gap: 8px; font-size: 0.9rem; min-height: 38px; }
+.sugtags { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 3px; }
+.fitb.sm { min-width: 28px; height: 22px; font-size: 0.8rem; border-radius: 6px; vertical-align: middle; }
+.stylebars { display: grid; gap: 6px; }
+.sbar { display: grid; grid-template-columns: 1fr 90px 28px; align-items: center; gap: 8px; font-size: 0.85rem; }
+.sbar .track { height: 8px; border-radius: 999px; background: var(--line); overflow: hidden; }
+.sbar .fill { display: block; height: 100%; border-radius: 999px; }
+.sbar .fill.a4 { background: #5bd07a; } .sbar .fill.a3 { background: #a6d96a; } .sbar .fill.a2 { background: #e8d36a; } .sbar .fill.a1 { background: #f0a25a; } .sbar .fill.a0 { background: #e2675a; }
+.sbar b { text-align: right; font-variant-numeric: tabular-nums; }

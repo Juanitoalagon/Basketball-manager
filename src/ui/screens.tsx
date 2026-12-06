@@ -26,6 +26,7 @@ import { BoardCard, InboxPanel } from './inbox';
 import { AnalysisView, EvolutionView } from './analysis';
 import { RotationEditor, TalkPanel } from './rotation';
 import { ActionsEditor } from './actions';
+import { PlayerStyle } from './advisor';
 import { formLabel } from '../core/rotation';
 import { actionPhrase } from '../core/actions';
 import { LoansView } from './loans';
@@ -538,6 +539,7 @@ export function PlayerScreen({ id, nav, myClub, onChanged }: { id: number; nav: 
       {tab === 'evo' && <EvolutionView id={id} />}
       {tab === 'cmp' && <PlayerCompare a={data} myClub={myClub} nav={nav} />}
 
+      {tab === 'attr' && <PlayerStyle id={id} mine={!!data.mine} />}
       {tab === 'attr' && (
         <section>
           {(['off', 'def', 'fis', 'men'] as AttrGroup[]).map((g) => (
