@@ -9,10 +9,11 @@
  *   gastos     = B · 0,26 + cuerpo técnico (B · 0,015 por cada nivel por encima de 3, sumando los tres puestos)
  */
 import type { Db } from './schema';
+import { sponsorIncome } from './sponsors';
 import { arenaOf, gateAdjust, staffExtraCost, staffOf } from './organization';
 
 const clamp = (x: number, a: number, b: number) => Math.max(a, Math.min(b, x));
-const STAGE: Record<string, number> = { regular: 1, grupos: 1.1, playoffs: 1.4, eliminatoria: 1.5, copa: 0.6 };
+const STAGE: Record<string, number> = { regular: 1, grupos: 1.1, grupos_el: 0.5, playoffs: 1.4, eliminatoria: 1.5, copa: 0.6 };
 
 export function winPct(db: Db, clubId: number, season: number): number {
   const r = db.rows<{ w: number | null; n: number }>(
@@ -56,5 +57,7 @@ export function seasonIncome(db: Db, clubId: number, season: number, base: numbe
   const wp = winPct(db, clubId, season);
   if (base <= 0) return { sponsor: 0, costs: 0, winPct: wp };
   // Gastos fijos: un 26 % del presupuesto más el cuerpo técnico (v0.10).
-  return { sponsor: Math.round((base * (0.06 + 0.1 * wp)) / 1000) * 1000, costs: Math.round((base * 0.26 + staffExtraCost(staffOf(db, clubId), base)) / 1000) * 1000, winPct: wp };
+  // v0.17: con acuerdos de patrocinio firmados, cobras lo que dicen (ver sponsors.ts).
+  const deals = sponsorIncome(db, clubId, season, base, wp);
+  return { sponsor: deals ?? Math.round((base * (0.06 + 0.1 * wp)) / 1000) * 1000, costs: Math.round((base * 0.26 + staffExtraCost(staffOf(db, clubId), base)) / 1000) * 1000, winPct: wp };
 }

@@ -14,6 +14,7 @@ import { addFatigue, aiTactics, endLoans, evaluateObjectives, individualBonus, m
 import { creditGate } from './finance';
 import { pressAfterDay } from './press';
 import { unitBonusOf } from './scouting';
+import { welcomeHome } from './legends';
 import { anniversary, crowdBoost, devFactor, evolveWorld, inductRetired, injuryFactor, injuryLength, recoveryBase, staffOf, updateFans } from './organization';
 import { type RosterPack, applyPackAbroad, insertRealRoster } from './realpack';
 import { NBA, NCAA, collegeExit, leaguesRefill, progressFast, scheduleFast } from './leagues';
@@ -21,7 +22,8 @@ import { addFreeAgents, addNews, assignClauses, ensureEconomy, ensureFreeAgentPo
 import { INTENSITY, aiFillNeeds, isSpanishClub, positionNeeds, afterDay, fixRosterCupos, getTraining, scheduleEurope, setupWorld, trainingBonus, youthOffseason } from './world';
 import { Rng, mixSeed } from './rng';
 import { type Db, ENGINE_VERSION, GAME_TABLES, bumpRevision, getSetting, setSetting, transaction } from './schema';
-import { dateOfDay, nextKoDay, seasonCalendar } from './calendar';
+import { dateOfDay, euroV3, nextKoDay, seasonCalendar } from './calendar';
+import { newUniverseEuroFormat } from './europe';
 
 export const FIRST_SEASON = 2026;
 export const COMP = { ACB: 1, FEB: 2 } as const;
@@ -115,6 +117,7 @@ export function roundRobin(clubIds: number[], rng: Rng): [number, number, number
 }
 
 export function scheduleSeason(db: Db, season: number, seed: number) {
+  newUniverseEuroFormat(db, season);
   const rng = new Rng(mixSeed(seed, season));
   for (const comp of [COMP.ACB, COMP.FEB]) {
     const clubs = db.rows<{ id: number }>('SELECT id FROM club WHERE competition_id = ? ORDER BY id', [comp]).map((c) => c.id);
@@ -232,7 +235,7 @@ export function refreshAiTactics(db: Db, season: number, userClub: number | null
  */
 export function convocados(db: Db, clubId: number, season: number, comp: number | null): Record<string, number | string | null>[] {
   let rows = db.rows<Record<string, number | string | null>>(
-    `SELECT p.id, p.pos1, p.pos2, p.height_cm, p.morale, p.fatigue, p.form, p.nationality, p.wants_out, a.* FROM player p JOIN player_attributes a ON a.player_id = p.id AND a.season = ?
+    `SELECT p.id, p.pos1, p.pos2, p.height_cm, p.wingspan_cm, p.morale, p.fatigue, p.form, p.nationality, p.wants_out, a.* FROM player p JOIN player_attributes a ON a.player_id = p.id AND a.season = ?
      WHERE p.club_id = ? AND p.retired = 0 AND p.injury_games = 0 ORDER BY a.ovr DESC LIMIT 18`,
     [season, clubId],
   );
@@ -296,6 +299,7 @@ export function loadTeam(db: Db, clubId: number, season: number, comp: number | 
       pos1: r.pos1 as Pos,
       pos2: (r.pos2 as Pos | null) ?? null,
       height_cm: Number(r.height_cm),
+      wingspan_cm: r.wingspan_cm ? Number(r.wingspan_cm) : undefined,
       morale: Number(r.morale),
       // Quien ha pedido salir rinde algo menos (−3 en todo).
       attrs: Object.fromEntries(ATTR_KEYS.map((k) => [k, Number(r[k]) - (Number(r.wants_out ?? 0) ? 3 : 0)])) as Attrs,
@@ -442,6 +446,8 @@ export function advanceDay(db: Db, opts: { interventions?: Intervention[]; liveG
       const tt = tr ? (JSON.parse(tr.data) as Tactics) : null;
       if (tt?.focusOnce) db.exec('UPDATE tactics SET data = ? WHERE club_id = ?', [JSON.stringify({ ...tt, focus: null, focusOnce: false }), u.user_club_id]);
     }
+    // v0.17: vuelve a casa (leyendas y exjugadores que llegan a su club).
+    events.push(...welcomeHome(db, u.user_club_id));
     // v0.16: terminan los contratos temporales.
     if (nextDate) events.push(...expireTemporary(db, nextDate, u.user_club_id));
     // v0.16: en febrero se anuncian las retiradas de final de temporada.
@@ -524,7 +530,9 @@ const INJURIES: [number, number, string][] = [
  */
 function afterGame(db: Db, g: GameRow, r: ReturnType<typeof simulateGame>, userClub: number | null, seed: number) {
   const rng = new Rng(seed);
-  creditGate(db, getUniverse(db)!.game_season, g.home_id, g.away_id, g.stage);
+  const gs = getUniverse(db)!.game_season;
+  // v0.17: la EuroLeague de 20 da 19 partidos en casa (antes 7): cada uno deja menos taquilla para que el total no se dispare.
+  creditGate(db, gs, g.home_id, g.away_id, g.stage === 'grupos' && g.competition_id === 4 && euroV3(gs) ? 'grupos_el' : g.stage);
   for (const [side, club] of [[0, g.home_id], [1, g.away_id]] as const) {
     const inten = INTENSITY[getTraining(db, club).intensity];
     // Los que ya estaban lesionados cumplen un partido de baja.
@@ -600,7 +608,9 @@ function saveGame(db: Db, g: GameRow, season: number, r: ReturnType<typeof simul
   for (const [pid, b] of r.box) {
     const side = r.side.get(pid)!;
     b.forEach((v, i) => (team[side][i]! += v));
-    if (b[0]! <= 0) continue; // no jugó
+    // No jugó (v0.17: salvo que haga algo con 0 segundos, p. ej. un tiro que entra justo al acabar el cuarto).
+    const PM = BOX_FIELDS.indexOf('pm');
+    if (b[0]! <= 0 && b.every((v, i) => i === 0 || i === PM || !v)) continue;
     const gs = r.starters.has(pid) ? 1 : 0;
     db.exec(`INSERT INTO game_player_box (game_id, player_id, club_id, gs, ${BOX_COLS}) VALUES (?,?,?,?,${BOX_FIELDS.map(() => '?').join(',')})`, [g.id, pid, clubOf(side), gs, ...b]);
     db.exec(
@@ -779,7 +789,8 @@ export function startNewSeason(db: Db): { season: number; retired: number; prosp
     const mpgOf = new Map(db.rows<{ player_id: number; m: number }>('SELECT player_id, SUM(sec) / 60.0 / MAX(1, SUM(gp)) AS m FROM player_season_stats WHERE season = ? GROUP BY player_id', [old]).map((x) => [x.player_id, x.m]));
     const plans = new Map(db.rows<{ player_id: number; plan: string }>('SELECT player_id, plan FROM player_training').map((x) => [x.player_id, x.plan]));
 
-    const clubTraining = new Map(db.rows<{ id: number; facilities: number }>('SELECT id, facilities FROM club').map((c) => [c.id, { t: getTraining(db, c.id), facilities: c.facilities, dev: devFactor(staffOf(db, c.id)) }]));
+    const tacOf = (id: number) => { const r = db.rows<{ data: string }>('SELECT data FROM tactics WHERE club_id = ?', [id])[0]; return r ? (JSON.parse(r.data) as Tactics) : undefined; };
+    const clubTraining = new Map(db.rows<{ id: number; facilities: number }>('SELECT id, facilities FROM club').map((c) => { const t = getTraining(db, c.id); return [c.id, { t, facilities: c.facilities, dev: devFactor(staffOf(db, c.id)), tac: t.focus === 'estilo' ? tacOf(c.id) : undefined }]; }));
     const retiredIds: number[] = [];
     const retiredNames: { name: string; ovr: number; mine: boolean }[] = [];
     // v0.16: se retiran los que lo anunciaron (si no se anunció, se decide ahora con la misma regla).
@@ -807,7 +818,7 @@ export function startNewSeason(db: Db): { season: number; retired: number; prosp
       let next = developAttrs(rng, attrs, age, ovr, Number(r.potential));
       // Entrenamiento e instalaciones del club (o de la cantera).
       const ct = clubTraining.get(Number(r.club_id ?? r.youth ?? 0));
-      if (ct) next = trainingBonus(next, age, ct.t, ct.facilities, rng, ct.dev);
+      if (ct) next = trainingBonus(next, age, ct.t, ct.facilities, rng, ct.dev, ct.tac);
       // Plan individual (si lo tiene) y desarrollo según los minutos jugados.
       const plan = plans.get(Number(r.id));
       if (plan && ct) {
@@ -874,6 +885,7 @@ export function startNewSeason(db: Db): { season: number; retired: number; prosp
     updateChemistry(db, season);
     assignClauses(db);
     evolveWorld(db, old, season, u.seed, u.user_club_id, events);
+    if (u.user_club_id) addNews(db, 'club', 'Nuevas ofertas de patrocinio para esta temporada: elige principal y secundarios en Equipo › Finanzas.', u.user_club_id, null, { type: 'finanzas' });
     bumpRevision(db);
     const top = [...retiredNames].sort((a, b) => Number(b.mine) - Number(a.mine) || b.ovr - a.ovr).slice(0, 8).map((x) => x.name);
     events.push(`${retired} jugadores se retiran${top.length ? ` (entre ellos ${top.join(', ')})` : ''} y ${prospects} jóvenes suben de las canteras.`);

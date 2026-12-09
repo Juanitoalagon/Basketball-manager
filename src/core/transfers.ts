@@ -11,6 +11,7 @@ import { getUniverse, freeNumber } from './season';
 import { cupoAllowsIn, cupoAllowsOut } from './world';
 import { cupoOf, CUPO_RULES } from './names';
 import { NBA, NCAA, NCAA_MSG, isNcaaClub } from './leagues';
+import { tieOf, tieSalaryF } from './legends';
 import { type PromiseTerms, effectiveDiscount } from './promises';
 import { ROSTER_MAX, ROSTER_MIN, addNews, askSalary, econOf, marketValue, payroll, type MarketResult } from './market';
 
@@ -145,8 +146,11 @@ export function requiredSalary(db: Db, playerId: number, clubId: number, years: 
   // Una promesa de papel (titular, rotación, minutos) le hace pedir menos, si todavía se fía de ti.
   const promiseF = 1 - effectiveDiscount(db, playerId, clubId, promise);
   // v0.16: si tu club está por debajo del suyo, pide más (salvo que le convenza el papel que le prometes).
-  const stepF = renewal || factor !== undefined ? 1 : playerStepDown(db, playerId, clubId, promise);
-  return round((ask * moodF * clauseF * nbaF * promiseF * stepF) / (att * fit), 5_000);
+  // v0.17: y menos si vuelve a un club con el que tiene vínculo (leyenda o exjugador); entonces no cuenta bajar de categoría.
+  const tie = renewal ? null : tieOf(db, playerId, clubId);
+  const stepF = renewal || factor !== undefined || tie ? 1 : playerStepDown(db, playerId, clubId, promise);
+  const tieF = tieSalaryF(tie);
+  return round((ask * moodF * clauseF * nbaF * promiseF * stepF * tieF) / (att * fit), 5_000);
 }
 
 /** Cuánto puede llegar a ceder un jugador: los veteranos y los contentos, más; en una renovación, un poco más. */

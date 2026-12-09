@@ -3,6 +3,8 @@
  * Clasificación y playoffs, títulos, premios, objetivo de la directiva, cuentas y presupuesto previsto,
  * contratos que terminan, mejores números del equipo y jóvenes (cantera y universitarios que salen al mercado).
  */
+import { euroV3 } from './calendar';
+import { roundNameV3 } from './europe';
 import { type Db } from './schema';
 import { getUniverse, standings, PROMOTED } from './season';
 import { COMP_INFO } from './names';
@@ -12,7 +14,7 @@ import { askSalary, seasonForecast } from './market';
 import { NCAA } from './leagues';
 import { playerLines } from './queries';
 
-const ROUND = (comp: number, r: number, rounds: number) => (r === rounds ? 'final' : r === rounds - 1 ? 'semifinales' : comp === 1 || comp >= 3 ? 'cuartos' : 'primera ronda');
+const ROUND = (comp: number, r: number, rounds: number, season?: number) => (season !== undefined && comp >= 4 && euroV3(season) ? roundNameV3(comp, r).toLowerCase() : r === rounds ? 'final' : r === rounds - 1 ? 'semifinales' : comp === 1 || comp >= 3 ? 'cuartos' : 'primera ronda');
 
 export function seasonSummary(db: Db, season?: number) {
   const u = getUniverse(db)!;
@@ -39,9 +41,9 @@ export function seasonSummary(db: Db, season?: number) {
     let result: string;
     if (champ?.champion_id === me) result = '🏆 Campeón';
     else if (!last) result = comp === 1 ? 'Sin playoffs' : 'Eliminado en la fase de grupos';
-    else if (last.winner_id === null) result = `En juego (${ROUND(comp, last.round, rounds || 3)})`;
+    else if (last.winner_id === null) result = `En juego (${ROUND(comp, last.round, rounds || 3, s)})`;
     else if (last.round === rounds) result = '🥈 Subcampeón';
-    else result = `Eliminado en ${ROUND(comp, last.round, rounds || 3)}`;
+    else result = `Eliminado en ${ROUND(comp, last.round, rounds || 3, s)}`;
     runs.push({ comp: COMP_INFO[comp]?.name ?? '', result, champion: champ?.name ?? null });
   }
   const titles = db.rows<{ competition_id: number }>('SELECT competition_id FROM season_result WHERE season = ? AND champion_id = ?', [s, me]).map((t) => COMP_INFO[t.competition_id]?.name ?? '');

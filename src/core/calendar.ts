@@ -11,8 +11,19 @@ import { type Db, getSetting, setSetting } from './schema';
 
 export type SlotKind = 'liga' | 'euro' | 'copa' | 'euroko' | 'playoffs';
 export interface Slot { day: number; date: string; kind: SlotKind; round: number }
+/** v0.17: días de cada competición europea con el formato real (ver europe.ts). */
+export interface EuroDays {
+  /** groups[r] = día de la jornada r de la (primera) fase de grupos o liga regular. */
+  groups: number[];
+  /** Segunda fase de grupos (BCL: grupos de octavos), groups2[r] con r desde 1. */
+  groups2: number[];
+  /** ko[k] = días de la ronda k de eliminatorias (partido g de la serie el día ko[k][g]). */
+  ko: number[][];
+}
 export interface SeasonCalendar {
   slots: Slot[];
+  /** v0.17: formato europeo real (null en temporadas con el formato antiguo). */
+  v3: Record<number, EuroDays> | null;
   /** league[r] = día de la jornada r (1-34). */
   league: number[];
   /** euro[k] = día de la jornada k de grupos (1-14). */
@@ -28,7 +39,11 @@ const EURO_WEEKS = Array.from({ length: EURO_ROUNDS }, (_, i) => 2 * i + 1); // 
 const EURO_KO_WEEKS = [30, 32, 33];
 const COPA_AFTER = 17;
 
-const cache = new Map<number, SeasonCalendar>();
+const cache = new Map<string, SeasonCalendar>();
+/** v0.17: primera temporada con el formato europeo real (las anteriores de una partida guardada siguen como estaban). */
+let V3_FROM = Infinity;
+export function setEuroV3From(season: number): void { V3_FROM = season; }
+export function euroV3(season: number): boolean { return season >= V3_FROM; }
 
 function firstSaturdayOfOctober(year: number): Date {
   const d = new Date(Date.UTC(year, 9, 1));
@@ -39,8 +54,15 @@ const iso = (d: Date) => d.toISOString().slice(0, 10);
 const plus = (d: Date, n: number) => new Date(d.getTime() + n * 86_400_000);
 
 export function seasonCalendar(season: number): SeasonCalendar {
-  const hit = cache.get(season);
+  const v3 = euroV3(season);
+  const ck = `${season}|${v3 ? 3 : 2}`;
+  const hit = cache.get(ck);
   if (hit) return hit;
+  if (v3) {
+    const cal = calendarV3(season);
+    cache.set(ck, cal);
+    return cal;
+  }
   const raw: { date: Date; kind: SlotKind; round: number }[] = [];
   let sat = firstSaturdayOfOctober(season);
   for (let w = 1; w <= LEAGUE_ROUNDS; w++) {
@@ -64,9 +86,81 @@ export function seasonCalendar(season: number): SeasonCalendar {
   raw.sort((a, b) => a.date.getTime() - b.date.getTime());
   const slots = raw.map((s, i) => ({ day: i + 1, date: iso(s.date), kind: s.kind, round: s.round }));
   const pick = (k: SlotKind) => slots.filter((s) => s.kind === k).sort((a, b) => a.round - b.round).map((s) => s.day);
-  const cal: SeasonCalendar = { slots, league: [0, ...pick('liga')], euro: [0, ...pick('euro')], copa: pick('copa'), euroKo: pick('euroko'), playoffs: pick('playoffs') };
-  cache.set(season, cal);
+  const cal: SeasonCalendar = { slots, v3: null, league: [0, ...pick('liga')], euro: [0, ...pick('euro')], copa: pick('copa'), euroKo: pick('euroko'), playoffs: pick('playoffs') };
+  cache.set(ck, cal);
   return cal;
+}
+
+/**
+ * v0.17: calendario con el formato europeo real de 2026-27 (semana w = la de la jornada w de liga, del martes al
+ * sábado; la semana de la Copa no tiene Europa):
+ *  - EuroLeague: liga de 20 a doble vuelta (38 jornadas): martes de las semanas 1-28 y 10 jueves (semanas dobles);
+ *    play-in martes y jueves de la semana 29; cuartos al mejor de 5 (semanas 30-32); Final Four: semifinales el
+ *    jueves de la semana 33 y final el domingo.
+ *  - EuroCup: 4 grupos de 8 a doble vuelta (14 jornadas, miércoles de las semanas impares 1-27); octavos, cuartos,
+ *    semifinales y final al mejor de 3 (miércoles y lunes desde la semana 28).
+ *  - Champions League: 8 grupos de 4 (6 jornadas, martes de octubre a diciembre); play-in al mejor de 3 (enero);
+ *    grupos de octavos (4 de 4, 6 jornadas, de enero a marzo); cuartos al mejor de 3; Final Four (semana 32).
+ */
+function calendarV3(season: number): SeasonCalendar {
+  type Tag = { comp: number; part: 'g' | 'g2' | 'ko'; round: number; game: number };
+  const byDate = new Map<string, { date: Date; kind: SlotKind; round: number; tags: Tag[] }>();
+  const add = (date: Date, kind: SlotKind, round: number, tag?: Tag) => {
+    const k = iso(date);
+    const cur = byDate.get(k);
+    if (cur) { if (tag) cur.tags.push(tag); if (kind === 'liga' || kind === 'copa' || kind === 'playoffs') { cur.kind = kind; cur.round = round; } return; }
+    byDate.set(k, { date, kind, round, tags: tag ? [tag] : [] });
+  };
+  const satOf: Date[] = [];
+  let sat = firstSaturdayOfOctober(season);
+  for (let w = 1; w <= LEAGUE_ROUNDS; w++) {
+    satOf[w] = sat;
+    add(sat, 'liga', w);
+    sat = plus(sat, 7);
+    if (w === COPA_AFTER) {
+      add(plus(sat, -2), 'copa', 1);
+      add(sat, 'copa', 2);
+      add(plus(sat, 1), 'copa', 3);
+      sat = plus(sat, 7);
+    }
+  }
+  const lastSat = plus(sat, -7);
+  for (let i = 0; i < 16; i++) add(plus(lastSat, 3 + 2 * i), 'playoffs', i + 1);
+  const D = (w: number, off: number) => plus(satOf[w]!, off);
+  const TUE = -4, WED = -3, THU = -2, SUN = 1, MON = 2;
+  // EuroLeague.
+  const elDays: Date[] = [];
+  const doubles = [2, 4, 6, 9, 12, 15, 19, 22, 25, 27];
+  for (let w = 1; w <= 28; w++) { elDays.push(D(w, TUE)); if (doubles.includes(w)) elDays.push(D(w, THU)); }
+  elDays.forEach((d, i) => add(d, 'euro', i + 1, { comp: 4, part: 'g', round: i + 1, game: 0 }));
+  const elKo: Date[][] = [[D(29, TUE)], [D(29, THU)], [D(30, TUE), D(30, THU), D(31, TUE), D(31, THU), D(32, TUE)], [D(33, THU)], [D(33, SUN)]];
+  // EuroCup.
+  for (let r = 1; r <= 14; r++) add(D(2 * r - 1, WED), 'euro', r, { comp: 5, part: 'g', round: r, game: 0 });
+  const ecSeq = [D(28, WED), D(28, MON), D(29, WED), D(29, MON), D(30, WED), D(30, MON), D(31, WED), D(31, MON), D(32, WED), D(32, MON), D(33, WED), D(33, MON)];
+  const ecKo = [0, 1, 2, 3].map((k) => ecSeq.slice(3 * k, 3 * k + 3));
+  // Champions League.
+  [1, 2, 4, 6, 8, 10].forEach((w, i) => add(D(w, TUE), 'euro', i + 1, { comp: 6, part: 'g', round: i + 1, game: 0 }));
+  [15, 16, 18, 19, 21, 22].forEach((w, i) => add(D(w, TUE), 'euro', i + 7, { comp: 6, part: 'g2', round: i + 7, game: 0 }));
+  const bclKo: Date[][] = [[D(12, TUE), D(13, TUE), D(14, TUE)], [D(24, TUE), D(25, TUE), D(26, TUE)], [D(32, -1)], [D(32, SUN)]];
+  const ko: Record<number, Date[][]> = { 4: elKo, 5: ecKo, 6: bclKo };
+  for (const [comp, rounds] of Object.entries(ko)) rounds.forEach((days, k) => days.forEach((d, g) => add(d, 'euroko', k + 1, { comp: Number(comp), part: 'ko', round: k + 1, game: g })));
+  const raw = [...byDate.values()].sort((a, b) => a.date.getTime() - b.date.getTime());
+  const slots = raw.map((s, i) => ({ day: i + 1, date: iso(s.date), kind: s.kind, round: s.round }));
+  const pick = (k: SlotKind) => slots.filter((s) => s.kind === k).sort((a, b) => a.round - b.round).map((s) => s.day);
+  const v3: Record<number, EuroDays> = {};
+  for (const comp of [4, 5, 6]) {
+    const e: EuroDays = { groups: [0], groups2: [], ko: [] };
+    raw.forEach((s, i) => {
+      for (const t of s.tags) {
+        if (t.comp !== comp) continue;
+        if (t.part === 'g') e.groups[t.round] = i + 1;
+        else if (t.part === 'g2') e.groups2[t.round] = i + 1;
+        else (e.ko[t.round - 1] ??= [])[t.game] = i + 1;
+      }
+    });
+    v3[comp] = e;
+  }
+  return { slots, v3, league: [0, ...pick('liga')], euro: [0], copa: pick('copa'), euroKo: [], playoffs: pick('playoffs') };
 }
 
 export function dateOfDay(season: number, day: number): string | null {
@@ -81,6 +175,7 @@ export function leagueRoundPlayed(db: Db, season: number): number {
 /** Siguiente día de una eliminatoria después de `day`. */
 export function nextKoDay(season: number, comp: number, day: number): number {
   const cal = seasonCalendar(season);
+  if (cal.v3 && comp >= 4) return cal.v3[comp]!.ko.flat().sort((a, b) => a - b).find((d) => d > day) ?? day + 1;
   const list = comp === 3 ? cal.copa : comp >= 4 ? cal.euroKo : cal.playoffs;
   return list.find((d) => d > day) ?? day + 1;
 }

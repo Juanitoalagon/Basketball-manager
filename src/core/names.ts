@@ -225,7 +225,11 @@ export const REAL_CLUBS: ClubDef[] = [
 export type Cupo = 'NAC' | 'COM' | 'EXT';
 export const CUPO_RULES = { minNac: 4, maxExt: 2 } as const;
 // v0.11: UE + EEE + Suiza y países del Acuerdo de Cotonú (África, Caribe y Pacífico), como en las normas de licencias.
+// v0.17: y los países de FIBA Europa (licencia EUR en la ACB: p. ej. los serbios no ocupan plaza de extracomunitario;
+// gigantes.com y acb.com). Sin Kosovo (España no lo reconoce para esto) ni Rusia y Bielorrusia (suspendidas por la FIBA).
+export const FIBA_EUROPE_EXTRA = ['RS', 'ME', 'MK', 'BA', 'TR', 'IL', 'GE', 'UA', 'GB', 'AM', 'AZ', 'AL', 'AD', 'MD', 'MC', 'SM', 'GI'];
 const COMMUNITY = new Set([
+  ...FIBA_EUROPE_EXTRA,
   'UE', 'FR', 'IT', 'LT', 'DE', 'GR', 'SI', 'HR', 'PT', 'LV', 'PL', 'CZ', 'FI', 'AT', 'BE', 'BG', 'CY', 'DK', 'EE', 'HU', 'IE', 'LU', 'MT', 'NL', 'RO', 'SK', 'SE', 'IS', 'NO', 'LI', 'CH',
   'AO', 'BJ', 'BW', 'BF', 'BI', 'CM', 'CV', 'CF', 'TD', 'KM', 'CG', 'CD', 'CI', 'DJ', 'GQ', 'ER', 'ET', 'GA', 'GM', 'GH', 'GN', 'GW', 'KE', 'LS', 'LR', 'MG', 'MW', 'ML', 'MR', 'MU', 'MZ', 'NA', 'NE', 'NG', 'RW', 'SN', 'SC', 'SL', 'SO', 'ZA', 'SS', 'SD', 'SZ', 'TZ', 'TG', 'UG', 'ZM', 'ZW',
   'AG', 'BS', 'BB', 'BZ', 'CU', 'DM', 'DO', 'GD', 'GY', 'HT', 'JM', 'KN', 'LC', 'VC', 'SR', 'TT', 'FJ', 'PG', 'WS', 'SB', 'TO', 'VU',
@@ -269,7 +273,7 @@ export const FOREIGN_CLUBS: ForeignClub[] = [
   { name: 'Žalgiris Kaunas', short: 'ZAL', city: 'Kaunas', country: 'LT', comp: 4, strength: 4, colors: ['#0b7a3e', '#ffffff', '#111111'] },
   { name: 'Partizan', short: 'PAR', city: 'Belgrado', country: 'RS', comp: 4, strength: 4, colors: ['#111111', '#ffffff', '#888888'] },
   { name: 'Crvena zvezda', short: 'CZV', city: 'Belgrado', country: 'RS', comp: 4, strength: 4, colors: ['#c8102e', '#ffffff', '#111111'] },
-  { name: 'AS Monaco', short: 'MON', city: 'Mónaco', country: 'FR', comp: 4, strength: 5, colors: ['#c8102e', '#ffffff', '#111111'] },
+  { name: 'AS Monaco', short: 'MON', city: 'Mónaco', country: 'FR', comp: 5, strength: 3, colors: ['#c8102e', '#ffffff', '#111111'] },
   { name: 'Maccabi Tel Aviv', short: 'MTA', city: 'Tel Aviv', country: 'IL', comp: 4, strength: 3, colors: ['#f6d200', '#0b2a6b', '#ffffff'] },
   { name: 'Virtus Bologna', short: 'VIR', city: 'Bolonia', country: 'IT', comp: 4, strength: 3, colors: ['#111111', '#ffffff', '#888888'] },
   { name: 'Olimpia Milano', short: 'MIL', city: 'Milán', country: 'IT', comp: 4, strength: 4, colors: ['#e30613', '#ffffff', '#111111'] },
@@ -283,7 +287,7 @@ export const FOREIGN_CLUBS: ForeignClub[] = [
   { name: 'Reyer Venezia', short: 'VEN', city: 'Venecia', country: 'IT', comp: 5, strength: 1, colors: ['#7a1f2b', '#d4af37', '#ffffff'] },
   { name: 'Cedevita Olimpija', short: 'CED', city: 'Liubliana', country: 'SI', comp: 5, strength: 1, colors: ['#0b7a3e', '#f6d200', '#ffffff'] },
   { name: 'Budućnost', short: 'BUD', city: 'Podgorica', country: 'ME', comp: 5, strength: 1, colors: ['#0b2a6b', '#ffffff', '#111111'] },
-  { name: 'Paris Basketball', short: 'PAB', city: 'París', country: 'FR', comp: 5, strength: 2, colors: ['#111111', '#ffffff', '#c8102e'] },
+  { name: 'Paris Basketball', short: 'PAB', city: 'París', country: 'FR', comp: 4, strength: 3, colors: ['#111111', '#ffffff', '#c8102e'] },
   { name: 'Wolves Vilnius', short: 'WOL', city: 'Vilna', country: 'LT', comp: 5, strength: 0, colors: ['#111111', '#c8102e', '#ffffff'] },
   { name: 'Hamburg Towers', short: 'HAM', city: 'Hamburgo', country: 'DE', comp: 5, strength: 0, colors: ['#111111', '#ffffff', '#f47b20'] },
   { name: 'AEK Atenas', short: 'AEK', city: 'Atenas', country: 'GR', comp: 6, strength: 1, colors: ['#f6d200', '#111111', '#ffffff'] },
@@ -298,7 +302,41 @@ export const FOREIGN_CLUBS: ForeignClub[] = [
   { name: 'Bnei Herzliya', short: 'BNE', city: 'Herzliya', country: 'IL', comp: 6, strength: -1, colors: ['#f47b20', '#111111', '#ffffff'] },
   { name: 'Igokea', short: 'IGO', city: 'Aleksandrovac', country: 'RS', comp: 6, strength: -1, colors: ['#c8102e', '#ffffff', '#0b2a6b'] },
   { name: 'Dinamo Sassari', short: 'SAS', city: 'Sassari', country: 'IT', comp: 6, strength: -1, colors: ['#0b2a6b', '#ffffff', '#111111'] },
+  // v0.17: formato real (EuroLeague de 20, EuroCup y Champions de 32). La EuroLeague 2026-27 tiene además a Hapoel
+  // Tel Aviv, Dubai, Beşiktaş, ASVEL y Paris (Eurohoops y clasificaciones oficiales); en EuroCup y Champions, la
+  // lista es orientativa. Aquí solo los de países sin liga en el juego; los demás salen de su liga (EURO_FROM_LEAGUES).
+  { name: 'Hapoel Tel Aviv', short: 'HTA', city: 'Tel Aviv', country: 'IL', comp: 4, strength: 4, colors: ['#c8102e', '#ffffff', '#111111'] },
+  { name: 'Dubai Basketball', short: 'DUB', city: 'Dubái', country: 'AE', comp: 4, strength: 3, colors: ['#111111', '#d4af37', '#ffffff'] },
+  { name: 'Śląsk Wrocław', short: 'SLA', city: 'Breslavia', country: 'PL', comp: 5, strength: 0, colors: ['#0b7a3e', '#ffffff', '#c8102e'] },
+  { name: 'Balkan Botevgrad', short: 'BAL', city: 'Botevgrad', country: 'BG', comp: 5, strength: -1, colors: ['#0b7a3e', '#ffffff', '#111111'] },
+  { name: 'U-BT Cluj-Napoca', short: 'CLU', city: 'Cluj-Napoca', country: 'RO', comp: 5, strength: 0, colors: ['#111111', '#ffffff', '#c8102e'] },
+  { name: 'Šiauliai', short: 'SIA', city: 'Šiauliai', country: 'LT', comp: 5, strength: -1, colors: ['#c8102e', '#ffffff', '#0b2a6b'] },
+  { name: 'London Lions', short: 'LON', city: 'Londres', country: 'GB', comp: 5, strength: -1, colors: ['#111111', '#d4af37', '#ffffff'] },
+  { name: 'Spartak Subotica', short: 'SPA', city: 'Subotica', country: 'RS', comp: 6, strength: -1, colors: ['#0b2a6b', '#ffffff', '#c8102e'] },
+  { name: 'ERA Nymburk', short: 'NYM', city: 'Nymburk', country: 'CZ', comp: 6, strength: -1, colors: ['#0b2a6b', '#ffffff', '#111111'] },
+  { name: 'Cibona', short: 'CIB', city: 'Zagreb', country: 'HR', comp: 6, strength: -1, colors: ['#0b2a6b', '#ffffff', '#111111'] },
+  { name: 'Antwerp Giants', short: 'ANT', city: 'Amberes', country: 'BE', comp: 6, strength: -1, colors: ['#f47b20', '#111111', '#ffffff'] },
+  { name: 'Hapoel Holon', short: 'HOL', city: 'Holón', country: 'IL', comp: 6, strength: 0, colors: ['#5b2a86', '#f6d200', '#ffffff'] },
+  { name: 'FC Porto', short: 'POR', city: 'Oporto', country: 'PT', comp: 6, strength: -1, colors: ['#0b2a6b', '#ffffff', '#111111'] },
+  { name: 'Pardubice', short: 'PAR2', city: 'Pardubice', country: 'CZ', comp: 6, strength: -1, colors: ['#c8102e', '#ffffff', '#111111'] },
+  { name: 'Falco Szombathely', short: 'FAL', city: 'Szombathely', country: 'HU', comp: 6, strength: -1, colors: ['#0b7a3e', '#ffffff', '#111111'] },
+  { name: 'Anwil Włocławek', short: 'ANW', city: 'Włocławek', country: 'PL', comp: 6, strength: -1, colors: ['#0b2a6b', '#ffffff', '#5ab4e5'] },
+  { name: 'Benfica', short: 'BEN', city: 'Lisboa', country: 'PT', comp: 6, strength: -1, colors: ['#c8102e', '#ffffff', '#111111'] },
+  { name: 'Kalev/Cramo', short: 'KAL', city: 'Tallin', country: 'EE', comp: 6, strength: -1, colors: ['#0b2a6b', '#ffffff', '#111111'] },
+  { name: 'Szolnoki Olajbányász', short: 'SZO', city: 'Szolnok', country: 'HU', comp: 6, strength: -1, colors: ['#0b2a6b', '#ffffff', '#f6d200'] },
 ];
+/** v0.17: clubes de las ligas extranjeras del juego que juegan en Europa con el formato real (por nombre y país). */
+export const EURO_FROM_LEAGUES: { name: string; country: string; comp: 4 | 5 | 6 }[] = [
+  { name: 'Beşiktaş', country: 'TR', comp: 4 }, { name: 'LDLC ASVEL', country: 'FR', comp: 4 },
+  { name: 'JL Bourg', country: 'FR', comp: 5 }, { name: 'Cholet Basket', country: 'FR', comp: 5 }, { name: 'Napoli Basket', country: 'IT', comp: 5 },
+  { name: 'Pallacanestro Trieste', country: 'IT', comp: 5 }, { name: 'Germani Brescia', country: 'IT', comp: 5 }, { name: 'PAOK', country: 'GR', comp: 5 },
+  { name: 'Aris', country: 'GR', comp: 5 }, { name: 'Promitheas Patras', country: 'GR', comp: 5 }, { name: 'Aliağa Petkimspor', country: 'TR', comp: 5 },
+  { name: 'Manisa Basket', country: 'TR', comp: 5 }, { name: 'Skyliners Frankfurt', country: 'DE', comp: 5 },
+  { name: 'ALBA Berlin', country: 'DE', comp: 6 }, { name: 'Telekom Baskets Bonn', country: 'DE', comp: 6 }, { name: 'Würzburg Baskets', country: 'DE', comp: 6 },
+  { name: 'SIG Strasbourg', country: 'FR', comp: 6 },
+];
+/** v0.17: hay nombres para esa nacionalidad. */
+export const hasNamePool = (nat: string) => !!POOLS[nat];
 /** Nombre corto de las competiciones. */
 export const COMP_INFO: Record<number, { name: string; short: string; kind: string }> = {
   1: { name: 'Liga ACB', short: 'ACB', kind: 'liga' },

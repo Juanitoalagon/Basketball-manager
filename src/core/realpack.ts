@@ -11,7 +11,7 @@
  * 36 minutos) solo dan forma a los atributos: más tiro de tres a quien lo mete, más rebote a quien rebotea, etc.
  * v0.11: la media del paquete ya está en la escala del juego (antes se restaban 2 puntos).
  */
-import { ATTRS, ATTR_KEYS, type AttrKey, type Attrs, type NewPlayer, type Pos, generatePlayer, makePotential, overall } from './attributes';
+import { ATTRS, ATTR_KEYS, PROFILE, type AttrKey, type Attrs, type NewPlayer, type Pos, generatePlayer, makePotential, overall } from './attributes';
 import { cupoOf } from './names';
 import { Rng } from './rng';
 import { type Db, getSetting, setSetting } from './schema';
@@ -53,6 +53,20 @@ export function licenseCupo(lic: string, country = ''): 'NAC' | 'COM' | 'EXT' {
   const l = (lic ?? '').toUpperCase();
   if (!l) return cupoOf(country);
   return l === 'JFL' || l === 'NAC' ? 'NAC' : l === 'EXT' ? 'EXT' : 'COM';
+}
+/**
+ * v0.17: segundo pasaporte de jugadores fuera de la ACB (en la ACB manda la licencia de acb.com). Fuente: RealGM
+ * (listado de jugadores de la Copa de Serbia, copia guardada consultada el 8-12-2026). Con un pasaporte comunitario o
+ * de FIBA Europa cuentan como comunitarios.
+ */
+export const DUAL_PASSPORTS: Record<string, string> = {
+  'Codi Miller-McIntyre': 'BG', 'Kyle Allman Jr.': 'ME', 'Duane Washington Jr.': 'DE', 'Dylan Osetkowski': 'DE',
+};
+export const DUAL_SOURCE = 'segundo pasaporte según RealGM (8-12-2026)';
+export function dualNationality(name: string, nationality: string): string | null {
+  const second = DUAL_PASSPORTS[name];
+  if (!second || nationality.includes('+') || cupoOf(nationality) !== 'EXT' || cupoOf(second) === 'EXT') return null;
+  return `${nationality}+COM`;
 }
 /** País + cupo: si el cupo real no es el que sale del país, se guarda pegado («CD+NAC»). */
 export function nationalityWithCupo(country: string, lic: string): string {
@@ -132,10 +146,14 @@ export function insertRealRoster(db: Db, rng: Rng, clubId: number | null, rows: 
   const nums = new Set<number>();
   for (const [num, name, pos, height, country, age, lic, ovr0, pos2, est, prof] of rows) {
     const target = Math.max(35, Math.min(97, ovr0 + REAL_OFFSET));
-    const np: NewPlayer = generatePlayer(rng, { pos, quality: target, age, season, nationality: nationalityWithCupo(country, lic), name });
+    const nat0 = nationalityWithCupo(country, lic);
+    const np: NewPlayer = generatePlayer(rng, { pos, quality: target, age, season, nationality: (!lic && dualNationality(name, nat0)) || nat0, name });
     np.heightCm = height || np.heightCm;
     np.pos2 = pos2 === undefined ? pos2For(pos, np.heightCm) : pos2;
     if (prof) applyProfile(np.attrs, pos, prof);
+    // v0.17: sin estadísticas reales, el pase y la visión no se dejan tanto al azar (la mitad de la desviación): así
+    // no salen interiores muy pasadores sin que lo diga ningún dato.
+    else for (const k of ['pas', 'vis'] as const) { const base = target + (PROFILE[pos][k] ?? 0); np.attrs[k] = Math.max(1, Math.min(99, Math.round(base + (np.attrs[k] - base) * 0.5))); }
     // 'd': buen defensor exterior (criterio indicado a mano). Sube la defensa; el ajuste fino mantiene la media.
     const keep = new Set<string>();
     if ((est ?? '').includes('d')) {
@@ -160,7 +178,7 @@ export function insertRealRoster(db: Db, rng: Rng, clubId: number | null, rows: 
     const extra = [...(est ?? '')].map((c) => EST_LABEL[c]).filter((x): x is string => !!x);
     if (!(num > 0)) extra.push('dorsal');
     db.exec("UPDATE player SET origin = 'real', ext_ids = ?, estimated = ? WHERE id = ?", [
-      JSON.stringify({ fuente: ROW_SOURCES[name] ?? source, cupo: lic || licenseCupo('', country), stats: prof ? 1 : 0 }),
+      JSON.stringify({ fuente: `${ROW_SOURCES[name] ?? source}${!lic && DUAL_PASSPORTS[name] ? `; ${DUAL_SOURCE}` : ''}`, cupo: lic || licenseCupo('', country), stats: prof ? 1 : 0 }),
       JSON.stringify(['media', 'atributos', 'potencial', 'peso', 'envergadura', 'mano', ...extra]),
       pid,
     ]);
@@ -264,6 +282,43 @@ export function applyUserTweaks(db: Db): void {
     for (const [name, tw] of Object.entries(USER_TWEAKS)) {
       // Todos los ajustes (también los de la 0.16): su ficha queda con la fuente nueva y abajo ya no se repiten.
       tweak(name, tw.attrs ?? {}, { pos1: tw.pos1, pos2: tw.pos2 }, 'criterio del usuario');
+    }
+  }
+  // v0.17: segundos pasaportes (comunitarios) en partidas ya empezadas.
+  if (!getSetting(db, 'datafix.v017')) {
+    setSetting(db, 'datafix.v017', '1');
+    for (const name of Object.keys(DUAL_PASSPORTS)) {
+      const p = db.rows<{ id: number; nationality: string; ext_ids: string | null }>("SELECT id, nationality, ext_ids FROM player WHERE name = ? AND origin = 'real'", [name])[0];
+      const nn = p ? dualNationality(name, p.nationality) : null;
+      if (!p || !nn) continue;
+      const ext = p.ext_ids ? (JSON.parse(p.ext_ids) as Record<string, unknown>) : {};
+      db.exec('UPDATE player SET nationality = ?, ext_ids = ? WHERE id = ?', [nn, JSON.stringify({ ...ext, fuente: `${String(ext.fuente ?? '')}; ${DUAL_SOURCE}` }), p.id]);
+    }
+  }
+  // v0.17: cambios de plantilla reales de noviembre y diciembre de 2026 en partidas de esa temporada (solo si el
+  // jugador sigue en el club de origen; si la partida ya lo ha movido, manda la partida).
+  if (!getSetting(db, 'datafix.v017roster')) {
+    setSetting(db, 'datafix.v017roster', '1');
+    if (u.s === 2026) {
+      const moves: [string, string, string, number][] = [['Melvin Ejim', 'ILE', 'ZAR', 2026], ['Zach Perrin', 'ILE', 'BAS', 2029]];
+      for (const [name, from, to, until] of moves) {
+        const p = db.rows<{ id: number; club_id: number | null; ext_ids: string | null }>("SELECT id, club_id, ext_ids FROM player WHERE name = ? AND origin = 'real' AND retired = 0", [name])[0];
+        const cf = db.rows<{ id: number }>("SELECT id FROM club WHERE short = ? AND country = 'ES'", [from])[0];
+        const ct = db.rows<{ id: number; name: string }>("SELECT id, name FROM club WHERE short = ? AND country = 'ES'", [to])[0];
+        if (!p || !cf || !ct || p.club_id !== cf.id) continue;
+        if (db.rows('SELECT 1 FROM loan WHERE player_id = ?', [p.id]).length) continue;
+        const ext = p.ext_ids ? (JSON.parse(p.ext_ids) as Record<string, unknown>) : {};
+        db.exec('UPDATE player SET club_id = ?, number = NULL, ext_ids = ? WHERE id = ?', [ct.id, JSON.stringify({ ...ext, fuente: ROW_SOURCES[name] ?? ext.fuente }), p.id]);
+        db.exec('UPDATE contract SET club_id = ?, until = ?, until_date = NULL WHERE player_id = ?', [ct.id, until, p.id]);
+        db.exec('DELETE FROM lineup WHERE player_id = ?', [p.id]);
+        db.exec('DELETE FROM precontract WHERE player_id = ?', [p.id]);
+        const nums = new Set(db.rows<{ number: number }>('SELECT number FROM player WHERE club_id = ? AND number IS NOT NULL', [ct.id]).map((x) => x.number));
+        let n = 1; while (nums.has(n)) n++;
+        db.exec('UPDATE player SET number = ? WHERE id = ?', [n, p.id]);
+        const day = db.rows<{ d: number }>('SELECT game_day AS d FROM universe')[0]!.d;
+        db.exec("INSERT INTO transfer (season, day, player_id, from_club, to_club, fee, salary, until, kind) VALUES (?,?,?,?,?,0,NULL,?,'libre')", [u.s, day, p.id, cf.id, ct.id, until]);
+        db.exec("INSERT INTO news (season, day, kind, text, club_id, player_id) VALUES (?,?,?,?,?,?)", [u.s, day, 'fichaje', `Mercado real: ${name} ficha por ${ct.name} (dato real: ${ROW_SOURCES[name] ?? ''}).`, ct.id, p.id]);
+      }
     }
   }
   // v0.16: Miguel González, algo más de tiro exterior.

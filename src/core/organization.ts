@@ -121,7 +121,7 @@ export const crowdBoost = (fans: number) => 0.03 * ((fans - 50) / 50);
 /* ───────────── Mundo que evoluciona ───────────── */
 
 /** Nombre del club sin patrocinador (para los cambios de patrocinador). */
-const BASE: Record<string, string> = {
+export const CLUB_BASE: Record<string, string> = {
   BAS: 'Baskonia', JOV: 'Joventut', BLB: 'Bilbao Basket', ZAR: 'Zaragoza', BRE: 'Breogán', ILE: 'Lleida', GIR: 'Girona', AND: 'Andorra',
   MAN: 'Manresa', BUR: 'San Pablo Burgos', COR: 'Coruña', OBR: 'Obradoiro', MUR: 'Murcia', GRA: 'Granada', EST: 'Estudiantes', PAL: 'Palencia',
   FUE: 'Fuenlabrada', OVI: 'Oviedo', GBC: 'Gipuzkoa', MEN: 'Menorca', TIZ: 'Tizona Burgos', CTB: 'Cantabria', PMB: 'Palma', FIB: 'Mallorca',
@@ -149,7 +149,7 @@ export function evolveWorld(db: Db, oldSeason: number, newSeason: number, seed: 
     const fans = c.fans + (Math.min(90, rep) - c.fans) * 0.2;
     db.exec('UPDATE club SET reputation = ?, fans = ? WHERE id = ?', [rep, fans, c.id]);
     // Patrocinador nuevo.
-    const base = c.base_name ?? BASE[c.short];
+    const base = c.base_name ?? CLUB_BASE[c.short];
     // v0.16: tu club no cambia de nombre por su cuenta (lo decides tú; ver «Recuperar el nombre» en Club).
     if (c.country === 'ES' && base && c.id !== userClub && rng.chance(0.07)) {
       const sp = rng.pick(SPONSORS);
@@ -262,6 +262,13 @@ export function organization(db: Db, clubId: number) {
 export function originalClubName(db: Db, clubId: number): string | null {
   const c = db.rows<{ short: string; name: string }>('SELECT short, name FROM club WHERE id = ?', [clubId])[0];
   const real = c ? REAL_CLUBS.find((r) => r.short === c.short)?.name ?? null : null;
+  // v0.17: si el nombre es el de un patrocinador que firmaste tú, no se ofrece recuperarlo.
+  const season = getUniverse(db)?.game_season;
+  const raw = season ? db.rows<{ value: string }>('SELECT value FROM settings WHERE key = ?', [`sponsors.${season}.${clubId}`])[0]?.value : undefined;
+  if (raw && c) {
+    const st = JSON.parse(raw) as { offers: { id: string; brand: string; kind: string }[]; chosen: string[] };
+    if (st.offers.some((o) => st.chosen.includes(o.id) && o.kind === 'nombre' && c.name.startsWith(o.brand))) return null;
+  }
   return real && real !== c!.name ? real : null;
 }
 export function restoreClubName(db: Db, clubId: number): string | null {

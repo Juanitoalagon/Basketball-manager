@@ -49,7 +49,7 @@ export const ATTR_KEYS = ATTRS.map((a) => a.key) as AttrKey[];
 export const GROUP_LABEL: Record<AttrGroup, string> = { off: 'Ofensivos', def: 'Defensivos', fis: 'Físicos', men: 'Mentales' };
 
 /** Desviación típica de cada posición respecto al nivel general del jugador. */
-const PROFILE: Record<Pos, Partial<Record<AttrKey, number>>> = {
+export const PROFILE: Record<Pos, Partial<Record<AttrKey, number>>> = {
   PG: { drive: 7, fin: -4, sht2: 2, sht3: 5, ft: 6, hdl: 16, vis: 15, pas: 15, cre: 8, post: -22, offb: 0, oreb: -22, perd: 6, intd: -20, ant: 6, stl: 8, blk: -24, dreb: -18, pnr: 4, intim: -22, str: -14, spd: 10, agi: 12, jmp: -2, sta: 4, iq: 3 },
   SG: { drive: 6, fin: 0, sht2: 5, sht3: 9, ft: 6, hdl: 6, vis: 2, pas: 0, cre: 8, post: -16, offb: 7, oreb: -16, perd: 7, intd: -14, ant: 4, stl: 5, blk: -18, dreb: -14, pnr: 2, intim: -16, str: -8, spd: 8, agi: 8, jmp: 2 },
   SF: { drive: 3, fin: 2, sht2: 3, sht3: 3, ft: 1, hdl: -3, vis: -3, pas: -3, cre: 2, post: -6, offb: 6, oreb: -6, perd: 5, intd: -4, hlpd: 2, ant: 2, stl: 2, blk: -8, dreb: -4, pnr: 2, intim: -6, str: 0, spd: 4, agi: 3, jmp: 4 },

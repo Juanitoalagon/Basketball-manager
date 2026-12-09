@@ -34,7 +34,7 @@ export const TUNE = {
   nonShootingFoul: 0.19,
   shootFoul: { rim: 0.22, paint: 0.135, mid: 0.042, three: 0.0175 } as Record<ShotKind, number>, // v0.15: −3,5 % (las acciones llevan más balones al aro)
   /** Tapones. */
-  block: { rim: 0.076, paint: 0.064, mid: 0.024, three: 0.012 } as Record<ShotKind, number>,
+  block: { rim: 0.081, paint: 0.068, mid: 0.024, three: 0.012 } as Record<ShotKind, number>,
   bBlock: 0.55,
   /** Asistencias: probabilidad de que el tiro venga de un pase. */
   assistOpp: { rim: 0.49, paint: 0.34, mid: 0.37, three: 0.8 } as Record<ShotKind, number>,
@@ -48,7 +48,7 @@ export const TUNE = {
   ft: 0.755,
   ftK: 0.045,
   /** Ritmo: segundos medios de una posesión en estático y probabilidad de transición. */
-  possSec: 16.72, // v0.15: algo más lento (la ACB juega unas 72-75 posesiones)
+  possSec: 16.66, // v0.15: algo más lento (la ACB juega unas 72-75 posesiones)
   possSd: 4.2,
   transition: 0.16,
   /** Fatiga: gasto por segundo en pista, recuperación por segundo en el banquillo, y penalización. */
@@ -83,6 +83,10 @@ export const TUNE = {
   /** Acierto por encaje de la acción: logit por cada 20 puntos respecto a lo que encajan sus automáticas. */
   actFitK: 0.12,
   /** Probabilidad base de que la acción acabe en pase (penetrar y doblar, pick and roll, poste alto, poste bajo). */
+  /** v0.17: cuánto manda el pase en quién da la asistencia (antes 2,5): el que sabe pasar, no el puesto. */
+  astSkillExp: 2.5,
+  /** v0.17: y el manejo de balón (quien tiene el balón reparte): un grande que bota y pasa también asiste. */
+  astHandleExp: 1.2,
   actPass: { penetrar: 0.2, pnr: 0.19, codo: 0.3, poste: 0.1 } as Record<string, number>,
   /** Como parte de las asistencias ya salen de esos pases, el resto de tiros vienen algo menos asistidos. */
   actAstBase: -0.3,
@@ -116,6 +120,8 @@ export interface EnginePlayer {
   pos1: Pos;
   pos2: Pos | null;
   height_cm: number;
+  /** v0.17: envergadura (si falta, altura + 5 cm). */
+  wingspan_cm?: number;
   attrs: Attrs;
   /** 0-100; con 65 no influye. */
   morale?: number;
@@ -336,13 +342,15 @@ export type Intervention =
  * Jugadas diseñadas (v0.10) para la siguiente posesión propia. Justo después de un tiempo muerto (2 posesiones
  * o menos) suman +0,10 de logit al acierto; si no, +0,04. Las de tirador, bloqueo y poste llevan asistencia.
  */
-export type PlayKey = 'tirador' | 'estrella' | 'poste' | 'pnr' | 'aclarado';
+export type PlayKey = 'tirador' | 'estrella' | 'poste' | 'pnr' | 'aclarado' | 'spanish';
 export const PLAYS: Record<PlayKey, { label: string; hint: string }> = {
   tirador: { label: 'Bloqueo para el tirador', hint: 'Indirectos para liberar a tu mejor tirador de tres (o al que elijas)' },
   estrella: { label: 'Balón a la estrella', hint: 'Tu jugador de más uso ataca como prefiera' },
   poste: { label: 'Balón al poste', hint: 'Juego interior para tu mejor poste bajo' },
   pnr: { label: 'Pick and roll central', hint: 'Bloqueo directo: el manejador ataca el aro' },
   aclarado: { label: 'Aclarado', hint: 'Todos abren el campo y el elegido juega uno contra uno' },
+  // v0.17
+  spanish: { label: 'Spanish pick and roll', hint: 'Bloqueo directo y, a la vez, un bloqueo por detrás al defensor del que continúa: mate del interior, triple del que bloquea por detrás o tiro del manejador' },
 };
 
 /** Foto del partido al empezar cada posesión (solo en directo). */
@@ -431,8 +439,14 @@ const ACTION_KEYS_N = 13;
 const prioOf = (l: { acts: ActionKey[] }, k: ActionKey) => { const i = l.acts.indexOf(k); return i < 0 ? 0 : ACT_PRIO[i]!; };
 const logit = (p: number) => Math.log(p / (1 - p));
 
-export function ratings(a: Attrs, heightCm: number, form: number): R {
+/**
+ * Valores de juego a partir de los atributos. v0.17: la altura pesa menos en defensa y rebote, y cuentan también la
+ * envergadura (frente a la normal: altura + 5 cm), el salto, la anticipación, la colocación (IQ) y las ayudas. Un
+ * ala-pívot bajo que sabe colocarse y tiene brazos largos protege el aro; un pívot alto sin timing, menos.
+ */
+export function ratings(a: Attrs, heightCm: number, form: number, wingspanCm?: number): R {
   const h = (heightCm - 200) * 0.6;
+  const reach = Math.max(-6, Math.min(8, ((wingspanCm ?? heightCm + 5) - heightCm - 5) * 0.45));
   return {
     three: a.sht3 + 0.1 * (a.offb - 50) + form,
     mid: 0.7 * a.sht2 + 0.3 * a.cre + form,
@@ -442,11 +456,11 @@ export function ratings(a: Attrs, heightCm: number, form: number): R {
     pass: 0.5 * a.pas + 0.5 * a.vis,
     handle: 0.6 * a.hdl + 0.25 * a.iq + 0.15 * a.vis,
     usage: 0.4 * a.cre + 0.15 * a.drive + 0.15 * Math.max(a.sht3, a.sht2) + 0.15 * a.post * 0.6 + 0.15 * a.fin,
-    oreb: 0.6 * a.oreb + 0.2 * a.jmp + 0.2 * a.str + h,
-    dreb: 0.6 * a.dreb + 0.2 * a.jmp + 0.2 * a.str + h,
-    perD: 0.55 * a.perd + 0.15 * a.agi + 0.15 * a.spd + 0.15 * a.ant,
-    intD: 0.6 * a.intd + 0.2 * a.str + 0.2 * a.jmp + h * 0.5,
-    rimProt: 0.4 * a.blk + 0.3 * a.intim + 0.3 * a.intd + h,
+    oreb: 0.6 * a.oreb + 0.15 * a.jmp + 0.15 * a.str + 0.1 * a.ant + 0.65 * h + 0.5 * reach,
+    dreb: 0.55 * a.dreb + 0.15 * a.jmp + 0.15 * a.str + 0.15 * a.iq + 0.65 * h + 0.5 * reach,
+    perD: 0.55 * a.perd + 0.15 * a.agi + 0.15 * a.spd + 0.15 * a.ant + 0.2 * reach,
+    intD: 0.55 * a.intd + 0.2 * a.str + 0.1 * a.jmp + 0.15 * a.ant + h * 0.45 + 0.4 * reach,
+    rimProt: 0.4 * a.blk + 0.2 * a.intim + 0.15 * a.intd + 0.1 * a.ant + 0.15 * a.hlpd + 0.85 * h + 0.8 * reach,
     steal: 0.5 * a.stl + 0.5 * a.ant,
     foulDraw: 0.4 * a.drive + 0.3 * a.fin + 0.3 * a.str,
     disc: a.disc,
@@ -516,7 +530,7 @@ const mx = (xs: number[]) => (xs.length ? Math.max(...xs) : 40);
 const mean = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 40);
 /** Encaje de un quinteto con un sistema (misma escala que los atributos; ~50 es un quinteto normal de la ACB). */
 export function offFitOf(ps: EnginePlayer[], sys: OffSystem): number {
-  const L = ps.map((p) => ({ p, r: ratings(p.attrs, p.height_cm, 0) }));
+  const L = ps.map((p) => ({ p, r: ratings(p.attrs, p.height_cm, 0, p.wingspan_cm) }));
   const handler = mx(L.map((x) => 0.6 * x.r.handle + 0.4 * x.r.pass));
   const B = bigs(L);
   switch (sys) {
@@ -531,7 +545,7 @@ export function offFitOf(ps: EnginePlayer[], sys: OffSystem): number {
   }
 }
 export function defFitOf(ps: EnginePlayer[], sys: DefSystem): number {
-  const L = ps.map((p) => ({ p, r: ratings(p.attrs, p.height_cm, 0) }));
+  const L = ps.map((p) => ({ p, r: ratings(p.attrs, p.height_cm, 0, p.wingspan_cm) }));
   const B = bigs(L);
   switch (sys) {
     case 'individual': return mean(L.map((x) => x.r.perD));
@@ -563,7 +577,7 @@ export function simulateGame(home: EngineTeam, away: EngineTeam, seed: number, o
   const mkSide = (t: EngineTeam, idx: 0 | 1): Side => {
     const all = t.players.map<Live>((p) => {
       const form = (rng.next() + rng.next() + rng.next() - 1.5) * T.formSd * 1.4 * (1 - p.attrs.cons / 150) + ((p.morale ?? 65) - 65) / 35 * T.moraleEffect + (p.form ?? 0) * T.formCarry;
-      const r = ratings(p.attrs, p.height_cm, form);
+      const r = ratings(p.attrs, p.height_cm, form, p.wingspan_cm);
       const ex = (x: number) => Math.exp(T.kindK * (x - 50));
       const d = { uso: 0, tres: 0, media: 0, aro: 0, poste: 0, pase: 0, defensa: 0, robo: 0, tapon: 0, rebote: 0 } as Record<TendKey, number>;
       if (p.tend) {
@@ -998,7 +1012,8 @@ export function simulateGame(home: EngineTeam, away: EngineTeam, seed: number, o
     const quick = (a.p.attrs.spd + a.p.attrs.agi - d.p.attrs.spd - d.p.attrs.agi) / 2;
     const str = a.p.attrs.str - d.p.attrs.str;
     switch (kind) {
-      case 'paint': return clampE(0.45 * dh + 0.12 * str, -8, 9);
+      // v0.17: en el poste cuentan la altura, la envergadura y la fuerza, y el oficio del defensor (defensa interior).
+      case 'paint': return clampE(0.32 * dh + 0.15 * ((a.p.wingspan_cm ?? a.p.height_cm + 5) - (d.p.wingspan_cm ?? d.p.height_cm + 5) - dh) + 0.14 * str - 0.08 * (d.p.attrs.intd - 60), -8, 9);
       case 'rim': return clampE(0.35 * quick + 0.15 * dh, -8, 8);
       case 'mid': return clampE(0.15 * quick + 0.15 * dh, -5, 5);
       case 'three': return clampE(0.12 * dh + 0.06 * quick, -3, 3);
@@ -1313,7 +1328,13 @@ export function simulateGame(home: EngineTeam, away: EngineTeam, seed: number, o
       const spW = (l: Live) => (sp && sp.id === l.p.id ? (sp.mode === 'dos' ? 0.45 : 0.62) : 1);
       const setPlay = call && phase === 0 && !putbackBy ? call : null;
       const best = (f: (l: Live) => number) => O.court.reduce((a, b) => (f(b) > f(a) ? b : a));
-      const chosen = setPlay ? O.court.find((l) => l.p.id === setPlay.target) ?? (setPlay.play === 'tirador' ? best((l) => l.r.three) : setPlay.play === 'poste' ? best((l) => l.r.post) : setPlay.play === 'pnr' ? best((l) => l.r.handle) : best((l) => l.r.usage)) : null;
+      // v0.17: Spanish pick and roll: el balón acaba en el que continúa (50 %), en el que bloquea por detrás y se abre
+      // (35 %, si tira de tres) o en el manejador (15 %).
+      const spanishRole = setPlay?.play === 'spanish' ? (rng.chance(0.5) ? 'roll' : rng.chance(0.7) ? 'pop' : 'handler') : null;
+      const handlerOf = () => best((l) => l.r.handle);
+      const chosen = setPlay ? O.court.find((l) => l.p.id === setPlay.target) ?? (setPlay.play === 'tirador' ? best((l) => l.r.three) : setPlay.play === 'poste' ? best((l) => l.r.post) : setPlay.play === 'pnr' ? handlerOf()
+        : setPlay.play === 'spanish' ? (spanishRole === 'roll' ? best((l) => (l === handlerOf() ? -99 : l.fit.continuacion)) : spanishRole === 'pop' ? best((l) => (l === handlerOf() ? -99 : l.r.three)) : handlerOf())
+        : best((l) => l.r.usage)) : null;
       // v0.12: el ataque busca los desajustes (poste contra uno más bajo, penetración contra uno más lento);
       // con ayudas encima, el balón sale hacia los demás. Quien entró «para atacar» tira más.
       const helped = (l: Live) => (helpOn[D.idx].get(l.p.id) ?? -1) > possIdx;
@@ -1398,7 +1419,7 @@ export function simulateGame(home: EngineTeam, away: EngineTeam, seed: number, o
         }
         // Acciones que acaban en pase: doblar al tirador, el bloqueador que continúa o se abre, el que corta.
         const pBase = act && !transition && !buzzer ? T.actPass[act] ?? 0 : 0;
-        if (act && pBase > 0 && rng.chance(Math.min(0.75, pBase * (duo && act === 'pnr' ? 1.6 : 1) * (focusOn[o] === shooter.p.id ? 0.5 : 1) * Math.max(0.5, Math.min(1.4, shooter.r.pass / 60)) * Math.exp(0.02 * shooter.d.pase) * (act === 'poste' && postEdge < 0 ? 1.6 : 1) * ((act === 'poste' ? postEdge : rimEdge) > 3 ? 0.3 : 1)))) {
+        if (act && pBase > 0 && rng.chance(Math.min(0.75, pBase * (duo && act === 'pnr' ? 1.6 : 1) * (focusOn[o] === shooter.p.id ? 0.5 : 1) * Math.max(0.2, Math.min(1.5, (shooter.r.pass / 68) ** 3)) * Math.exp(0.02 * shooter.d.pase) * (act === 'poste' && postEdge < 0 ? 1.6 : 1) * ((act === 'poste' ? postEdge : rimEdge) > 3 ? 0.3 : 1)))) {
           const recv: ActionKey[] = act === 'pnr' ? ['continuacion', 'pop'] : act === 'codo' ? ['cortes', 'bloqueos'] : ['esquina', 'bloqueos', 'pop'];
           const others1 = O.court.filter((l) => l !== shooter);
           const rw = (l: Live) => 0.15 + recv.reduce((a, k) => a + prioOf(l, k) * Math.exp((l.fit[k] - 60) / 30), 0) + (act === 'pnr' && (l.p.pos1 === 'C' || l.p.pos1 === 'PF') ? 0.3 : 0);
@@ -1440,6 +1461,7 @@ export function simulateGame(home: EngineTeam, away: EngineTeam, seed: number, o
           if (setPlay.play === 'tirador') kind = 'three';
           else if (setPlay.play === 'poste') kind = 'paint';
           else if (setPlay.play === 'pnr') kind = rng.chance(0.65) ? 'rim' : 'mid';
+          else if (setPlay.play === 'spanish') kind = spanishRole === 'roll' ? 'rim' : spanishRole === 'pop' ? (shooter.r.three >= 50 ? 'three' : 'mid') : rng.chance(0.5) ? 'mid' : 'rim';
           else if (setPlay.play === 'aclarado' && kind === 'paint') kind = 'mid';
         }
       }
@@ -1476,7 +1498,7 @@ export function simulateGame(home: EngineTeam, away: EngineTeam, seed: number, o
       const others = O.court.filter((l) => l !== shooter);
       const teamPass = avg(others, (l) => l.r.pass + 0.5 * l.d.pase);
       const doubled = !!sp && sp.mode === 'dos' && sp.id !== shooter.p.id;
-      const assistedOpp = !!creator || !putbackBy && (!!setPlay && ['tirador', 'pnr', 'poste'].includes(setPlay.play) && shooter === chosen ? true : false) || !putbackBy && rng.chance(sig(logit(T.assistOpp[kind]) + T.bAssist * (teamPass - 50) / 20 + os.ast + ds.ast + (doubled ? 0.25 : 0) + (act ? T.actAstBase + T.actAstK * (ACTIONS[act].ast - shooter.autoProf.ast) : 0)));
+      const assistedOpp = !!creator || !putbackBy && (!!setPlay && (['tirador', 'pnr', 'poste'].includes(setPlay.play) || (setPlay.play === 'spanish' && spanishRole !== 'handler')) && shooter === chosen ? true : false) || !putbackBy && rng.chance(sig(logit(T.assistOpp[kind]) + T.bAssist * (teamPass - 50) / 20 + os.ast + ds.ast + (doubled ? 0.25 : 0) + (act ? T.actAstBase + T.actAstK * (ACTIONS[act].ast - shooter.autoProf.ast) : 0)));
       const edge = putbackBy || transition ? 0 : edgeOf(shooter, defender, kind);
       const off = eff(shooter, kind === 'three' ? shooter.r.three : kind === 'mid' ? shooter.r.mid : kind === 'rim' ? shooter.r.rim : shooter.r.post) + T.mismatchMake * edge;
       // Ayudas: al ayudado le cuesta más por dentro; a los demás les llega el balón más liberados.
@@ -1505,7 +1527,7 @@ export function simulateGame(home: EngineTeam, away: EngineTeam, seed: number, o
         (corner ? T.cornerBonus : 0) + (buzzer ? T.buzzerPenalty : 0) + (putbackBy ? 0.1 : 0) +
         (garbage() && margin > 0 ? T.garbageRelax : 0) - T.forcedShot * Math.log(planMult(O, kind) * (putbackBy ? 1 : shooter.usageMult)) - T.scoreRegression * Math.max(-25, Math.min(25, margin)) / 10 -
         T.forcedShot * forced + markAdj + press.make + FOCUS_MAKE[dd.focus][kind] + 0.003 * avg(D.court, (l) => l.d.robo) + sysAdj +
-        (setPlay && shooter === chosen ? (ato ? 0.1 : 0.04) : 0) + helpAdj + spaceAdj +
+        (setPlay && shooter === chosen ? (ato ? 0.1 : 0.04) + (setPlay.play === 'spanish' && spanishRole !== 'handler' ? 0.05 : 0) : 0) + helpAdj + spaceAdj +
         (act ? (kind === 'three' ? 0 : T.actMake) + T.actFitK * (shooter.fit[act] - shooter.autoProf.fit) / 20 : 0) + (openCorner ? T.openCorner : creator ? T.actRecv : 0);
       const pFoul = sig(logit(T.shootFoul[kind]) + 0.4 * (shooter.r.foulDraw - 50) / 20 + 0.3 * (50 - defender.r.disc) / 20 + 0.008 * defender.d.defensa + (kind === 'rim' || kind === 'paint' ? 0.006 * avg(D.court, (l) => l.d.tapon) : 0));
       const fouled = !buzzer && rng.chance(pFoul);
@@ -1526,7 +1548,7 @@ export function simulateGame(home: EngineTeam, away: EngineTeam, seed: number, o
         addPts(O, shooter, three ? 3 : 2);
         if (assistedOpp) {
           // v0.15: los que dirigen (pick and roll, penetrar, poste alto) tienen más el balón y dan más asistencias.
-          passer = creator ?? weighted(rng, others, (l) => Math.pow(Math.max(5, l.r.pass) / 50, 2.5) * Math.exp(0.04 * l.d.pase) * (doubled && sp!.id === l.p.id ? 1.8 : 1)
+          passer = creator ?? weighted(rng, others, (l) => Math.pow(Math.max(5, l.r.pass) / 50, T.astSkillExp) * Math.pow(Math.max(10, l.r.handle) / 50, T.astHandleExp) * Math.exp(0.04 * l.d.pase) * (doubled && sp!.id === l.p.id ? 1.8 : 1)
             * (1 + T.astHandler * (prioOf(l, 'pnr') + 0.7 * prioOf(l, 'penetrar') + 0.8 * prioOf(l, 'codo'))));
           passer.box[F.ast] += 1;
         }
@@ -1593,7 +1615,18 @@ export function simulateGame(home: EngineTeam, away: EngineTeam, seed: number, o
     for (const l of sides[sIdx].court) l.energy = Math.min(1, l.energy + 0.07);
     ev(EV.TIMEOUT, sIdx, 0, 0, auto ? 1 : 0);
     autoSubs(sides[sIdx], nextO);
+    // v0.17: tras un tiempo muerto de la IA (o de tu ayudante), una jugada diseñada para la siguiente posesión.
+    if ((isAI[sIdx] || auto) && !playCall[sIdx]) playCall[sIdx] = { play: aiPlay(sIdx) };
     return true;
+  };
+  /** Qué jugada pide el entrenador: para su tirador, su poste, un pick and roll (normal o Spanish) o para su estrella. */
+  const aiPlay = (sIdx: 0 | 1): PlayKey => {
+    const c = sides[sIdx].court;
+    const top = (f: (l: Live) => number) => Math.max(...c.map(f));
+    if (top((l) => l.r.three) >= 72 && rng.chance(0.4)) return 'tirador';
+    if (top((l) => l.r.post) >= 70 && rng.chance(0.35)) return 'poste';
+    if (top((l) => l.r.handle) >= 60 && top((l) => l.fit.continuacion) >= 60) return rng.chance(0.45) ? 'spanish' : 'pnr';
+    return 'estrella';
   };
   /** Tiempos muertos automáticos (del ayudante en tu equipo; del entrenador rival en la IA). */
   const autoTimeouts = (nextO: number) => {

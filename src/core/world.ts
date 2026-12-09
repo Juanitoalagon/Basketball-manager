@@ -8,6 +8,8 @@
  *  - Copa del Rey: los 8 primeros de la ACB al acabar la jornada 17; cuartos el día 18, semifinales el 19 y final el 20.
  *  - Playoffs ACB: desde el día 35.
  */
+import { type StyleKey, STYLE_ATTRS, clubStyleAttrs } from './style';
+import type { Tactics } from './engine';
 import { ATTRS, type AttrKey, type Attrs, POSITIONS, generatePlayer, overall, type Pos } from './attributes';
 import { generateRoster } from './generate';
 import { CLUB_COLORS, COMP_INFO, CUPO_RULES, FOREIGN_CLUBS, type Cupo, cupoOf, makeName, pickNationality } from './names';
@@ -17,7 +19,8 @@ import { COMP, getUniverse, insertPlayer, refreshAiTactics, freeNumber, roundRob
 import { MIN_SALARY, rookieSalaryOf, addNews, askSalary, payroll, type MarketResult } from './market';
 import { aiMarketDay } from './transfers';
 import { assistantReport, updateChemistry } from './club';
-import { nextKoDay, seasonCalendar } from './calendar';
+import { euroV3, nextKoDay, seasonCalendar } from './calendar';
+import { BCL_P1_ROUNDS, afterDayEuroV3, phase2Groups, scheduleEuropeV3, tableOf } from './europe';
 import { NCAA, setupLeagues } from './leagues';
 
 export const EURO = [4, 5, 6] as const;
@@ -142,8 +145,8 @@ function euroMembers(db: Db, season: number): Record<number, number[]> {
   for (const c of acb) if (el.length < 4 && !el.includes(c.id)) el.push(c.id);
   const rest = order.filter((c) => !el.includes(c.id)).map((c) => c.id);
   const out: Record<number, number[]> = { 4: el, 5: rest.slice(0, 4), 6: rest.slice(4, 8) };
-  for (const f of db.rows<{ id: number; short: string }>("SELECT id, short FROM club WHERE country <> 'ES'")) {
-    const def = FOREIGN_CLUBS.find((x) => x.short === f.short);
+  for (const f of db.rows<{ id: number; short: string; country: string }>("SELECT id, short, country FROM club WHERE country NOT IN ('ES', 'US')")) {
+    const def = FOREIGN_CLUBS.find((x) => x.short === f.short && x.country === f.country);
     if (def) out[def.comp]!.push(f.id);
   }
   return out;
@@ -152,6 +155,8 @@ function euroMembers(db: Db, season: number): Record<number, number[]> {
 /** Grupos y calendario de las tres competiciones europeas (días pares 2-28). */
 export function scheduleEurope(db: Db, season: number, seed: number): void {
   if (db.rows<{ n: number }>('SELECT COUNT(*) AS n FROM comp_group WHERE season = ?', [season])[0]!.n) return;
+  // v0.17: formato real.
+  if (euroV3(season)) { scheduleEuropeV3(db, season, seed, standings(db, season - 1, COMP.ACB).map((r) => r.club_id)); return; }
   const rng = new Rng(mixSeed(seed, season * 13 + 5));
   const members = euroMembers(db, season);
   const cal = seasonCalendar(season);
@@ -180,6 +185,13 @@ function clubLevel(db: Db, clubId: number, season: number): number {
 }
 
 export function groupStandings(db: Db, season: number, comp: number, grp: string): StandingRow[] {
+  // v0.17: grupos de octavos de la Champions y primera fase (jornadas 1-6) con el formato real.
+  if (euroV3(season)) {
+    const g2 = phase2Groups(db, season, comp);
+    if (g2?.[grp]) return tableOf(db, season, comp, g2[grp]!, BCL_P1_ROUNDS + 1, 99);
+    const ids = db.rows<{ club_id: number }>('SELECT club_id FROM comp_group WHERE season = ? AND competition_id = ? AND grp = ?', [season, comp, grp]).map((r) => r.club_id);
+    return tableOf(db, season, comp, ids, 0, comp === 6 ? BCL_P1_ROUNDS : 99);
+  }
   return db.rows<StandingRow>(
     `SELECT c.id AS club_id, c.name, c.short,
        COUNT(g.id) AS gp,
@@ -220,7 +232,8 @@ export function afterDay(db: Db, season: number, day: number, seed: number, stag
   }
   if (stagesPlayed.has('copa')) ev.push(...scheduleKnockout(db, season, 3, nextKoDay(season, 3, day), seed, day).events);
   // Europa: cruces al acabar los grupos.
-  for (const comp of EURO) {
+  if (cal.v3) ev.push(...afterDayEuroV3(db, season, day, seed));
+  else for (const comp of EURO) {
     const groupsDone = db.rows<{ n: number }>("SELECT COUNT(*) AS n FROM game WHERE season = ? AND competition_id = ? AND stage = 'grupos' AND status = 'pendiente'", [season, comp])[0]!.n === 0;
     const anyGroup = db.rows<{ n: number }>("SELECT COUNT(*) AS n FROM game WHERE season = ? AND competition_id = ? AND stage = 'grupos'", [season, comp])[0]!.n > 0;
     if (compsPlayed.has(comp) && anyGroup && groupsDone && !has(comp)) {
@@ -391,10 +404,10 @@ export const upgradeCost = (what: 'facilities' | 'scouting', level: number) => (
 
 /* ───────────── Entrenamiento ───────────── */
 
-export type Focus = 'equilibrado' | 'tiro' | 'creacion' | 'interior' | 'defensa' | 'fisico';
+export type Focus = 'equilibrado' | 'tiro' | 'creacion' | 'interior' | 'defensa' | 'fisico' | 'estilo' | `st_${StyleKey}`;
 export type Intensity = 'suave' | 'normal' | 'duro';
 export interface Training { focus: Focus; intensity: Intensity }
-export const FOCUS_ATTRS: Record<Focus, AttrKey[]> = {
+export const FOCUS_ATTRS: Record<'equilibrado' | 'tiro' | 'creacion' | 'interior' | 'defensa' | 'fisico', AttrKey[]> = {
   equilibrado: [],
   tiro: ['sht2', 'sht3', 'ft', 'offb'],
   creacion: ['drive', 'hdl', 'vis', 'pas', 'cre'],
@@ -422,14 +435,26 @@ export function setTraining(db: Db, clubId: number, t: Training) {
  *  - equilibrado: +0,4 en todos los ofensivos, defensivos y físicos;
  *  - todo × intensidad (0,7 / 1 / 1,4) × (1 + 0,15 · (instalaciones − 3)).
  */
-export function trainingBonus(a: Attrs, age: number, t: Training, facilities: number, rng: Rng, staff = 1): Attrs {
+/**
+ * v0.17: foco en un estilo (o en «tu estilo», el de tu táctica): sus atributos como un foco normal y el resto un poco
+ * (15 % de eso), para que la plantilla se vaya pareciendo a tu forma de jugar sin dejar lo demás.
+ */
+export function focusAttrs(t: Training, tactics?: Tactics): { main: AttrKey[]; rest: number } {
+  if (t.focus === 'equilibrado') return { main: ATTRS.filter((x) => x.group !== 'men').map((x) => x.key), rest: 0 };
+  if (t.focus === 'estilo') return { main: clubStyleAttrs(tactics), rest: 0.15 };
+  if (t.focus.startsWith('st_')) return { main: STYLE_ATTRS[t.focus.slice(3) as StyleKey] ?? [], rest: 0.15 };
+  return { main: FOCUS_ATTRS[t.focus as keyof typeof FOCUS_ATTRS] ?? [], rest: 0 };
+}
+export function trainingBonus(a: Attrs, age: number, t: Training, facilities: number, rng: Rng, staff = 1, tactics?: Tactics): Attrs {
   const base = age <= 24 ? 1.5 : age <= 29 ? 0.8 : 0.3;
   const k = INTENSITY[t.intensity].dev * (1 + 0.15 * (facilities - 3)) * staff;
   const out = { ...a };
-  const keys = t.focus === 'equilibrado' ? ATTRS.filter((x) => x.group !== 'men').map((x) => x.key) : FOCUS_ATTRS[t.focus];
+  const f = focusAttrs(t, tactics);
   const amount = t.focus === 'equilibrado' ? 0.4 * (base / 1.5) * k : base * k;
   // Redondeo al azar para que 0,4 puntos no se pierdan: 40 % de probabilidad de +1.
-  for (const key of keys) out[key] = Math.max(1, Math.min(99, out[key] + Math.floor(amount) + (rng.next() < amount - Math.floor(amount) ? 1 : 0)));
+  const add = (key: AttrKey, x: number) => { out[key] = Math.max(1, Math.min(99, out[key] + Math.floor(x) + (rng.next() < x - Math.floor(x) ? 1 : 0))); };
+  for (const key of f.main) add(key, amount);
+  if (f.rest > 0) for (const x of ATTRS) if (x.group !== 'men' && !f.main.includes(x.key)) add(x.key, amount * f.rest);
   return out;
 }
 export function ovrOf(a: Attrs, pos: Pos, height: number) {

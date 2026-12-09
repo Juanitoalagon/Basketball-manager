@@ -12,9 +12,12 @@ import { dateOfDay, leagueRoundPlayed } from './calendar';
 import { expectedRole } from './club';
 import { archetype, archetypes } from './archetype';
 import { cupoCounts, getTraining, groupStandings, scoutNoise, upgradeCost } from './world';
+import { ROUNDS_V3, phase2Groups, roundNameV3 } from './europe';
+import { euroV3 } from './calendar';
 import { type League, type Line, type TeamTotals, winsAdded, astPct, drtg, efg, fourFactors, ortg, pace, pir, rebPct, tovPct, ts, usg, winShares } from './stats';
 import { type FormGame, expPirPerMin, formReasons } from './rotation';
 import { unitBonusOf } from './scouting';
+import { tiesOf } from './legends';
 
 /** Fase de una competición; 'all' suma todas (útil en Copa y Europa). */
 export type Stage = 'regular' | 'playoffs' | 'copa' | 'grupos' | 'eliminatoria' | 'all';
@@ -392,6 +395,8 @@ export function playerDetail(db: Db, id: number) {
     career,
     moves,
     gameLog,
+    /** v0.17: vínculos con clubes (leyenda o exjugador). */
+    ties: tiesOf(db, id),
     /** v0.16: por qué está en esa forma. */
     formWhy: formReasons(gameLog as unknown as FormGame[], current.ovr, Number(p.form ?? 0), {
       fatigue: Number(p.fatigue ?? 0), morale: Number(p.morale ?? 60), pos1: String(p.pos1),
@@ -513,7 +518,20 @@ export function competitionView(db: Db, season: number, comp: number) {
     [season, comp],
   );
   const series = playoffs(db, season, comp).map((s) => ({ ...s, games: games.filter((g) => g.series_id === s.id) }));
-  return { comp, info: COMP_INFO[comp]!, groups, series, champion };
+  // v0.17: formato real (rondas con nombre, grupos de octavos de la Champions y cortes de cada clasificación).
+  const v3 = comp >= 4 && euroV3(season);
+  const g2 = v3 ? phase2Groups(db, season, comp) : null;
+  if (g2) for (const k of Object.keys(g2)) groups[k] = groupStandings(db, season, comp, k);
+  const nRounds = v3 ? ROUNDS_V3[comp]! : 3;
+  const rounds = Array.from({ length: nRounds }, (_, i) => ({ round: i + 1, name: v3 ? roundNameV3(comp, i + 1) : (['Cuartos', 'Semifinales', 'Final'][i] ?? '') }));
+  const cut = (g: string) => (!v3 ? { ok: 4, mid: 0 } : comp === 4 ? { ok: 6, mid: 10 } : comp === 5 ? { ok: 4, mid: 0 } : g >= 'I' ? { ok: 2, mid: 0 } : { ok: 1, mid: 3 });
+  const cuts = Object.fromEntries(Object.keys(groups).map((g) => [g, cut(g)]));
+  const desc = !v3 ? null : comp === 4
+    ? 'Liga de 20 a doble vuelta (38 jornadas, martes y jueves). Del 1º al 6º, a cuartos; del 7º al 10º, play-in. Cuartos al mejor de 5 y Final Four a partido único.'
+    : comp === 5
+      ? '32 equipos en 4 grupos de 8 a doble vuelta (14 jornadas). Los 4 primeros de cada grupo, a octavos. Octavos, cuartos, semifinales y final al mejor de 3.'
+      : '32 equipos en 8 grupos de 4 (6 jornadas). Los primeros, directos a los grupos de octavos (I-L); segundos y terceros, play-in al mejor de 3. Los 2 primeros de cada grupo de octavos, a cuartos (al mejor de 3) y Final Four.';
+  return { comp, info: COMP_INFO[comp]!, groups, series, champion, rounds, cuts, desc };
 }
 
 /** Competiciones en las que juega un club esta temporada (para el selector de Liga y la portada). */

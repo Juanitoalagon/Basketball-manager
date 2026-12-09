@@ -5,6 +5,7 @@
  * táctica (ritmo, sistema de ataque, defensa y presión, espaciado y plan de tiro): cada estilo pesa más o menos, y el
  * encaje de un jugador con tu estilo es la media de sus notas con esos pesos.
  */
+import type { AttrKey } from './attributes';
 import { type Attrs } from './attributes';
 import { type Tactics } from './engine';
 import { actionFit } from './actions';
@@ -85,4 +86,22 @@ export function styleFit(s: Record<StyleKey, number>, w: Record<StyleKey, number
     /** Sus dos estilos más marcados (respecto a su media), pida o no tu club. */
     own: [...STYLE_KEYS].sort((a, b) => s[b] - s[a]).slice(0, 2),
   };
+}
+
+/** v0.17: atributos que trabaja el entrenamiento de cada estilo. */
+export const STYLE_ATTRS: Record<StyleKey, AttrKey[]> = {
+  correr: ['spd', 'agi', 'sta', 'fin', 'hdl'],
+  triples: ['sht3', 'offb', 'iq', 'ft'],
+  presion: ['spd', 'agi', 'stl', 'perd', 'sta', 'ant'],
+  pnr: ['hdl', 'pas', 'vis', 'fin', 'sht2'],
+  interior: ['post', 'str', 'fin', 'oreb', 'dreb'],
+  movimiento: ['pas', 'iq', 'offb', 'vis'],
+  defensa: ['perd', 'intd', 'hlpd', 'ant', 'disc', 'blk'],
+  creacion: ['cre', 'hdl', 'drive', 'sht2'],
+};
+/** Los atributos de tu estilo (los 3 estilos que más pesan en tu táctica). */
+export function clubStyleAttrs(t: Tactics | undefined): AttrKey[] {
+  const w = clubStyleWeights(t);
+  const top = [...STYLE_KEYS].sort((a, b) => w[b] - w[a]).slice(0, 3).filter((k) => w[k] > 0.5);
+  return [...new Set((top.length ? top : (['movimiento', 'defensa'] as StyleKey[])).flatMap((k) => STYLE_ATTRS[k]))];
 }
