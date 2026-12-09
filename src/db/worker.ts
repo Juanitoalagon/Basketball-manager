@@ -21,6 +21,7 @@ import * as CL from '../core/club';
 import { rebalanceYouth, setupWorld } from '../core/world';
 import { migrateCalendar } from '../core/calendar';
 import * as M from '../core/market';
+import * as EN from '../core/entities';
 import { projection } from '../core/projection';
 import { COMP, loadTeam, seasonSetup, advanceDay, chooseClub, createUniverse, getUniverse, prepareLive, setLineup, startNewSeason, standings, type DayReport } from '../core/season';
 import { simulateGame, type Intervention } from '../core/engine';
@@ -254,8 +255,10 @@ async function advance(mode: 'day' | 'mine' | 'week' | 'regular' | 'season'): Pr
     if (r.stage === 'regular') leagueDays++;
     if (mode === 'week' && leagueDays >= 5) break;
     const u = getUniverse(db)!;
-    if (mode === 'regular' && (u.phase !== startPhase || r.stage !== 'regular')) break;
-    if (mode === 'regular' && !db.rows("SELECT 1 FROM game WHERE season = ? AND status = 'pendiente' AND stage = 'regular' LIMIT 1", [u.game_season]).length) break;
+    // v0.16: «Hasta los playoffs» sigue hasta que empiezan (antes paraba en cualquier día sin partidos de liga,
+    // p. ej. un día solo de competición europea).
+    if (mode === 'regular' && u.phase !== startPhase) break;
+    if (mode === 'regular' && !db.rows("SELECT 1 FROM game WHERE season = ? AND status = 'pendiente' LIMIT 1", [u.game_season]).length) break;
     await new Promise((res) => setTimeout(res, 0));
   }
   return { reports, cancelled: cancelRequested };
@@ -396,7 +399,8 @@ const ops: Record<string, (a: any) => unknown> = {
   allPlayers: () => Q.allPlayers(db),
   office: ({ clubId }: { clubId: number }) => Q.office(db, clubId),
   preview: ({ gameId }: { gameId?: number }) => Q.preview(db, gameId),
-  setTactics: ({ clubId, tactics }: { clubId: number; tactics: Tactics }) => {
+  setTactics: ({ clubId: cid, tactics }: { clubId?: number; tactics: Tactics }) => {
+    const clubId = cid ?? getUniverse(db)!.user_club_id!;
     transaction(db, () => {
       db.exec('INSERT OR REPLACE INTO tactics (club_id, data) VALUES (?,?)', [clubId, JSON.stringify(tactics)]);
       bumpRevision(db);
@@ -461,6 +465,7 @@ const ops: Record<string, (a: any) => unknown> = {
   recallLoan: ({ id }: { id: number }) => CL.recallLoan(db, id),
   loans: ({ clubId }: { clubId: number }) => CL.loansOf(db, clubId),
   precontracts: ({ clubId }: { clubId: number }) => M.precontractView(db, clubId),
+  signTemporary: ({ clubId, id, salary, days }: { clubId: number; id: number; salary: number; days: number }) => M.signTemporary(db, clubId, id, salary, days),
   signPrecontract: ({ clubId, id, salary, years }: { clubId: number; id: number; salary: number; years: number }) => M.signPrecontract(db, clubId, id, salary, years),
   cancelPrecontract: ({ clubId, id }: { clubId: number; id: number }) => M.cancelPrecontract(db, clubId, id),
   training: ({ clubId }: { clubId: number }) => CL.trainingOverview(db, clubId),
@@ -472,7 +477,10 @@ const ops: Record<string, (a: any) => unknown> = {
   },
   money: ({ clubId }: { clubId: number }) => {
     const c = db.rows<{ cash: number; budget: number; budget_extra: number }>('SELECT cash, budget, budget_extra FROM club WHERE id = ?', [clubId])[0]!;
-    return { cash: c.cash, budget: c.budget, extra: c.budget_extra, payroll: M.payroll(db, clubId) };
+    const u = getUniverse(db)!;
+    // v0.16: en verano (temporada terminada), lo de la temporada que viene.
+    if (u.phase === 'fin') { const nm = M.nextSeasonMoney(db, clubId); return { cash: c.cash, budget: nm.budget, extra: 0, payroll: nm.payroll, next: true }; }
+    return { cash: c.cash, budget: c.budget, extra: c.budget_extra, payroll: M.payroll(db, clubId), next: false };
   },
   moveCash: ({ clubId, amount }: { clubId: number; amount: number }) => M.moveCash(db, clubId, amount),
   awards: ({ season }: { season?: number }) => {
@@ -488,6 +496,9 @@ const ops: Record<string, (a: any) => unknown> = {
   respondOffer: ({ id, action, ask }: { id: number; action: 'aceptar' | 'rechazar' | 'subir'; ask?: number }) => TR.respondOffer(db, id, action, ask),
   tradeValue: (p: TR.TradeProposal) => TR.tradeValue(db, p),
   proposeTrade: (p: TR.TradeProposal) => TR.proposeTrade(db, p),
+  tradeSearch: ({ id }: { id: number }) => TR.tradeSearch(db, id),
+  originalClubName: ({ clubId }: { clubId: number }) => ORG.originalClubName(db, clubId),
+  restoreClubName: ({ clubId }: { clubId: number }) => transaction(db, () => { const n = ORG.restoreClubName(db, clubId); bumpRevision(db); return n; }),
   sell: ({ id, toClub }: { id: number; toClub: number }) => M.sellPlayer(db, id, toClub),
   release: ({ id }: { id: number }) => M.releasePlayer(db, id),
   renew: ({ id, salary, years, clause, promise }: { id: number; salary: number; years: number; clause?: number | null; promise?: PromiseTerms | null }) => M.renewPlayer(db, id, salary, years, clause ?? null, promise ?? null),
@@ -504,6 +515,8 @@ const ops: Record<string, (a: any) => unknown> = {
   teamActions: ({ clubId }: { clubId: number }) => C.teamActions(db, clubId),
   suggestions: ({ clubId, f }: { clubId: number; f?: AD.SuggestFilters }) => AD.marketSuggestions(db, clubId, f ?? {}),
   playerStyle: ({ id }: { id: number }) => AD.playerStyle(db, id),
+  myStyleWeights: () => AD.myStyleWeights(db),
+  entities: ({ texts }: { texts: string[] }) => EN.entitiesIn(db, texts),
   talk: ({ id, kind }: { id: number; kind: PR.TalkKind }) => PR.talkToPlayer(db, id, kind),
   request: ({ id, action, minutes }: { id: number; action: 'vender' | 'prometer' | 'hablar' | 'quitar'; minutes?: number }) => PR.handleRequest(db, id, action, minutes),
   clubs: () => Q.listClubs(db),
@@ -513,7 +526,7 @@ const ops: Record<string, (a: any) => unknown> = {
   },
   home: () => Q.home(db),
   lineup: ({ clubId }: { clubId: number }) => Q.lineup(db, clubId),
-  tactics: ({ clubId }: { clubId: number }) => Q.tactics(db, clubId),
+  tactics: ({ clubId }: { clubId?: number }) => Q.tactics(db, clubId ?? getUniverse(db)!.user_club_id!),
   fits: ({ clubId }: { clubId: number }) => CL.systemFits(loadTeam(db, clubId, getUniverse(db)!.game_season).players),
   setLineup: ({ clubId, starters, roles, shoot, tactics, minutes, posMinutes }: { clubId: number; starters: (number | null)[]; roles: Record<number, Role>; shoot: Record<number, Level>; tactics?: Tactics; minutes?: Record<number, number | null>; posMinutes?: Record<number, Partial<Record<'PG' | 'SG' | 'SF' | 'PF' | 'C', number>> | null> }) => {
     setLineup(db, clubId, starters, roles, shoot, tactics, minutes ?? {}, posMinutes ?? {});
