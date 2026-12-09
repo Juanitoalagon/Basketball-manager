@@ -147,6 +147,10 @@ describe('v0.16: mercado', () => {
     const cost = m.tempCosts.find((t) => t.days === 14)!.cost;
     expect(cost).toBe(tempCost(m.need, 14));
     expect(cost).toBeLessThan(m.need * 0.15);
+    // v0.17: Ejim llega a Zaragoza (16 en plantilla); deja un hueco.
+    const last = db.rows<{ id: number }>('SELECT p.id FROM player p JOIN player_attributes a ON a.player_id = p.id AND a.season = 2026 WHERE p.club_id = ? ORDER BY a.ovr ASC LIMIT 1', [zar])[0]!.id;
+    db.exec('UPDATE player SET club_id = NULL WHERE id = ?', [last]);
+    db.exec('DELETE FROM contract WHERE player_id = ?', [last]);
     const r = signTemporary(db, zar, fa.id, cost + 5_000, 14);
     expect(r.ok).toBe(true);
     const k = db.rows<{ until_date: string | null; club_id: number }>('SELECT until_date, club_id FROM contract WHERE player_id = ?', [fa.id])[0]!;

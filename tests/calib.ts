@@ -26,7 +26,7 @@ export const TARGETS: Record<string, [number, number]> = {
   blk: [2.3, 3.1],
   pf: [20, 23],
   homeWin: [0.54, 0.66],
-  otRate: [0.02, 0.09],
+  otRate: [0.012, 0.09], // v0.17: con 1500 partidos, un 3 % de prórrogas baila ±1 punto
   starterMin: [23, 29],
   topMin: [27, 33],
 };

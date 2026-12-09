@@ -40,8 +40,11 @@ describe('partido en directo y guardado', () => {
     createUniverse(db, { name: 'L2', seed: 21, id: 'l2' });
     chooseClub(db, 3);
     for (let k = 0; k < 6; k++) advanceDay(db);
-    for (let k = 0; k < 4; k++) {
-      const live = prepareLive(db)!;
+    for (let k = 0, n = 0; n < 4 && k < 30; k++) {
+      // v0.17: hay días de Europa en los que tu equipo no juega.
+      const live = prepareLive(db);
+      if (!live) { advanceDay(db); continue; }
+      n++;
       const seen = simulateGame(live.home, live.away, live.seed, { pbp: true, timeline: true, interventions: [] });
       advanceDay(db, { interventions: [], liveGameId: live.game.id, liveTeams: { home: live.home, away: live.away, seed: live.seed } });
       const g = db.rows<{ home_pts: number; away_pts: number }>('SELECT home_pts, away_pts FROM game WHERE id = ?', [live.game.id])[0]!;

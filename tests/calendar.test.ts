@@ -3,7 +3,8 @@ import sqlite3InitModule from '@sqlite.org/sqlite-wasm';
 import { wrapDb } from '../src/db/adapter';
 import { migrate, setSetting } from '../src/core/schema';
 import { advanceDay, chooseClub, createUniverse } from '../src/core/season';
-import { migrateCalendar, seasonCalendar } from '../src/core/calendar';
+import { migrateCalendar, seasonCalendar, setEuroV3From } from '../src/core/calendar';
+import { scheduleEurope } from '../src/core/world';
 
 describe('calendario', () => {
   it('fechas ordenadas, sin choques y con la Copa en su semana', () => {
@@ -25,6 +26,12 @@ describe('calendario', () => {
     const db = wrapDb(new (sqlite3 as any).oo1.DB(':memory:'));
     migrate(db);
     createUniverse(db, { name: 'C', seed: 5, id: 'c' });
+    // Partida antigua: formato europeo de antes de la v0.17.
+    db.exec("DELETE FROM game WHERE competition_id BETWEEN 4 AND 6");
+    db.exec('DELETE FROM comp_group');
+    setSetting(db, 'euro.v3from', '2099');
+    setEuroV3From(2099);
+    scheduleEurope(db, 2026, 5);
     chooseClub(db, 3);
     // Simula el calendario viejo: liga en el día = jornada y Europa en días pares.
     db.exec("UPDATE game SET day = round WHERE stage = 'regular' AND competition_id <= 2");

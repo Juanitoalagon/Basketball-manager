@@ -29,7 +29,9 @@ describe('cupos', () => {
     expect(cupoOf('FR')).toBe('COM');
     expect(cupoOf('UE')).toBe('COM');
     expect(cupoOf('US')).toBe('EXT');
-    expect(cupoOf('RS')).toBe('EXT');
+    // v0.17: Serbia es FIBA Europa (cuenta como comunitario); Rusia, no.
+    expect(cupoOf('RS')).toBe('COM');
+    expect(cupoOf('RU')).toBe('EXT');
   });
   it('deja fichar un tercer extracomunitario, pero en la liga solo se convocan dos', () => {
     // Forzamos dos extracomunitarios en la plantilla.

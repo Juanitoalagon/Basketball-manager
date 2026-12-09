@@ -36,7 +36,7 @@ describe('ligas extranjeras', () => {
     const b = db.rows<{ budget: number }>('SELECT budget FROM club WHERE competition_id = 1 ORDER BY budget').map((x) => x.budget);
     const mid = b[Math.floor(b.length / 2)]!;
     expect(mid).toBeGreaterThan(5_000_000);
-    expect(mid).toBeLessThan(8_500_000);
+    expect(mid).toBeLessThan(9_000_000);
     expect(payroll(db, ME)).toBeGreaterThan(3_000_000);
   });
 

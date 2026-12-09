@@ -49,7 +49,8 @@ describe('importador de SuperManagerLab', () => {
     const s = realSummary(db, db.rows<{ id: number }>("SELECT id FROM player WHERE name = 'Nombre Jugador00'")[0]!.id);
     expect(s.seasons.length).toBe(2);
     chooseClub(db, 1);
-    advanceDay(db); // con dos clubes reales, la jornada 1 tiene un partido ACB y nueve FEB
+    // con dos clubes reales, la jornada 1 tiene un partido ACB y nueve FEB (v0.17: antes puede haber días de Europa)
+    for (let k = 0; k < 6 && one("SELECT COUNT(*) FROM game WHERE status = 'jugado' AND competition_id <= 2") === 0; k++) advanceDay(db);
     expect(one("SELECT COUNT(*) FROM game WHERE status = 'jugado' AND competition_id <= 2")).toBe(10);
     // Lo simulado no toca lo real.
     expect(one('SELECT COUNT(*) FROM real_game_line')).toBe(24 * 3 + 1);

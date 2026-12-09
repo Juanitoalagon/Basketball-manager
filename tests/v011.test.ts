@@ -105,7 +105,8 @@ describe('v0.11', () => {
     }
     expect(pts / g / 2).toBeGreaterThan(76);
     // v0.15: con 60 partidos (antes 24) y tope 92: las plantillas reales anotan algo más que el banco (ver ROADMAP).
-    expect(pts / g / 2).toBeLessThan(92);
+    // v0.17: la ACB 2026-27 va a 92,5 puntos por equipo (basketball-reference, 2-12-2026; ver calib.ts).
+    expect(pts / g / 2).toBeLessThan(94);
     expect(poss / g / 2).toBeLessThan(77);
   }, 300_000);
 });
