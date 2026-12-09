@@ -11,12 +11,12 @@
  * 36 minutos) solo dan forma a los atributos: más tiro de tres a quien lo mete, más rebote a quien rebotea, etc.
  * v0.11: la media del paquete ya está en la escala del juego (antes se restaban 2 puntos).
  */
-import { ATTRS, type Attrs, type NewPlayer, type Pos, generatePlayer, makePotential, overall } from './attributes';
+import { ATTRS, ATTR_KEYS, type AttrKey, type Attrs, type NewPlayer, type Pos, generatePlayer, makePotential, overall } from './attributes';
 import { cupoOf } from './names';
 import { Rng } from './rng';
-import type { Db } from './schema';
+import { type Db, getSetting, setSetting } from './schema';
 import { insertPlayer, freeNumber } from './season';
-import { ACB_ROSTERS, ACB_ROW_SOURCES, ACB_SOURCE, type RealProf, type RealRow } from '../data/acb2026';
+import { ACB_ROSTERS, ACB_ROW_SOURCES, ACB_SOURCE, USER_TWEAKS, USER_TWEAKS_V016, type RealProf, type RealRow } from '../data/acb2026';
 import { FREE_AGENTS, FREE_AGENTS_SOURCE, FREE_ROW_SOURCES, WORLD_ROSTERS, WORLD_SOURCE } from '../data/world2026';
 /** Fuente propia de algunos jugadores (fichajes y agentes libres comprobados aparte). */
 const ROW_SOURCES: Record<string, string> = { ...ACB_ROW_SOURCES, ...FREE_ROW_SOURCES };
@@ -99,6 +99,33 @@ export function applyProfile(a: Attrs, pos: Pos, pr: RealProf): void {
   bump(['cre', 'drive'], clamp((pr.p - e.p) * 0.6, -8, 8));
 }
 
+/**
+ * Ajuste fino: deja la media del jugador exactamente en la del paquete moviendo los atributos que no se han fijado.
+ * Pasos amortiguados (la media no es lineal cerca de 99) y nos quedamos con el intento más cercano.
+ */
+export function fitAttrs(attrs: Attrs, pos1: Pos, height: number, target: number, keep: Set<string>): Attrs {
+  const a0 = { ...attrs };
+  let best = { ...a0 };
+  let bestErr = Infinity;
+  for (let it = 0; it < 16; it++) {
+    const d = target - overall(a0, pos1, height);
+    if (Math.abs(d) < bestErr) { bestErr = Math.abs(d); best = { ...a0 }; }
+    if (!d) break;
+    const step = Math.sign(d) * Math.max(1, Math.round(Math.abs(d) * 0.6));
+    // Cerca del objetivo se mueven solo algunos atributos para no pasarse.
+    const fine = Math.abs(d) <= 2;
+    ATTRS.forEach((a, i) => {
+      if (a.group === 'men' || keep.has(a.key) || (fine && i % 3 !== it % 3)) return;
+      a0[a.key] = Math.max(1, Math.min(99, a0[a.key] + step));
+    });
+  }
+  return best;
+}
+
+/** Un atributo ajustado por el usuario: media + v (y al menos 3 más, o 3 menos, que antes). */
+const tweakAttr = (cur: number, target: number, v: number) =>
+  Math.max(1, Math.min(99, v >= 0 ? Math.max(cur + 3, target + v) : Math.min(cur - 3, target + v)));
+
 const EST_LABEL: Record<string, string> = { h: 'altura', n: 'nacionalidad', a: 'edad', p: 'puesto' };
 /** Crea la plantilla real de un club. Devuelve cuántos jugadores ha creado. */
 export function insertRealRoster(db: Db, rng: Rng, clubId: number | null, rows: RealRow[], season: number, used: Set<string>, source: string): number {
@@ -117,24 +144,10 @@ export function insertRealRoster(db: Db, rng: Rng, clubId: number | null, rows: 
         keep.add(k);
       }
     }
-    // Ajuste fino: la media del jugador es exactamente la del paquete.
-    // Pasos amortiguados (la media no es lineal cerca de 99) y nos quedamos con el intento más cercano.
-    let best = { ...np.attrs };
-    let bestErr = Infinity;
-    for (let it = 0; it < 16; it++) {
-      np.ovr = overall(np.attrs, np.pos1, np.heightCm);
-      const d = target - np.ovr;
-      if (Math.abs(d) < bestErr) { bestErr = Math.abs(d); best = { ...np.attrs }; }
-      if (!d) break;
-      const step = Math.sign(d) * Math.max(1, Math.round(Math.abs(d) * 0.6));
-      // Cerca del objetivo se mueven solo algunos atributos para no pasarse.
-      const fine = Math.abs(d) <= 2;
-      ATTRS.forEach((a, i) => {
-        if (a.group === 'men' || keep.has(a.key) || (fine && i % 3 !== it % 3)) return;
-        np.attrs[a.key] = Math.max(1, Math.min(99, np.attrs[a.key] + step));
-      });
-    }
-    np.attrs = best;
+    np.attrs = fitAttrs(np.attrs, np.pos1, np.heightCm, target, keep);
+    // v0.15: perfil indicado por el usuario (más creación, más pase, más defensa, más tiro…). Se aplica después del
+    // ajuste: su media sube o baja con esos cambios (el usuario dice que es mejor o peor en eso que lo que da la media).
+    for (const [k, v] of Object.entries(USER_TWEAKS[name]?.attrs ?? {})) np.attrs[k as AttrKey] = tweakAttr(np.attrs[k as AttrKey], target, v);
     np.ovr = overall(np.attrs, np.pos1, np.heightCm);
     Object.assign(np, makePotential(rng, np.ovr, age));
     // Jugadores reales: sin «joyas» al azar; el margen de crecimiento depende solo de la edad.
@@ -195,3 +208,67 @@ export function exportPack(db: Db): RosterPack {
   return { source: 'Exportado de Basketball Manager', date: new Date().toISOString().slice(0, 10), clubs };
 }
 void Rng;
+
+/**
+ * v0.14: correcciones de datos reales para partidas ya empezadas en 2026-27 con el mundo real (una sola vez):
+ * añade los agentes libres reales nuevos que falten (los gemelos Díaz Graham) y pone la nacionalidad española,
+ * con su fuente, a Aday Mara y Baba Miller (estaba estimada).
+ */
+export function applyDataFixes(db: Db): void {
+  applyUserTweaks(db);
+  if (getSetting(db, 'datafix.v014')) return;
+  const u = db.rows<{ s: number; seed: number }>('SELECT game_season AS s, seed FROM universe')[0];
+  if (!u) return;
+  setSetting(db, 'datafix.v014', '1');
+  if (u.s !== 2026 || !db.rows("SELECT 1 FROM player WHERE origin = 'real' AND name = 'Vincent Poirier'").length) return;
+  const used = new Set(db.rows<{ name: string }>('SELECT name FROM player').map((p) => p.name));
+  const fresh = FREE_AGENTS.filter((r) => !used.has(r[1]) && FREE_ROW_SOURCES[r[1]]);
+  if (fresh.length) insertRealRoster(db, new Rng(u.seed ^ 0x140), null, fresh, u.s, used, FREE_AGENTS_SOURCE);
+  for (const name of ['Aday Mara', 'Baba Miller']) {
+    const p = db.rows<{ id: number; nationality: string; ext_ids: string | null; estimated: string | null }>("SELECT id, nationality, ext_ids, estimated FROM player WHERE name = ? AND origin = 'real'", [name])[0];
+    if (!p || p.nationality === 'ES') continue;
+    const ext = p.ext_ids ? (JSON.parse(p.ext_ids) as Record<string, unknown>) : {};
+    const est = p.estimated ? (JSON.parse(p.estimated) as string[]).filter((x) => x !== 'nacionalidad') : [];
+    db.exec('UPDATE player SET nationality = ?, ext_ids = ?, estimated = ? WHERE id = ?', ['ES', JSON.stringify({ ...ext, fuente: ROW_SOURCES[name] }), JSON.stringify(est), p.id]);
+  }
+}
+
+
+/**
+ * v0.15: en partidas ya empezadas con jugadores reales, aplica una vez los ajustes de puesto y perfil que indicó el
+ * usuario (USER_TWEAKS): cambia esos atributos (su media se recalcula) y lo apunta en su ficha.
+ */
+export function applyUserTweaks(db: Db): void {
+  const u = db.rows<{ s: number }>('SELECT game_season AS s FROM universe')[0];
+  if (!u) return;
+  const tweak = (name: string, attrsTw: Record<string, number>, pos: { pos1?: Pos; pos2?: Pos | null }, skipIf: string) => {
+    const p = db.rows<Record<string, unknown>>(
+      "SELECT p.id, p.pos1, p.pos2, p.height_cm, p.ext_ids, a.* FROM player p JOIN player_attributes a ON a.player_id = p.id AND a.season = ? WHERE p.name = ? AND p.origin = 'real' AND p.retired = 0",
+      [u.s, name],
+    )[0];
+    if (!p) return;
+    const ext = p.ext_ids ? (JSON.parse(String(p.ext_ids)) as Record<string, unknown>) : {};
+    // Creado ya con estos ajustes (partida nueva): no se aplican dos veces.
+    if (String(ext.fuente ?? '').includes(skipIf)) return;
+    const attrs = Object.fromEntries(ATTR_KEYS.map((k) => [k, Number(p[k])])) as Attrs;
+    const target = Number(p.ovr);
+    const pos1 = (pos.pos1 ?? p.pos1) as Pos;
+    const pos2 = pos.pos2 === undefined ? ((p.pos2 as Pos | null) ?? null) : pos.pos2;
+    for (const [k, v] of Object.entries(attrsTw)) attrs[k as AttrKey] = tweakAttr(attrs[k as AttrKey], target, v);
+    db.exec(`UPDATE player_attributes SET ${ATTR_KEYS.map((k) => `${k} = ?`).join(', ')}, ovr = ? WHERE player_id = ? AND season = ?`,
+      [...ATTR_KEYS.map((k) => attrs[k]), overall(attrs, pos1, Number(p.height_cm)), Number(p.id), u.s]);
+    db.exec('UPDATE player SET pos1 = ?, pos2 = ?, ext_ids = ? WHERE id = ?', [pos1, pos2, JSON.stringify({ ...ext, fuente: ROW_SOURCES[name] ?? ext.fuente }), Number(p.id)]);
+  };
+  if (!getSetting(db, 'datafix.v015')) {
+    setSetting(db, 'datafix.v015', '1');
+    for (const [name, tw] of Object.entries(USER_TWEAKS)) {
+      // Todos los ajustes (también los de la 0.16): su ficha queda con la fuente nueva y abajo ya no se repiten.
+      tweak(name, tw.attrs ?? {}, { pos1: tw.pos1, pos2: tw.pos2 }, 'criterio del usuario');
+    }
+  }
+  // v0.16: Miguel González, algo más de tiro exterior.
+  if (!getSetting(db, 'datafix.v016')) {
+    setSetting(db, 'datafix.v016', '1');
+    for (const [name, at] of Object.entries(USER_TWEAKS_V016)) tweak(name, at, {}, '6-12-2026');
+  }
+}

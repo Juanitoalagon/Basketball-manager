@@ -1,8 +1,8 @@
 /** Decisiones del entrenador sobre jugadores concretos: tendencias y posición. */
 import { ATTR_KEYS, type Attrs, POSITIONS, type Pos, overall } from './attributes';
-import { TEND_KEYS, type TendKey, naturalTendencies } from './engine';
+import { TEND_KEYS, type TendKey, actionSystemBoost, naturalTendencies } from './engine';
 import { type Db, bumpRevision, transaction } from './schema';
-import { getUniverse } from './season';
+import { getUniverse, loadTeam } from './season';
 import { ACTION_KEYS, type ActionKey, actionFit, autoActions, resolveActions } from './actions';
 
 function attrsOf(db: Db, id: number, season: number): { attrs: Attrs; height: number; pos1: Pos; pos2: Pos | null; club_id: number | null } {
@@ -99,5 +99,10 @@ export function teamActions(db: Db, clubId: number) {
     'SELECT p.id, p.name, p.pos1, p.pos2, a.ovr FROM player p JOIN player_attributes a ON a.player_id = p.id AND a.season = ? WHERE p.club_id = ? AND p.retired = 0 ORDER BY a.ovr DESC',
     [u.game_season, clubId],
   );
-  return ids.map((r) => ({ ...r, ...playerActions(db, r.id) }));
+  // v0.16: si cada acción encaja con tu sistema de ataque (y tu espaciado): 1 encaja, −1 lo frena, 0 neutra.
+  const tac = loadTeam(db, clubId, u.game_season).tactics;
+  return ids.map((r) => {
+    const a = playerActions(db, r.id);
+    return { ...r, ...a, sys: a.effective.map((k) => { const m = actionSystemBoost(tac, k); return m >= 1.1 ? 1 : m <= 0.85 ? -1 : 0; }) };
+  });
 }

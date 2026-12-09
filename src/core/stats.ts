@@ -135,3 +135,11 @@ export function winShares(players: (Line & { id: number })[], t: TeamTotals, lg:
   });
   return out;
 }
+
+/** v0.16: suma de varias líneas (p. ej. toda la temporada de un jugador que cambió de club o jugó varias competiciones). */
+export const LINE_KEYS = ['gp', 'sec', 'pts', 'fgm2', 'fga2', 'fgm3', 'fga3', 'ftm', 'fta', 'orb', 'drb', 'ast', 'stl', 'blk', 'tov', 'pf', 'fd', 'blka', 'pm', 'dfga', 'dfgm'] as const;
+export function sumLines(ls: Line[]): Line {
+  const o = Object.fromEntries(LINE_KEYS.map((k) => [k, 0])) as unknown as Line;
+  for (const l of ls) for (const k of LINE_KEYS) (o as unknown as Record<string, number>)[k] += Number((l as unknown as Record<string, number>)[k] ?? 0);
+  return o;
+}

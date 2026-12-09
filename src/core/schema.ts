@@ -5,7 +5,7 @@ import { ATTR_KEYS } from './attributes';
  * Regla: nunca se edita una migración ya publicada; se añade otra al final.
  */
 
-export const APP_VERSION = '0.15.1';
+export const APP_VERSION = '0.16.0';
 export const FORMAT_VERSION = 1;
 /** Hasta la fase 3 no hay motor real: los partidos de prueba son sintéticos. */
 export const ENGINE_VERSION = '0.1';
@@ -436,6 +436,15 @@ MIGRATIONS.push({
       uses INTEGER NOT NULL DEFAULT 0, pts INTEGER NOT NULL DEFAULT 0,
       PRIMARY KEY (player_id, season, club_id, action)
     ) WITHOUT ROWID;
+  `,
+});
+
+MIGRATIONS.push({
+  version: 15,
+  name: 'retiradas anunciadas y contratos temporales',
+  sql: `
+    ALTER TABLE player ADD COLUMN retiring INTEGER;       -- temporada al final de la cual se retira (anunciado)
+    ALTER TABLE contract ADD COLUMN until_date TEXT;      -- contrato temporal: fecha en que termina
   `,
 });
 

@@ -4,8 +4,9 @@
  * Promesa: al fichar o renovar le prometes un papel (titular, rotación o unos minutos). A cambio pide menos:
  *   titular (25 min) −10 %, rotación (17 min) −5 %, minutos N: −10 % con 25 o más, −5 % con 17 o más, −2 % con 10 o más.
  * Tras cada partido se miran sus minutos de los últimos 5: si juega 4 o más por debajo de lo prometido,
- * suma un aviso (y −3 de moral); si cumple, se le quita uno. Con 5 avisos la promesa está rota: −15 de moral,
- * pide salir y ya no se cree tus promesas (no hay rebaja con él).
+ * suma un aviso (y −3 de moral) si además su media de la temporada en tu club está 3 o más por debajo (v0.16); si
+ * cumple, se le quita uno. Con 5 avisos la promesa está rota: −15 de moral,
+ * pide salir y ya no se cree tus promesas (no hay rebaja con él) hasta que pase la temporada siguiente (v0.16).
  *
  * Petición de salida: 8 partidos seguidos con la moral por debajo de 35 (o una promesa rota).
  * Mientras quiere salir rinde algo menos (−3 en todos sus atributos). Opciones: ponerlo en venta (le llegan más
@@ -62,7 +63,11 @@ export function reviewPromises(db: Db, clubId: number, mins: Map<number, number>
   )) {
     if (p.broken || p.season !== u.game_season || injured.has(p.player_id)) continue;
     const got = mins.get(p.player_id) ?? 0;
-    if (got < p.minutes - 4) {
+    // v0.16: cuenta su media de la temporada en tu club, no solo los últimos partidos: un par de partidos con menos
+    // minutos no le enfadan si en la temporada está cumpliendo.
+    const ss = db.rows<{ sec: number | null; gp: number | null }>("SELECT SUM(sec) AS sec, SUM(gp) AS gp FROM player_season_stats WHERE player_id = ? AND club_id = ? AND season = ? AND source = 'sim'", [p.player_id, clubId, u.game_season])[0];
+    const seasonAvg = ss?.gp ? Number(ss.sec) / 60 / Number(ss.gp) : got;
+    if (got < p.minutes - 4 && seasonAvg < p.minutes - 3) {
       const strikes = p.strikes + 1;
       if (strikes >= 5) {
         db.exec('UPDATE promise SET strikes = ?, broken = 1 WHERE player_id = ?', [strikes, p.player_id]);

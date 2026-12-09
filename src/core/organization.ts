@@ -17,6 +17,7 @@
  * baratas. Suma (afición − 50)/50 · 0,2 a la ocupación y hasta ±0,03 de logit en casa. Cada verano vuelve un 20 %
  * hacia la reputación del club.
  */
+import { REAL_CLUBS } from './names';
 import { type Db, bumpRevision, transaction } from './schema';
 import { Rng, mixSeed } from './rng';
 import { getUniverse } from './season';
@@ -149,7 +150,8 @@ export function evolveWorld(db: Db, oldSeason: number, newSeason: number, seed: 
     db.exec('UPDATE club SET reputation = ?, fans = ? WHERE id = ?', [rep, fans, c.id]);
     // Patrocinador nuevo.
     const base = c.base_name ?? BASE[c.short];
-    if (c.country === 'ES' && base && rng.chance(0.07)) {
+    // v0.16: tu club no cambia de nombre por su cuenta (lo decides tú; ver «Recuperar el nombre» en Club).
+    if (c.country === 'ES' && base && c.id !== userClub && rng.chance(0.07)) {
       const sp = rng.pick(SPONSORS);
       const name = `${sp} ${base}`;
       if (name !== c.name) {
@@ -254,4 +256,16 @@ export function organization(db: Db, clubId: number) {
   const b = db.rows<{ budget: number; budget_extra: number }>('SELECT budget, budget_extra FROM club WHERE id = ?', [clubId])[0]!;
   const base = b.budget - b.budget_extra;
   return { staff, staffCost: staffExtraCost(staff, base), hireFee: Math.round((base * 0.05) / 5000) * 5000, arena: a, arenaCost: a.arena < 5 ? arenaCost(a.arena) : null, cash: c.cash, reputation: c.reputation, gate: c.gate, payroll: payroll(db, clubId) };
+}
+
+/** v0.16: el nombre real de un club español al empezar la partida (con su patrocinador de entonces). */
+export function originalClubName(db: Db, clubId: number): string | null {
+  const c = db.rows<{ short: string; name: string }>('SELECT short, name FROM club WHERE id = ?', [clubId])[0];
+  const real = c ? REAL_CLUBS.find((r) => r.short === c.short)?.name ?? null : null;
+  return real && real !== c!.name ? real : null;
+}
+export function restoreClubName(db: Db, clubId: number): string | null {
+  const n = originalClubName(db, clubId);
+  if (n) db.exec('UPDATE club SET name = ? WHERE id = ?', [n, clubId]);
+  return n;
 }

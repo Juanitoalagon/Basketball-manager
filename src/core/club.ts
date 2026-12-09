@@ -40,10 +40,13 @@ export function expectedRole(rank: number, age: number): RoleKey {
   return order[Math.min(4, order.indexOf(r) + 1)]!;
 }
 
-/** Minutos medios de cada jugador en los últimos 5 partidos de su club. */
+/**
+ * Minutos medios de cada jugador en los últimos 5 partidos de su club. v0.16: sin contar las palizas (20 puntos o
+ * más), en las que descansan los titulares y juegan los menos habituales: nadie se enfada por esos minutos.
+ */
 function recentMinutes(db: Db, clubId: number): Map<number, number> {
   const games = db.rows<{ id: number }>(
-    "SELECT id FROM game WHERE (home_id = ? OR away_id = ?) AND status = 'jugado' AND competition_id <= 6 ORDER BY season DESC, day DESC LIMIT 5",
+    "SELECT id FROM game WHERE (home_id = ? OR away_id = ?) AND status = 'jugado' AND competition_id <= 6 AND ABS(home_pts - away_pts) < 20 ORDER BY season DESC, day DESC LIMIT 5",
     [clubId, clubId],
   ).map((g) => g.id);
   const out = new Map<number, number>();
@@ -411,17 +414,18 @@ export function endLoans(db: Db, userClub: number | null, events: string[]) {
 }
 export function loansOf(db: Db, clubId: number) {
   const u = getUniverse(db)!;
-  const rows = db.rows<{ player_id: number; name: string; owner_id: number; club_id: number; owner: string; club: string; share: number; gp: number | null; sec: number | null; pts: number | null; reb: number | null; ast: number | null; ovr: number; age: number; pos1: string }>(
+  const rows = db.rows<{ player_id: number; name: string; owner_id: number; club_id: number; owner: string; club: string; share: number; gp: number | null; sec: number | null; pts: number | null; reb: number | null; ast: number | null; val: number | null; ovr: number; age: number; pos1: string }>(
     `SELECT l.player_id, p.name, l.owner_id, l.club_id, o.name AS owner, c.name AS club, l.share, p.pos1, ? - p.birth_year AS age,
        (SELECT ovr FROM player_attributes a WHERE a.player_id = l.player_id AND a.season = ?) AS ovr,
        (SELECT SUM(gp) FROM player_season_stats s WHERE s.player_id = l.player_id AND s.season = ? AND s.club_id = l.club_id) AS gp,
        (SELECT SUM(sec) FROM player_season_stats s WHERE s.player_id = l.player_id AND s.season = ? AND s.club_id = l.club_id) AS sec,
        (SELECT SUM(pts) FROM player_season_stats s WHERE s.player_id = l.player_id AND s.season = ? AND s.club_id = l.club_id) AS pts,
        (SELECT SUM(orb + drb) FROM player_season_stats s WHERE s.player_id = l.player_id AND s.season = ? AND s.club_id = l.club_id) AS reb,
-       (SELECT SUM(ast) FROM player_season_stats s WHERE s.player_id = l.player_id AND s.season = ? AND s.club_id = l.club_id) AS ast
+       (SELECT SUM(ast) FROM player_season_stats s WHERE s.player_id = l.player_id AND s.season = ? AND s.club_id = l.club_id) AS ast,
+       (SELECT SUM(pts + orb + drb + ast + stl + blk + fd - (fga2 + fga3 - fgm2 - fgm3) - (fta - ftm) - tov - pf - blka) FROM player_season_stats s WHERE s.player_id = l.player_id AND s.season = ? AND s.club_id = l.club_id) AS val
      FROM loan l JOIN player p ON p.id = l.player_id JOIN club o ON o.id = l.owner_id JOIN club c ON c.id = l.club_id
      WHERE l.owner_id = ? OR l.club_id = ?`,
-    [u.game_season, u.game_season, u.game_season, u.game_season, u.game_season, u.game_season, u.game_season, clubId, clubId],
+    [u.game_season, u.game_season, u.game_season, u.game_season, u.game_season, u.game_season, u.game_season, u.game_season, clubId, clubId],
   );
   // v0.13: minutos en los últimos 5 partidos de su club (si es una liga con hoja de partido).
   return rows.map((r) => {

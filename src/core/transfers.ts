@@ -10,7 +10,7 @@ import { type Db, bumpRevision, transaction } from './schema';
 import { getUniverse, freeNumber } from './season';
 import { cupoAllowsIn, cupoAllowsOut } from './world';
 import { cupoOf, CUPO_RULES } from './names';
-import { NBA, NCAA_MSG, isNcaaClub } from './leagues';
+import { NBA, NCAA, NCAA_MSG, isNcaaClub } from './leagues';
 import { type PromiseTerms, effectiveDiscount } from './promises';
 import { ROSTER_MAX, ROSTER_MIN, addNews, askSalary, econOf, marketValue, payroll, type MarketResult } from './market';
 
@@ -19,7 +19,7 @@ const eur = (x: number) => (Math.abs(x) >= 1e6 ? `${(x / 1e6).toLocaleString('es
 const clubName = (db: Db, id: number | null) => (id ? db.rows<{ name: string }>('SELECT name FROM club WHERE id = ?', [id])[0]?.name ?? '¿?' : 'agente libre');
 const rosterSize = (db: Db, clubId: number) => Number(db.rows<{ n: number }>('SELECT COUNT(*) AS n FROM player WHERE club_id = ? AND retired = 0', [clubId])[0]!.n);
 
-const clubComp = (db: Db, id: number) => db.rows<{ c: number | null }>('SELECT competition_id AS c FROM club WHERE id = ?', [id])[0]?.c ?? null;
+export const clubComp = (db: Db, id: number) => db.rows<{ c: number | null }>('SELECT competition_id AS c FROM club WHERE id = ?', [id])[0]?.c ?? null;
 
 /* ───────────── Ventanas ───────────── */
 
@@ -48,6 +48,51 @@ export function attractiveness(db: Db, clubId: number | null): number {
   const c = db.rows<{ reputation: number }>('SELECT reputation FROM club WHERE id = ?', [clubId])[0];
   const euro = db.rows<{ c: number }>('SELECT competition_id AS c FROM comp_group WHERE club_id = ? AND season = ?', [clubId, u.game_season])[0]?.c;
   return 1 + ((c?.reputation ?? 60) - 70) / 200 + (euro === 4 ? 0.06 : euro === 5 ? 0.03 : euro === 6 ? 0.02 : 0);
+}
+/**
+ * v0.16: nivel de un club para un jugador = reputación + competición europea de esta temporada
+ * (EuroLeague +10, EuroCup +4, Champions League +2). La NBA y la NCAA van por su lado (outlook.ts).
+ */
+export function clubLevel(db: Db, clubId: number | null, cache?: Map<number, number>): number | null {
+  if (!clubId) return null;
+  const hit = cache?.get(clubId);
+  if (hit !== undefined) return hit;
+  const u = getUniverse(db)!;
+  const rep = db.rows<{ reputation: number }>('SELECT reputation FROM club WHERE id = ?', [clubId])[0]?.reputation ?? 60;
+  const euro = db.rows<{ c: number }>('SELECT competition_id AS c FROM comp_group WHERE club_id = ? AND season = ?', [clubId, u.game_season])[0]?.c;
+  const v = rep + (euro === 4 ? 10 : euro === 5 ? 4 : euro === 6 ? 2 : 0);
+  cache?.set(clubId, v);
+  return v;
+}
+/** Nivel de club que espera un jugador por su media: 70 → 65, 80 → 90. */
+export const ovrLevel = (ovr: number) => 65 + 2.5 * (ovr - 70);
+/**
+ * v0.16: bajar de categoría. Un jugador compara el nivel del club que le quiere con el suyo: la mitad el de su club
+ * actual y la mitad el que le corresponde por su media (si juega menos de 15 minutos, 10 menos: quiere jugar; un agente
+ * libre, solo el de su media). Si el club que le quiere está más de 6 por debajo, pide un 3 % más por cada punto de
+ * diferencia, hasta un 60 % más. Prometerle ser titular le convence: cuenta el 60 % de la diferencia.
+ */
+export function stepDownFactor(fromLevel: number | null, toLevel: number, ovr: number, mpg: number | null, promise: PromiseTerms['kind'] | null = null): number {
+  const own = ovrLevel(ovr);
+  const from = fromLevel === null ? own : 0.5 * fromLevel + 0.5 * own - (mpg !== null && mpg < 15 ? 10 : 0);
+  const gap = (from - toLevel) * (promise === 'titular' ? 0.6 : 1);
+  return gap <= 6 ? 1 : Math.min(1.6, 1 + 0.03 * (gap - 6));
+}
+export type Interest = 'quiere' | 'convencer' | 'dificil';
+export const interestOf = (f: number): Interest => (f <= 1.06 ? 'quiere' : f <= 1.25 ? 'convencer' : 'dificil');
+export const INTEREST_LABEL: Record<Interest, string> = { quiere: 'Quiere venir', convencer: 'Hay que convencerle', dificil: 'No le interesa' };
+/** Minutos por partido de un jugador esta temporada (null si no ha jugado). */
+export function mpgThisSeason(db: Db, playerId: number): number | null {
+  const u = getUniverse(db)!;
+  const r = db.rows<{ m: number | null }>("SELECT CAST(SUM(sec) AS REAL) / 60 / NULLIF(SUM(gp), 0) AS m FROM player_season_stats WHERE player_id = ? AND season = ? AND source = 'sim'", [playerId, u.game_season])[0];
+  return r?.m === null || r?.m === undefined ? null : Number(r.m);
+}
+/** Lo que pide de más por bajar de categoría para ir a un club (1 = nada). */
+export function playerStepDown(db: Db, playerId: number, clubId: number, promise: PromiseTerms | null = null): number {
+  const e = econOf(db, playerId);
+  if (e.club_id === clubId) return 1;
+  if (e.club_id !== null && (clubComp(db, e.club_id) === NBA || isNcaaClub(db, e.club_id))) return 1;
+  return stepDownFactor(clubLevel(db, e.club_id), clubLevel(db, clubId) ?? 60, e.econ.ovr, mpgThisSeason(db, playerId), promise?.kind ?? null);
 }
 /** Años que prefiere firmar según su edad. */
 export const preferredYears = (age: number) => (age < 24 ? 4 : age < 29 ? 3 : age < 33 ? 2 : 1);
@@ -79,13 +124,13 @@ export function patience(db: Db, playerId: number, party: number): number {
   return moodKey(db, playerId, party).mood;
 }
 
-export interface Terms { salary: number; years: number; clause: number | null; promise?: PromiseTerms | null }
+export interface Terms { salary: number; years: number; clause: number | null; promise?: PromiseTerms | null; /** v0.14: multiplicador propio (precontratos NBA/NCAA, ver outlook.ts) en lugar del de la NBA. */ factor?: number }
 /**
  * Lo que necesita un jugador para firmar con un club: sueldo pedido ajustado por el atractivo del club,
  * los años ofrecidos frente a los que prefiere, su moral y la cláusula.
  *   necesario = pide · moral / (atractivo · encaje de años) · efecto de la cláusula
  */
-export function requiredSalary(db: Db, playerId: number, clubId: number, years: number, clause: number | null, renewal = false, promise: PromiseTerms | null = null): number {
+export function requiredSalary(db: Db, playerId: number, clubId: number, years: number, clause: number | null, renewal = false, promise: PromiseTerms | null = null, factor?: number): number {
   const e = econOf(db, playerId);
   const pref = preferredYears(e.econ.age);
   const fit = 1 - 0.05 * Math.abs(years - pref);
@@ -96,10 +141,12 @@ export function requiredSalary(db: Db, playerId: number, clubId: number, years: 
   // Al renovar, el contrato nuevo empieza la temporada que viene: cuenta ya con un año más (los veteranos piden menos).
   const ask = renewal ? askSalary({ ...e.econ, age: e.econ.age + 1 }) : e.ask;
   // Un jugador de la NBA solo la deja si le pagan bastante más (×1,6).
-  const nbaF = !renewal && e.club_id !== null && clubComp(db, e.club_id) === NBA && clubComp(db, clubId) !== NBA ? 1.6 : 1;
+  const nbaF = factor !== undefined ? factor : !renewal && e.club_id !== null && clubComp(db, e.club_id) === NBA && clubComp(db, clubId) !== NBA ? 1.6 : 1;
   // Una promesa de papel (titular, rotación, minutos) le hace pedir menos, si todavía se fía de ti.
   const promiseF = 1 - effectiveDiscount(db, playerId, clubId, promise);
-  return round((ask * moodF * clauseF * nbaF * promiseF) / (att * fit), 5_000);
+  // v0.16: si tu club está por debajo del suyo, pide más (salvo que le convenza el papel que le prometes).
+  const stepF = renewal || factor !== undefined ? 1 : playerStepDown(db, playerId, clubId, promise);
+  return round((ask * moodF * clauseF * nbaF * promiseF * stepF) / (att * fit), 5_000);
 }
 
 /** Cuánto puede llegar a ceder un jugador: los veteranos y los contentos, más; en una renovación, un poco más. */
@@ -111,7 +158,7 @@ export function playerDecision(db: Db, playerId: number, clubId: number, t: Term
   const party = clubId;
   const m = moodKey(db, playerId, party);
   if (m.mood <= 0) return { ok: false, message: `${e.name} no quiere seguir negociando contigo esta temporada.`, patience: 0 };
-  const base = requiredSalary(db, playerId, clubId, t.years, t.clause, renewal, t.promise ?? null);
+  const base = requiredSalary(db, playerId, clubId, t.years, t.clause, renewal, t.promise ?? null, t.factor);
   const need = round(base * (1 - m.give), 5_000);
   if (t.salary >= need) return { ok: true, message: 'Acepta.' };
   const short = (need - t.salary) / need;
@@ -138,8 +185,28 @@ export function currentNeed(db: Db, playerId: number, clubId: number, years: num
   return round(requiredSalary(db, playerId, clubId, years, clause, renewal) * (1 - given(db, playerId, clubId)), 5_000);
 }
 
+/**
+ * v0.16: ¿llegó a su club hace menos de una temporada (esta temporada o el verano pasado)? Si es así, su club no
+ * quiere venderlo tan pronto, salvo que no cuente para él (juega menos de 10 minutos), esté descontento (moral por
+ * debajo de 45), quiera salir o esté en la lista de transferibles.
+ */
+export function recentArrival(db: Db, playerId: number): { recent: boolean; settled: boolean } {
+  const u = getUniverse(db)!;
+  const p = db.rows<{ club_id: number | null; morale: number; wants_out: number; listed: number }>('SELECT club_id, morale, wants_out, listed FROM player WHERE id = ?', [playerId])[0];
+  if (!p?.club_id) return { recent: false, settled: false };
+  const t = db.rows<{ season: number; day: number }>('SELECT season, day FROM transfer WHERE player_id = ? AND to_club = ? AND kind <> \'renovacion\' ORDER BY season DESC, day DESC LIMIT 1', [playerId, p.club_id])[0];
+  if (!t) return { recent: false, settled: false };
+  const lastDay = t.season === u.game_season - 1 ? Number(db.rows<{ d: number | null }>('SELECT MAX(day) AS d FROM game WHERE season = ?', [t.season])[0]?.d ?? 999) : 0;
+  const recent = t.season === u.game_season || (t.season === u.game_season - 1 && t.day >= lastDay);
+  if (!recent) return { recent: false, settled: false };
+  const st = db.rows<{ gp: number; sec: number }>("SELECT SUM(gp) AS gp, SUM(sec) AS sec FROM player_season_stats WHERE player_id = ? AND season = ? AND source = 'sim'", [playerId, u.game_season])[0];
+  const mpg = st && Number(st.gp) >= 5 ? Number(st.sec) / 60 / Number(st.gp) : null;
+  const unwanted = p.morale < 45 || p.wants_out > 0 || p.listed > 0 || (mpg !== null && mpg < 10);
+  return { recent: !unwanted, settled: !unwanted };
+}
+
 /** Lo que quiere el club vendedor. Si hay cláusula y la pagas, no puede negarse. */
-export function sellerWants(db: Db, playerId: number): { wanted: number; clause: number | null; key: boolean } {
+export function sellerWants(db: Db, playerId: number): { wanted: number; clause: number | null; key: boolean; recent?: boolean } {
   const e = econOf(db, playerId);
   const rank = db.rows<{ id: number }>(
     'SELECT p.id FROM player p JOIN player_attributes a ON a.player_id = p.id AND a.season = ? WHERE p.club_id = ? AND p.retired = 0 ORDER BY a.ovr DESC',
@@ -147,7 +214,8 @@ export function sellerWants(db: Db, playerId: number): { wanted: number; clause:
   ).findIndex((x) => x.id === playerId);
   const clause = db.rows<{ clause: number | null }>('SELECT clause FROM contract WHERE player_id = ?', [playerId])[0]?.clause ?? null;
   const key = rank >= 0 && rank < 3;
-  return { wanted: round(e.value * (key ? 1.3 : 1) * (e.yearsLeft >= 2 ? 1.05 : 1), 5_000), clause, key };
+  const recent = recentArrival(db, playerId).recent;
+  return { wanted: round(e.value * (key ? 1.3 : 1) * (e.yearsLeft >= 2 ? 1.05 : 1) * (recent ? 1.6 : 1), 5_000), clause, key, recent };
 }
 export function clubDecision(db: Db, playerId: number, buyer: number, fee: number): MarketResult & { counter?: number; patience?: number; byClause?: boolean } {
   const e = econOf(db, playerId);
@@ -160,7 +228,7 @@ export function clubDecision(db: Db, playerId: number, buyer: number, fee: numbe
   if (fee >= want) return { ok: true, message: 'El club acepta.' };
   const short = (want - fee) / want;
   const before = m.give;
-  haggle(m, short, w.key ? 0.08 : 0.15);
+  haggle(m, short, w.key || w.recent ? 0.08 : 0.15);
   setMood(db, playerId, party, m);
   const counter = Math.max(round(w.wanted * (1 - m.give), 5_000), fee + 5_000);
   const moved = m.give > before + 0.001;
@@ -170,7 +238,7 @@ export function clubDecision(db: Db, playerId: number, buyer: number, fee: numbe
     patience: m.mood,
     message: m.mood <= 0
       ? `${clubName(db, e.club_id)} da por cerradas las negociaciones por ${e.name}.`
-      : `${clubName(db, e.club_id)} rechaza ${eur(fee)}${short > 0.3 ? ' y no rebaja nada' : moved ? ' pero rebaja su precio' : ''}. Lo dejaría ir por ${eur(counter)}${w.clause ? ` (cláusula: ${eur(w.clause)})` : ''}. Paciencia: ${m.mood} %.`,
+      : `${clubName(db, e.club_id)} rechaza ${eur(fee)}${short > 0.3 ? ' y no rebaja nada' : moved ? ' pero rebaja su precio' : ''}.${w.recent ? ' Acaba de ficharlo y no quiere venderlo tan pronto.' : ''} Lo dejaría ir por ${eur(counter)}${w.clause ? ` (cláusula: ${eur(w.clause)})` : ''}. Paciencia: ${m.mood} %.`,
   };
 }
 
@@ -347,7 +415,7 @@ function aiTransfers(db: Db, rng: Rng, max: number): string[] {
     for (const c of cands) {
       const e = econOf(db, c.id);
       const w = sellerWants(db, c.id);
-      if (w.key) continue;
+      if (w.key || w.recent) continue;
       const fee = round(w.wanted * (1 + rng.next() * 0.1), 5_000);
       if (!canBuy(db, b.id, c.id, fee, e.salary ?? e.ask) || fee > b.cash * 0.6) continue;
       if (rosterSize(db, c.club_id) <= 11 || cupoAllowsOut(db, c.club_id, e.nationality)) continue;
@@ -409,7 +477,7 @@ export function proposeTrade(db: Db, p: TradeProposal): MarketResult & { counter
   };
   const mine = cupoAfter(me, p.give, [p.get]);
   if (mine.nac < CUPO_RULES.minNac) return { ok: false, message: `Te quedarías con menos de ${CUPO_RULES.minNac} nacionales.` };
-  if (mine.ext > CUPO_RULES.maxExt) return { ok: false, message: `Tendrías más de ${CUPO_RULES.maxExt} extracomunitarios.` };
+  // v0.16: como al fichar, puedes tener más extracomunitarios (en Liga y Copa solo se convocan 2).
   const isEs = db.rows<{ country: string }>('SELECT country FROM club WHERE id = ?', [other])[0]?.country === 'ES';
   if (isEs) {
     const theirs = cupoAfter(other, [p.get], p.give);
@@ -459,3 +527,39 @@ export function marketOverview(db: Db) {
 }
 
 export { marketValue, askSalary };
+
+/**
+ * v0.16: buscar intercambio. Jugadores de otros clubes (no NBA ni NCAA, no cedidos) por los que su club aceptaría
+ * a tu jugador sin dinero de por medio (lo que vale para ellos llega a lo que piden), con sueldos y plantillas que
+ * cuadran. Ordenados por media; hasta 12.
+ */
+export function tradeSearch(db: Db, playerId: number) {
+  const u = getUniverse(db)!;
+  const me = u.user_club_id!;
+  const mine = econOf(db, playerId);
+  if (mine.club_id !== me) return [];
+  const myBudget = db.rows<{ budget: number }>('SELECT budget FROM club WHERE id = ?', [me])[0]!.budget;
+  const myPay = payroll(db, me);
+  const cands = db.rows<{ id: number; club_id: number; ovr: number; name: string; pos1: string; pos2: string | null; club: string; age: number; nationality: string }>(
+    `SELECT p.id, p.club_id, a.ovr, p.name, p.pos1, p.pos2, c.name AS club, ? - p.birth_year AS age, p.nationality FROM player p
+     JOIN player_attributes a ON a.player_id = p.id AND a.season = ? JOIN club c ON c.id = p.club_id
+     WHERE p.club_id <> ? AND p.retired = 0 AND p.youth = 0 AND c.competition_id NOT IN (?, ?) AND p.id NOT IN (SELECT player_id FROM loan)
+       AND a.ovr BETWEEN ? AND ? ORDER BY a.ovr DESC LIMIT 250`,
+    [u.game_season, u.game_season, me, NBA, NCAA, mine.econ.ovr - 6, mine.econ.ovr + 6],
+  );
+  const out: { id: number; name: string; pos: string; ovr: number; age: number; club: string; club_id: number; salary: number; nationality: string; margin: number }[] = [];
+  const bud = new Map<number, number>();
+  for (const c of cands) {
+    if (isNcaaClub(db, c.club_id)) continue;
+    const v = tradeValue(db, { give: [playerId], get: c.id, cash: 0 });
+    if (v.offered < v.wanted) continue;
+    const salIn = v.target.salary;
+    if (myPay - (mine.salary ?? 0) + salIn > myBudget) continue;
+    const tb = bud.get(c.club_id) ?? db.rows<{ budget: number }>('SELECT budget FROM club WHERE id = ?', [c.club_id])[0]!.budget;
+    bud.set(c.club_id, tb);
+    if (payroll(db, c.club_id) - salIn + (mine.salary ?? 0) > tb * 1.05) continue;
+    out.push({ id: c.id, name: c.name, pos: c.pos2 ? `${c.pos1}/${c.pos2}` : c.pos1, ovr: c.ovr, age: c.age, club: c.club, club_id: c.club_id, salary: salIn, nationality: c.nationality, margin: v.offered - v.wanted });
+    if (out.length >= 12) break;
+  }
+  return out;
+}

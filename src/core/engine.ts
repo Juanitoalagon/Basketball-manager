@@ -34,7 +34,7 @@ export const TUNE = {
   nonShootingFoul: 0.19,
   shootFoul: { rim: 0.22, paint: 0.135, mid: 0.042, three: 0.0175 } as Record<ShotKind, number>, // v0.15: −3,5 % (las acciones llevan más balones al aro)
   /** Tapones. */
-  block: { rim: 0.072, paint: 0.06, mid: 0.02, three: 0.009 } as Record<ShotKind, number>,
+  block: { rim: 0.076, paint: 0.064, mid: 0.024, three: 0.012 } as Record<ShotKind, number>,
   bBlock: 0.55,
   /** Asistencias: probabilidad de que el tiro venga de un pase. */
   assistOpp: { rim: 0.49, paint: 0.34, mid: 0.37, three: 0.8 } as Record<ShotKind, number>,
@@ -129,6 +129,8 @@ export interface EnginePlayer {
   impact?: number;
   /** v0.15: acciones de ataque elegidas (null = automática). */
   actions?: (ActionKey | null)[];
+  /** v0.16: lo que suma por los quintetos en que juega (±/40 frente al equipo, suavizado). Solo para el titular automático. */
+  unit?: number;
 }
 
 /**
@@ -212,6 +214,23 @@ const ACT_SPC: Partial<Record<Spacing, Partial<Record<ActionKey, number>>>> = {
   grandes: { poste: 1.3, continuacion: 1.2, esquina: 0.8, penetrar: 0.85 },
   dos: { pnr: 2, continuacion: 1.8, pop: 1.8, esquina: 1.3, poste: 0.4, codo: 0.5, cortes: 0.7, iso: 0.7 },
 };
+/** v0.16: «Jugar para» un jugador (su id) o para un grupo: −1 exteriores (PG, SG, SF), −2 interiores (PF, C). */
+export const FOCUS_OUT = -1;
+export const FOCUS_IN = -2;
+function focusFactor(focus: number | null | undefined, l: { p: { id: number; pos1: string } }): number {
+  if (focus === null || focus === undefined) return 1;
+  if (focus === l.p.id) return TUNE.focusMult;
+  const big = l.p.pos1 === 'PF' || l.p.pos1 === 'C';
+  if (focus === FOCUS_OUT) return big ? 0.85 : 1.15;
+  if (focus === FOCUS_IN) return big ? 1.3 : 0.9;
+  return 1;
+}
+/** v0.16: cuánto potencia tu sistema de ataque (y tu espaciado, si lo fijas) cada acción: >1 la favorece, <1 la frena. */
+export function actionSystemBoost(t: Tactics | undefined, k: ActionKey): number {
+  const off = t?.offense ?? 'equilibrado';
+  const spc = t?.spacing ?? 'auto';
+  return (ACT_SYS[off as OffSystem]?.[k] ?? 1) * (spc === 'auto' ? 1 : ACT_SPC[spc as Spacing]?.[k] ?? 1);
+}
 /** v0.15: en el juego de dos, el manejador (el que mejor juega el pick and roll) y el interior que bloquea. */
 const twoMan = (court: { p: { pos1: string }; r: { three: number }; fit: Record<ActionKey, number> }[]) => {
   const handler = court.reduce((a, b) => (b.fit.pnr > a.fit.pnr ? b : a));
@@ -248,8 +267,14 @@ export interface Tactics {
   autoTimeout?: { on: boolean; run: number };
   /** v0.13: jugar para un jugador: recibe más balones (sin cambiar sus tendencias). */
   focus?: number | null;
+  /** v0.16: «Jugar para» solo en el próximo partido (después se quita solo). */
+  focusOnce?: boolean;
   /** v0.13: espaciado del ataque. */
   spacing?: Spacing;
+  /** v0.16: el ayudante ajusta la defensa en el descanso, como hace la IA (por defecto, sí). */
+  assistant?: boolean;
+  /** v0.16: gestión de cargas contra rivales claramente peores (por defecto, sí). */
+  loadMgmt?: boolean;
 }
 export const DEFAULT_TACTICS: Tactics = {
   shot: { rim: 'normal', paint: 'normal', mid: 'normal', three: 'normal' },
@@ -282,7 +307,7 @@ export function shotTendencies(a: Attrs, heightCm: number): Record<ShotKind, num
 /** Códigos del relato jugada a jugada. Cada evento: [tipo, cuarto, segundos restantes, lado, p1, p2, extra]. */
 export const EV = { MADE: 1, MISS: 2, FT_MADE: 3, FT_MISS: 4, OREB: 5, DREB: 6, TOV: 7, FOUL: 8, SUB: 9, START: 10, END: 11, TIMEOUT: 12, ADJUST: 13 } as const;
 /** Ajustes defensivos automáticos (EV.ADJUST, campo extra): cambio de emparejamiento o ayudas sobre un atacante. */
-export const ADJ = { MATCH: 1, HELP: 2 } as const;
+export const ADJ = { MATCH: 1, HELP: 2, DENY: 3, DOUBLE: 4 } as const;
 /**
  * v0.12: para qué entra un jugador en un cambio manual. «normal»: juega al menos 2 minutos (salvo faltas o
  * agotamiento). «def» / «off»: lo mismo, pero en un final igualado el entrenador puede cambiarlo antes cuando
@@ -621,7 +646,9 @@ export function simulateGame(home: EngineTeam, away: EngineTeam, seed: number, o
   // Tiempo de la basura: con el partido decidido, los dos entrenadores sacan al banquillo.
   const garbage = () => {
     const m = Math.abs(score[0] - score[1]);
-    return period >= 4 && ((clock < 360 && m >= 20) || (clock < 180 && m >= 14));
+    // v0.16: también antes con palizas grandes (25 en el último cuarto, 30 al final del tercero). Si el rival
+    // recorta y la diferencia baja, deja de ser basura y vuelven los habituales.
+    return (period >= 4 && ((clock < 360 && m >= 20) || (clock < 180 && m >= 14) || (clock < 480 && m >= 25))) || (period === 3 && clock < 120 && m >= 30);
   };
   const lineupOf = new Map<Live, EngineTeam['lineup']>();
   // Media en cada puesto: los atributos no cambian durante el partido, así que se calcula una vez.
@@ -715,15 +742,22 @@ export function simulateGame(home: EngineTeam, away: EngineTeam, seed: number, o
   const planMin = new Map<Live, number>();
   const planPos = new Map<Live, number[]>();
   const planExplicit = new Set<Live>();
+  // v0.16: gestión de cargas. Contra un rival claramente peor (4 o más de media en sus 8 mejores), el entrenador
+  // reparte más minutos y descansan los que llegan cansados (el plan les cuenta el cansancio casi el doble). Se
+  // desactiva en Táctica.
+  const top8 = (s: (typeof sides)[number]) => { const v = s.all.map((l) => oa(l, l.p.pos1)).sort((a, b) => b - a).slice(0, 8); return v.reduce((a, b) => a + b, 0) / Math.max(1, v.length); };
+  const strength = sides.map(top8);
+  const resting = sides.map((s) => (teamsIn[s.idx]!.tactics?.loadMgmt ?? true) && strength[s.idx]! - strength[1 - s.idx]! >= 4);
   for (const s of sides) {
     const lu = teamsIn[s.idx]!.lineup;
+    const rest = resting[s.idx]!;
     const plan = planRotation(s.all.map((l) => ({
       id: l.p.id,
       atPos: POSITIONS.map((p) => oa(l, p)),
       nat: POSITIONS.map((p) => naturalPenalty(l.p, p)),
       form: l.p.form,
       impact: l.p.impact,
-      fatigue: l.fat,
+      fatigue: rest && l.fat >= 0.2 ? Math.min(1, l.fat * 1.8) : l.fat,
       sta: l.p.attrs.sta,
       role: lu?.roles[l.p.id] && lu.roles[l.p.id] !== 'rot' ? lu.roles[l.p.id] : undefined,
     })));
@@ -741,7 +775,8 @@ export function simulateGame(home: EngineTeam, away: EngineTeam, seed: number, o
     const lu = teamsIn[s.idx]!.lineup;
     if (lu) for (const l of s.all) lineupOf.set(l, lu);
     const pairs: { l: Live; slot: number; v: number }[] = [];
-    s.all.forEach((l) => POSITIONS.forEach((pos, slot) => pairs.push({ l, slot, v: value(l, pos) })));
+    // v0.16: en los huecos automáticos cuentan también los quintetos que funcionan (hasta ±2,5).
+    s.all.forEach((l) => POSITIONS.forEach((pos, slot) => pairs.push({ l, slot, v: value(l, pos) + Math.max(-2.5, Math.min(2.5, 0.5 * (l.p.unit ?? 0))) })));
     pairs.sort((a, b) => b.v - a.v);
     const court: (Live | undefined)[] = new Array(5).fill(undefined);
     if (lu) {
@@ -1284,7 +1319,7 @@ export function simulateGame(home: EngineTeam, away: EngineTeam, seed: number, o
       const helped = (l: Live) => (helpOn[D.idx].get(l.p.id) ?? -1) > possIdx;
       const seek = (l: Live) => {
         const dl = M.get(l.p.id);
-        return (dl ? Math.exp(T.mismatchSeek * Math.max(0, exploitOf(l, dl) - 2)) : 1) * (helped(l) ? 0.8 : 1) * (l.role === 'off' ? 1.35 : 1) * (focusOn[o] === l.p.id ? T.focusMult : 1);
+        return (dl ? Math.exp(T.mismatchSeek * Math.max(0, exploitOf(l, dl) - 2)) : 1) * (helped(l) ? 0.8 : 1) * (l.role === 'off' ? 1.35 : 1) * focusFactor(focusOn[o], l);
       };
       const spc = effSpacing(spacings[o]!, O.court);
       const duo = spc === 'dos' && !transition ? twoMan(O.court) : null;
@@ -1569,13 +1604,18 @@ export function simulateGame(home: EngineTeam, away: EngineTeam, seed: number, o
       if (runPts[1 - sIdx]! >= cfg.run || tired) callTimeout(sIdx, true, nextO);
     }
   };
-  /** La IA ajusta su defensa en el descanso: niega el balón (o hace 2x1) a quien más le está anotando. */
+  /**
+   * La IA ajusta su defensa en el descanso: niega el balón (o hace 2x1) a quien más le está anotando.
+   * v0.16: tu ayudante hace lo mismo (salvo que lo desactives en Táctica o ya lo hayas elegido tú).
+   */
   const aiAdjust = () => {
     for (const d of [0, 1] as const) {
-      if (!isAI[d] || defs[d]!.special) continue;
+      const assist = isAI[d] || ([home, away][d]!.tactics?.assistant ?? true);
+      if (!assist || defs[d]!.special) continue;
       const opp = sides[1 - d]!.all.reduce((a, b) => (b.box[F.pts]! > a.box[F.pts]! ? b : a));
-      if (opp.box[F.pts]! >= 20) defs[d] = { ...defs[d]!, special: { id: opp.p.id, mode: 'dos' } };
-      else if (opp.box[F.pts]! >= 13) defs[d] = { ...defs[d]!, special: { id: opp.p.id, mode: 'negar' } };
+      // v0.16: queda en la hoja de jugadas (para verlo en directo).
+      if (opp.box[F.pts]! >= 20) { defs[d] = { ...defs[d]!, special: { id: opp.p.id, mode: 'dos' } }; ev(EV.ADJUST, d, 0, opp.p.id, ADJ.DOUBLE); }
+      else if (opp.box[F.pts]! >= 13) { defs[d] = { ...defs[d]!, special: { id: opp.p.id, mode: 'negar' } }; ev(EV.ADJUST, d, 0, opp.p.id, ADJ.DENY); }
     }
   };
 
