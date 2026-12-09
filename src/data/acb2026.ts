@@ -21,6 +21,27 @@ export const ACB_SOURCE = { name: 'acb.com (plantillas de los clubes)', date: '2
 /** Jugadores que no salen de la fuente general de la ACB, con su propia fuente (v0.12). */
 export const ACB_ROW_SOURCES: Record<string, string> = {
   'Rolands Smits': 'Eurohoops (fichaje oficial por Baskonia hasta final de temporada, 11-11-2026)',
+  'Trae Bell-Haynes': 'acb.com (plantillas de los clubes); perfil ajustado según el criterio del usuario (5-12-2026): se genera más sus tiros y es mejor pasador',
+  'Miguel González': 'acb.com (plantillas de los clubes); puestos (alero y ala-pívot), perfil defensivo (criterio del usuario, 5-12-2026) y tiro exterior algo mejor que la media (criterio del usuario, 6-12-2026)',
+  'Nico Brussino': 'acb.com (plantillas de los clubes); perfil todoterreno según el criterio del usuario (5-12-2026)',
+  'Justin Jaworski': 'acb.com (plantillas de los clubes); puesto (solo escolta) y perfil (más tirador, peor defensor) según el criterio del usuario (5-12-2026)',
+  'Matija Lukic': 'acb.com (plantillas de los clubes); puestos (alero y escolta) según el criterio del usuario (5-12-2026)',
+};
+/**
+ * v0.15: ajustes de perfil indicados por el usuario (no salen de la fuente; se avisa en la ficha). Cada atributo
+ * queda en la media del jugador más ese valor (si es positivo, al menos 3 más que antes; si es negativo, al menos 3
+ * menos); la media del jugador se recalcula con ellos. Los puestos van en la fila.
+ */
+export const USER_TWEAKS: Record<string, { attrs?: Record<string, number>; pos1?: P5; pos2?: P5 | null }> = {
+  'Trae Bell-Haynes': { attrs: { cre: 8, hdl: 4, drive: 2, pas: 8, vis: 8 } },
+  'Miguel González': { attrs: { perd: 8, hlpd: 6, intd: 4, stl: 2, ant: 3, sht3: 4 }, pos1: 'SF', pos2: 'PF' },
+  'Nico Brussino': { attrs: { pas: 3, vis: 3, dreb: 4, perd: 2, intd: 2, hlpd: 3 }, pos1: 'SF', pos2: 'PF' },
+  'Justin Jaworski': { attrs: { sht3: 10, offb: 6, perd: -10, intd: -12, hlpd: -6, pnr: -6 }, pos1: 'SG', pos2: null },
+  'Matija Lukic': { pos1: 'SF', pos2: 'SG' },
+};
+/** v0.16: ajustes nuevos (para aplicarlos una vez en partidas ya empezadas). */
+export const USER_TWEAKS_V016: Record<string, Record<string, number>> = {
+  'Miguel González': { sht3: 4 },
 };
 export const ACB_ROSTERS: Record<string, RealRow[]> = {
   RMA: [
@@ -181,11 +202,11 @@ export const ACB_ROSTERS: Record<string, RealRow[]> = {
     [3, "Roberts Blumbergs", "PF", 202, "LV", 28, "EUR", 67, "SF", "r", null],
     [4, "Juan García", "PG", 187, "ES", 19, "JFL", 55, null, "r", null],
     [5, "Caleb Homesley", "SG", 198, "US", 29, "EXT", 69, "SF", "r", null],
-    [7, "Miguel González", "SG", 203, "ES", 27, "JFL", 62, "SF", "r", null],
-    [8, "Matija Lukic", "SG", 202, "NL", 17, "JFL", 55, "SF", "r", null],
+    [7, "Miguel González", "SF", 203, "ES", 27, "JFL", 62, "PF", "rd", null],
+    [8, "Matija Lukic", "SF", 202, "NL", 17, "JFL", 55, "SG", "r", null],
     [9, "Nico Brussino", "SF", 205, "IT", 33, "EUR", 66, "PF", "r", null],
     [10, "Jaime Fernández Bernabé", "PF", 206, "ES", 26, "JFL", 62, null, "r", null],
-    [11, "Justin Jaworski", "SG", 190, "US", 27, "EXT", 66, "PG", "r", null],
+    [11, "Justin Jaworski", "SG", 190, "US", 27, "EXT", 66, null, "r", null],
     [15, "Laurynas Birutis", "C", 213, "LT", 29, "EUR", 71, null, "r", null],
     [16, "Guillem Vives", "PG", 192, "ES", 33, "JFL", 68, "SG", "rd", null],
     [17, "Sergi García", "PG", 193, "ES", 29, "JFL", 65, "SG", "rd", null],
