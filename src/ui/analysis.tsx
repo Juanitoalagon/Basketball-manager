@@ -25,8 +25,22 @@ export function AnalysisView({ id, season }: { id: number; season: number }) {
   const o = data.offense;
   const d = data.defense;
   const total = Object.values(o.area).reduce((a, x) => a + x.fga, 0);
+  const v = data.verdict;
   return (
     <>
+      {v && (
+        <section className="verdict">
+          <h3>¿Aporta al equipo? <b className={v.label === 'Aporta mucho' ? 'good' : v.label === 'Aporta poco' ? 'bad' : 'warn'}>{v.label}</b></h3>
+          <div className="kpis">
+            <div><div className="kv">{f2(v.pirMin)}</div><div className="kk">VAL/min (esperada {f2(v.expMin)})</div></div>
+            <div><div className="kv">{pc(v.ts)}</div><div className="kk">acierto real (liga {pc(v.lgTs)})</div></div>
+            <div><div className="kv">{pc(v.oppPct)}</div><div className="kk">mete su par (liga {pc(v.lgOpp)})</div></div>
+            <div><div className="kv">{v.onOff === null ? '—' : `${v.onOff > 0 ? '+' : ''}${Math.round(v.onOff)}`}</div><div className="kk">con él / sin él (por 40)</div></div>
+          </div>
+          {v.tips.length ? <ul className="plain small">{v.tips.map((t, i) => <li key={i}>• {t}</li>)}</ul> : <p className="muted small">Nada que corregir: rinde lo que se espera de él.</p>}
+          <p className="muted small">Junta ataque (valoración por minuto frente a la esperada por su media y puesto), defensa (lo que mete el rival al que defiende) y el +/- del equipo con él en pista frente a sin él.</p>
+        </section>
+      )}
       <section>
         <h3>Ataque · {seasonLabel(season)}</h3>
         <p className="muted small">{data.gp} partidos, {f1(data.min / data.gp)} minutos por partido. Todas las competiciones.</p>
@@ -79,13 +93,15 @@ export function EvolutionView({ id }: { id: number }) {
   const X = (i: number) => (A.length === 1 ? W / 2 : 16 + (i * (W - 32)) / (A.length - 1));
   const Y = (v: number) => H - 14 - ((v - lo) / Math.max(1, hi - lo)) * (H - 28);
   const line = (k: 'ovr' | 'off' | 'def' | 'fis') => A.map((a, i) => `${i ? 'L' : 'M'}${X(i).toFixed(1)} ${Y(a[k]).toFixed(1)}`).join('');
-  const SERIES: ['ovr' | 'off' | 'def' | 'fis', string, string][] = [['ovr', 'Media', 'var(--accent)'], ['off', 'Ataque', '#3aa0d8'], ['def', 'Defensa', '#3fbf7f'], ['fis', 'Físico', '#b07ad8']];
+  // v0.16: más simple: solo la línea de la media y, debajo, una tabla con lo que cambia cada temporada.
+  const d = (i: number, k: 'ovr' | 'off' | 'def' | 'fis') => (i > 0 ? Math.round(A[i]![k] - A[i - 1]![k]) : null);
+  const delta = (v: number | null) => (v === null || v === 0 ? <span className="muted">=</span> : <span className={v > 0 ? 'good' : 'bad'}>{v > 0 ? '▲' : '▼'}{Math.abs(v)}</span>);
   return (
     <>
       <section>
-        <h3>Media y atributos por temporada</h3>
+        <h3>Media por temporada</h3>
         <svg viewBox={`0 0 ${W} ${H}`} className="evo" role="img" aria-label="Evolución de la media">
-          {SERIES.map(([k, , c]) => <path key={k} d={line(k)} fill="none" stroke={c} strokeWidth={k === 'ovr' ? 2.4 : 1.4} />)}
+          <path d={line('ovr')} fill="none" stroke="var(--accent)" strokeWidth={2.4} />
           {A.map((a, i) => (
             <g key={a.season}>
               <circle cx={X(i)} cy={Y(a.ovr)} r="2.6" fill="var(--accent)" />
@@ -94,7 +110,23 @@ export function EvolutionView({ id }: { id: number }) {
             </g>
           ))}
         </svg>
-        <div className="legend">{SERIES.map(([k, l, c]) => <span key={k}><span className="sw" style={{ background: c }} /> {l}</span>)}</div>
+        <div className="tbl">
+          <table>
+            <thead><tr><th className="l">Temp.</th><th>Media</th><th>Ataque</th><th>Defensa</th><th>Físico</th></tr></thead>
+            <tbody>
+              {[...A.keys()].reverse().map((i) => (
+                <tr key={A[i]!.season}>
+                  <td className="l">{seasonLabel(A[i]!.season)}</td>
+                  <td><b>{A[i]!.ovr}</b> {delta(d(i, 'ovr'))}</td>
+                  <td>{Math.round(A[i]!.off)} {delta(d(i, 'off'))}</td>
+                  <td>{Math.round(A[i]!.def)} {delta(d(i, 'def'))}</td>
+                  <td>{Math.round(A[i]!.fis)} {delta(d(i, 'fis'))}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <p className="muted small">Ataque, defensa y físico: media de sus atributos de cada grupo. Las flechas, lo que ha cambiado respecto a la temporada anterior.</p>
       </section>
       <section>
         <h3>Estadísticas por temporada</h3>

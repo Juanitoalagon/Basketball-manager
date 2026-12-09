@@ -885,6 +885,16 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
       {curTab === 'jugada' && (
         <>
           <LiveSummary box={box} roster={info.roster} people={people} snap={snap} side={side} shorts={shorts} ink={ink} pbp={pbpUpTo} />
+          {(() => {
+            // v0.16: lo que va cambiando el rival (y tu defensa) durante el partido, a la vista.
+            const adj = pbpUpTo.filter((e) => e[0] === EV.ADJUST).slice(-4).reverse();
+            return adj.length ? (
+              <section className="adjbox">
+                <h3>Ajustes en el partido</h3>
+                <ul className="plain small">{adj.map((e, i) => <li key={i}><b style={{ color: ink[e[3]!] }}>{shorts[e[3]!]}</b> <span className="muted">{clock(e[2]!)} {e[1]}º</span> · {pbpText(e, names)}</li>)}</ul>
+              </section>
+            ) : null;
+          })()}
           <section className="hero playbox">
             {showCourt && <PlayView ev={lastEv} ink={ink} side={side} people={people} snap={snap} shorts={shorts} />}
             <button className="link small" onClick={() => setShowCourt(!showCourt)}>{showCourt ? 'Ocultar la pista' : 'Ver la jugada en la pista'}</button>
@@ -953,12 +963,14 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
           <LiveAdvice gameId={info.game.id} disabled={finished} extra={liveExtra} onApply={applyAdvice} />
           <section>
             <h3>Jugar para</h3>
-            <p className="muted small">Más balones para un jugador (sin cambiar sus tendencias): para castigar a un rival flojo o aprovechar a quien está enchufado.</p>
+            <p className="muted small">Más balones para un jugador o para tus exteriores o interiores (sin cambiar sus tendencias): para castigar a un rival flojo o aprovechar a quien está enchufado. Solo para este partido.</p>
             <div className="segs wrap">
               <button className={!tac.focus ? 'on' : ''} disabled={finished} onClick={() => setFocus(null)}>Nadie</button>
+              <button className={tac.focus === -1 ? 'on' : ''} disabled={finished} onClick={() => setFocus(-1)}>Exteriores</button>
+              <button className={tac.focus === -2 ? 'on' : ''} disabled={finished} onClick={() => setFocus(-2)}>Interiores</button>
               {court.map((id) => <button key={id} className={tac.focus === id ? 'on' : ''} disabled={finished} onClick={() => setFocus(id)}>{shortName(people.get(id)?.name ?? '').split(' ').slice(-1)[0]} <small>{box.get(id)?.pts ?? 0}p</small></button>)}
             </div>
-            {tac.focus && !court.includes(tac.focus) && <p className="muted small">{shortName(people.get(tac.focus)?.name ?? '')} está en el banquillo: cuando vuelva a pista, se jugará para él.</p>}
+            {tac.focus && tac.focus > 0 && !court.includes(tac.focus) && <p className="muted small">{shortName(people.get(tac.focus)?.name ?? '')} está en el banquillo: cuando vuelva a pista, se jugará para él.</p>}
           </section>
           <section>
             <h3>Espaciado</h3>

@@ -77,13 +77,23 @@ function TeamCard({ t, nav }: { t: TeamP; nav: Nav }) {
 type Report = NonNullable<ReturnType<typeof SC.scoutRival>>;
 /** Informe del ayudante sobre el rival, con un botón para aplicar cada consejo a tus tácticas. */
 export function RivalReport({ gameId, nav, onApplied }: { gameId: number; nav: Nav; onApplied?: (t: Tactics) => void }) {
-  const { data } = useData<Report | null>('scoutRival', { gameId }, [gameId]);
-  const [done, setDone] = useState<Set<number>>(new Set());
+  const { data, reload } = useData<Report | null>('scoutRival', { gameId }, [gameId]);
+  // v0.16: lo aplicado deja de salir (se vuelve a calcular con tu táctica nueva) y se puede deshacer.
+  const [undo, setUndo] = useState<{ t: Tactics; text: string } | null>(null);
   if (!data) return null;
-  const apply = async (i: number, advice: SC.Advice) => {
-    const t = await call<Tactics>('applyAdvice', { advice });
-    setDone(new Set([...done, i]));
+  const apply = async (a: Report['advice'][number]) => {
+    const before = await call<Tactics>('tactics', { clubId: undefined });
+    const t = await call<Tactics>('applyAdvice', { advice: a.advice });
+    setUndo({ t: before, text: a.text });
     onApplied?.(t);
+    reload();
+  };
+  const revert = async () => {
+    if (!undo) return;
+    const t = await call<Tactics>('setTactics', { clubId: undefined, tactics: undo.t });
+    setUndo(null);
+    onApplied?.(t);
+    reload();
   };
   return (
     <section className="report">
@@ -92,7 +102,7 @@ export function RivalReport({ gameId, nav, onApplied }: { gameId: number; nav: N
         <span>Ataque</span><b>{data.offense}</b>
         <span>Defensa</span><b>{data.defense}</b>
         <span>Ritmo</span><b>{data.pace === 'rapido' ? 'Rápido' : data.pace === 'lento' ? 'Lento' : 'Normal'}</b>
-        <span>Triples</span><b>{data.three === null ? '—' : `${Math.round(data.three * 100)} % de sus tiros`}{data.leagueThree !== null && <span className="muted"> (liga {Math.round(data.leagueThree * 100)} %)</span>}</b>
+        <span>Triples</span><b>{data.three === null ? '—' : `${Math.round(data.three * 100)} % de sus tiros`}{data.leagueThree !== null && <span className="muted"> (liga {Math.round(data.leagueThree * 100)} %)</span>}{data.threePct !== null && <> · acierto {Math.round(data.threePct * 100)} %{data.leagueThreePct !== null && <span className="muted"> (liga {Math.round(data.leagueThreePct * 100)} %)</span>}</>}</b>
       </div>
       <p className="tap" onClick={() => nav.player(data.danger.id)}>
         ⚠️ Su peligro: <b>{data.danger.name}</b> <span className="muted">{data.danger.pos} · {data.danger.archetype}{data.danger.ppg !== null ? ` · ${f1(data.danger.ppg)} puntos por partido` : ''}</span> ›
@@ -101,11 +111,13 @@ export function RivalReport({ gameId, nav, onApplied }: { gameId: number; nav: N
       <ul className="plain advice">
         {data.advice.map((a, i) => (
           <li key={i}>
-            <span>{a.text}</span>
-            <button className="sec" disabled={done.has(i)} onClick={() => void apply(i, a.advice)}>{done.has(i) ? '✓ Aplicado' : 'Aplicar'}</button>
+            <span>{a.text}{(a.advice.kind === 'offense' || a.advice.kind === 'pace' || a.advice.kind === 'spacing') && <small className="muted"> (cambia tu táctica guardada para todos los partidos)</small>}</span>
+            <button className="sec" onClick={() => void apply(a)}>Aplicar</button>
           </li>
         ))}
       </ul>
+      {undo && <p className="small">✓ Aplicado: {undo.text} <button className="link" onClick={() => void revert()}>Deshacer</button></p>}
+      <p className="muted small">El ayudante solo sugiere: nada cambia hasta que pulses «Aplicar».</p>
     </section>
   );
 }
@@ -127,6 +139,23 @@ export function PreviewView({ gameId, nav, onApplied }: { gameId?: number; nav: 
         )}
       </section>
       {data.userSide !== null && <RivalReport gameId={data.game.id} nav={nav} onApplied={onApplied} />}
+      <section>
+        <h3>Quintetos iniciales (probables)</h3>
+        <div className="tbl">
+          <table>
+            <thead><tr><th className="l">Puesto</th><th className="l">{home.club.short}</th><th className="l">{away.club.short}</th></tr></thead>
+            <tbody>
+              {(['PG', 'SG', 'SF', 'PF', 'C'] as const).map((pos, k) => (
+                <tr key={pos}>
+                  <td className="l">{pos}</td>
+                  {[home.five[k], away.five[k]].map((p, j) => <td key={j} className="l tap" onClick={() => p && nav.player(p.id)}>{p ? <>{shortName(p.name)} <small className="muted">{p.ovr}</small></> : '—'}</td>)}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <p className="muted small">Tus titulares fijos si los has elegido; en el resto de puestos, el que mejor rinde ahí (sin lesionados).</p>
+      </section>
       <section>
         <h3>Cara a cara</h3>
         <div className="tbl">

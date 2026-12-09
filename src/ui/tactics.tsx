@@ -123,14 +123,17 @@ export function TacticsEditor({ clubId, nav }: { clubId: number; nav: Nav }) {
           <span className="sl">Jugar para</span>
           <select value={t.focus ?? ''} onChange={(e) => up({ focus: e.target.value ? Number(e.target.value) : null })}>
             <option value="">Nadie en especial</option>
+            <option value="-1">Los exteriores (bases, escoltas y aleros)</option>
+            <option value="-2">Los interiores (ala-pívots y pívots)</option>
             {(roster.data ?? []).map((p) => <option key={p.id} value={p.id}>{p.name} · {p.pos1} · {p.ovr}</option>)}
           </select>
         </div>
-        <p className="muted small">Más balones para ese jugador, sin cambiar sus tendencias (en directo se cambia al momento).</p>
+        {t.focus ? <label className="row tight small"><input type="checkbox" checked={!!t.focusOnce} onChange={(e) => up({ focusOnce: e.target.checked })} /> Solo para el próximo partido</label> : null}
+        <p className="muted small">Más balones para ese jugador, sin cambiar sus tendencias. Lo que elijas en directo vale solo para ese partido; aquí vale para todos, salvo que marques «Solo para el próximo partido».</p>
       </section>
       <section>
         <h3>Qué hace cada uno en ataque</h3>
-        <p className="muted small">Tres acciones por jugador, en orden de preferencia (en verde, las que has elegido tú; el resto, automáticas). Cuánto usa cada una cambia en cada posesión según el partido.</p>
+        <p className="muted small">Tres acciones por jugador, en orden de preferencia. En verde, las que encajan con tu sistema de ataque (y tu espaciado, si lo fijas); en rojo, las que tu sistema frena. Con ✎, las que has elegido tú (el resto, automáticas).{(t.offense ?? 'equilibrado') === 'equilibrado' && (t.spacing ?? 'auto') === 'auto' ? ' Con ataque equilibrado y espaciado automático ninguna está favorecida: elige un sistema para ver cuáles le encajan.' : ''} Cuánto usa cada una cambia en cada posesión según el partido.</p>
         <TeamActions clubId={clubId} nav={nav} />
       </section>
       <section>
@@ -155,6 +158,12 @@ export function TacticsEditor({ clubId, nav }: { clubId: number; nav: Nav }) {
           <Tabs<DefFocus> small value={def.focus} onChange={(v) => upDef({ focus: v })} options={FOCUS} />
         </div>
         <p className="muted small">{DEF_HELP} Los emparejamientos, el dos contra uno y negar el balón se eligen en el partido en directo (pestaña Táctica).</p>
+      </section>
+      <section>
+        <h3>Ayudante</h3>
+        <label className="row tight"><input type="checkbox" checked={t.assistant ?? true} onChange={(e) => up({ assistant: e.target.checked })} /> Que el ayudante ajuste la defensa en el descanso</label>
+        <label className="row tight"><input type="checkbox" checked={t.loadMgmt ?? true} onChange={(e) => up({ loadMgmt: e.target.checked })} /> Gestión de cargas: contra rivales claramente peores, descansan los que llegan cansados</label>
+        <p className="muted small">Como hacen los rivales: en el descanso niega el balón a quien más os está anotando (con 13 puntos o más) o le hace un 2 contra 1 (con 20 o más). Si en directo ya has elegido un ajuste especial, respeta el tuyo. Durante el partido, tu defensa también cambia sola el emparejamiento o manda ayudas cuando castigan un desajuste.</p>
       </section>
       <section>
         <h3>Tiempos muertos automáticos</h3>

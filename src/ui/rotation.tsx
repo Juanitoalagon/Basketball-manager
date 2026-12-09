@@ -9,7 +9,7 @@
  */
 import { useEffect, useMemo, useState } from 'react';
 import type * as Q from '../core/queries';
-import { ROLES, type Role, type RotPlan, TALKS, type TalkKind, formLabel, planRotation } from '../core/rotation';
+import { ROLES, type Role, type RotPlan, TALKS, type TalkKind, formLabel, orderRotation, planRotation } from '../core/rotation';
 import { POSITIONS, type Pos } from '../core/attributes';
 import { call } from '../db/client';
 import { Loading, type Nav, Toast, f1, shortName, useData } from './kit';
@@ -99,7 +99,7 @@ export function RotationEditor({ clubId, nav }: { clubId: number; nav: Nav }) {
     const taken = new Set<number>(starters.filter((x): x is number => x !== null));
     const out: (number | null)[] = [...starters];
     const pairs: { id: number; slot: number; v: number }[] = [];
-    for (const p of data) if (!p.injury && !taken.has(p.id) && roles[p.id] !== 'fuera') p.pick.forEach((v, slot) => out[slot] === null && pairs.push({ id: p.id, slot, v: v + 0.35 * ((plan.get(p.id)?.min ?? 0) - 20) }));
+    for (const p of data) if (!p.injury && !taken.has(p.id) && roles[p.id] !== 'fuera') p.pick.forEach((v, slot) => out[slot] === null && pairs.push({ id: p.id, slot, v: v + 0.35 * ((plan.get(p.id)?.min ?? 0) - 20) + Math.max(-2.5, Math.min(2.5, 0.5 * (p.unit ?? 0))) }));
     pairs.sort((a, b) => b.v - a.v);
     for (const pr of pairs) if (out[pr.slot] === null && !taken.has(pr.id)) { out[pr.slot] = pr.id; taken.add(pr.id); }
     return out;
@@ -147,7 +147,7 @@ export function RotationEditor({ clubId, nav }: { clubId: number; nav: Nav }) {
     touch();
   };
 
-  const ordered = [...data].sort((a, b) => Number(starters.includes(b.id) || autoFive.includes(b.id)) - Number(starters.includes(a.id) || autoFive.includes(a.id)) || (plan.get(b.id)?.min ?? 0) - (plan.get(a.id)?.min ?? 0));
+  const ordered = orderRotation(data, autoFive, (id) => plan.get(id)?.min ?? 0);
   const planTotal = [...plan.values()].reduce((a, b) => a + b.min, 0);
 
   return (

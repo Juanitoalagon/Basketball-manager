@@ -6,7 +6,7 @@ import type * as Q from '../core/queries';
 import type { DayReport } from '../core/season';
 import { call, cancelLoad, setProgressListener } from '../db/client';
 import type { ImportReport, LoadProgress, LoadResult, Status } from '../db/protocol';
-import { type Nav, Loading, Tabs, f0, seasonLabel, useData, useSticky, Toast } from './kit';
+import { type Nav, Loading, Tabs, f0, notifyChange, seasonLabel, useChangeTick, useData, useSticky, Toast } from './kit';
 import { GameScreen, GamesScreen, HomeScreen, LeagueScreen, PlayerScreen, SquadScreen } from './screens';
 import { PrecontractView } from './loans';
 import { SuggestionsView } from './advisor';
@@ -117,8 +117,20 @@ function ClubScreen({ nav, myClub, data }: { nav: Nav; myClub: number; data: Rea
   return (
     <div>
       <Tabs<typeof v> value={v} onChange={setV} options={[['finanzas', 'Finanzas'], ['cantera', 'Cantera'], ['historia', 'Historia'], ['datos', 'Partida y ajustes']]} />
+      <RestoreName clubId={myClub} />
       {v === 'finanzas' ? <FinanceScreen clubId={myClub} nav={nav} /> : v === 'cantera' ? <YouthScreen clubId={myClub} nav={nav} /> : v === 'historia' ? <ClubHistory clubId={myClub} nav={nav} /> : data}
     </div>
+  );
+}
+
+/** v0.16: si un patrocinador inventado le cambió el nombre a tu club, puedes recuperar el real. */
+function RestoreName({ clubId }: { clubId: number }) {
+  const { data, reload } = useData<string | null>('originalClubName', { clubId }, [clubId]);
+  if (!data) return null;
+  return (
+    <section className="card">
+      <p className="small">Tu club cambió de patrocinador en una temporada simulada (nombre inventado). <button className="link" onClick={async () => { await call('restoreClubName', { clubId }); notifyChange(); reload(); }}>Recuperar «{data}»</button></p>
+    </section>
   );
 }
 
@@ -130,8 +142,17 @@ export function App() {
   const [log, setLog] = useState<DayReport[] | null>(null);
   // Posición de desplazamiento de cada nivel de la pila, para volver al mismo sitio.
   const scrolls = useRef<number[]>([]);
+  // v0.16: la pantalla de la pestaña se queda montada (oculta) mientras hay otra encima: al volver está igual
+  // (filtros, desplegables, posición). Si mientras tanto cambió algo (fichajes, partidos…), se recarga.
+  const stackLen = useRef(0);
+  const dirty = useRef(false);
+  const [baseKey, setBaseKey] = useState(0);
+  const tick = useChangeTick();
+  useEffect(() => { if (stackLen.current) dirty.current = true; }, [tick]);
+  stackLen.current = stack.length;
 
   const refresh = useCallback(async () => {
+    if (stackLen.current) dirty.current = true;
     try {
       setSt(await call<Status>('status'));
     } catch (e) {
@@ -156,6 +177,7 @@ export function App() {
     const onPop = () => {
       setStack((s) => {
         const next = s.slice(0, -1);
+        if (next.length === 0 && dirty.current) { dirty.current = false; setBaseKey((k) => k + 1); }
         restoreScroll(scrolls.current[next.length] ?? 0);
         return next;
       });
@@ -201,12 +223,14 @@ export function App() {
         {top?.kind === 'live' ? <LiveScreen nav={nav} onDone={(gid) => { setStack((s) => [...s.slice(0, -1), { kind: 'game', id: gid }]); setLog(null); void refresh(); }} /> :
          top?.kind === 'player' ? <PlayerScreen id={top.id} nav={nav} myClub={u.user_club_id} onChanged={() => void refresh()} /> :
          top?.kind === 'game' ? <GameScreen id={top.id} nav={nav} /> :
-         top?.kind === 'club' ? <SquadScreen clubId={top.id} nav={nav} isMine={top.id === u.user_club_id} onBack={nav.back} /> :
-         tab === 'home' ? <HomeScreen nav={nav} onChanged={() => void refresh()} log={log} setLog={setLog} /> :
+         top?.kind === 'club' ? <SquadScreen clubId={top.id} nav={nav} isMine={top.id === u.user_club_id} onBack={nav.back} /> : null}
+        <div key={`base${baseKey}`} style={top ? { display: 'none' } : undefined}>
+         {tab === 'home' ? <HomeScreen nav={nav} onChanged={() => void refresh()} log={log} setLog={setLog} /> :
          tab === 'squad' ? <SquadScreen clubId={u.user_club_id} nav={nav} isMine /> :
          tab === 'market' ? <MarketScreen nav={nav} myClub={u.user_club_id} /> :
          tab === 'comp' ? <CompScreen nav={nav} myClub={u.user_club_id} /> :
          <ClubScreen nav={nav} myClub={u.user_club_id} data={<DataScreen st={st} setSt={setSt} onChanged={changed} />} />}
+        </div>
       </main>
       <nav className="bottom">
         {([['home', 'Inicio'], ['squad', 'Equipo'], ['market', 'Mercado'], ['comp', 'Competición'], ['club', 'Club']] as [TabKey, string][]).map(([k, label]) => (

@@ -5,7 +5,7 @@
  */
 import { useMemo } from 'react';
 import type { PlayerLine } from '../core/queries';
-import { reb, type Line } from '../core/stats';
+import { pir, reb, sumLines, type Line } from '../core/stats';
 import { type Nav, Tabs, Tag, f1, mins, pc, pcRaw, seasonLabel, signed, useSticky } from './kit';
 import { eur } from './market';
 
@@ -51,6 +51,7 @@ const color = (c: string | null) => {
 
 export function CareerView({ career, moves, youthClub, currentClub, season, nav }: { career: CareerRow[]; moves: Move[]; youthClub: string | null; currentClub: string | null; season: number; nav: Nav }) {
   const [grp, setGrp] = useSticky<Grp>('career.grp', 'basic');
+  const [compact, setCompact] = useSticky('career.compact', false);
   const seasons = useMemo(() => {
     const m = new Map<number, CareerRow[]>();
     for (const r of career) m.set(r.season, [...(m.get(r.season) ?? []), r]);
@@ -106,9 +107,11 @@ export function CareerView({ career, moves, youthClub, currentClub, season, nav 
 
       <section>
         <h3>Por temporada</h3>
-        <Tabs<Grp> small value={grp} onChange={setGrp} options={[['basic', 'Básicas'], ['shoot', 'Tiro'], ['adv', 'Avanzadas']]} />
+        <label className="row tight small"><input type="checkbox" checked={compact} onChange={(e) => setCompact(e.target.checked)} /> Resumido: una línea por temporada</label>
+        {compact && seasons.length > 0 && <CompactSeasons seasons={seasons} />}
+        {!compact && <Tabs<Grp> small value={grp} onChange={setGrp} options={[['basic', 'Básicas'], ['shoot', 'Tiro'], ['adv', 'Avanzadas']]} />}
         {seasons.length === 0 && <p className="muted">Sin estadísticas todavía.</p>}
-        {seasons.map(([s, rows]) => (
+        {!compact && seasons.map(([s, rows]) => (
           <div key={s} className="scard">
             <div className="shead">
               <b>{seasonLabel(s)}</b>
@@ -132,6 +135,47 @@ export function CareerView({ career, moves, youthClub, currentClub, season, nav 
         ))}
         <p className="muted small">Promedios por partido <Tag kind="sim" />. VAL = valoración; WS = victorias aportadas; VA = valor añadido.</p>
       </section>
+    </>
+  );
+}
+
+/**
+ * v0.16: una línea por temporada, en dos bloques: competiciones nacionales (liga, playoffs y copa) y europeas.
+ * Medias por partido sumando todos sus clubes de esa temporada.
+ */
+function CompactSeasons({ seasons }: { seasons: [number, CareerRow[]][] }) {
+  const euro = (r: CareerRow) => r.competition_id >= 4 && r.competition_id <= 6;
+  const block = (title: string, pick: (r: CareerRow) => boolean) => {
+    const rows = seasons.map(([s, rs]) => [s, rs.filter(pick)] as const).filter(([, rs]) => rs.length);
+    if (!rows.length) return null;
+    return (
+      <>
+        <h4>{title}</h4>
+        <div className="tbl">
+          <table>
+            <thead><tr><th className="l">Temp.</th><th className="l">Club</th><th>PJ</th><th>MIN</th><th>PTS</th><th>REB</th><th>AST</th><th>VAL</th><th>T3%</th></tr></thead>
+            <tbody>
+              {rows.map(([s, rs]) => {
+                const l = sumLines(rs.map((r) => r.line));
+                const g = Math.max(1, l.gp);
+                return (
+                  <tr key={s}>
+                    <td className="l">{seasonLabel(s)}</td>
+                    <td className="l">{[...new Set(rs.map((r) => r.club_short || r.club))].join(' / ')} <small className="muted">{[...new Set(rs.map((r) => r.comp))].join(', ')}</small></td>
+                    <td>{l.gp}</td><td>{mins(l.sec, l.gp)}</td><td>{f1(l.pts / g)}</td><td>{f1(reb(l) / g)}</td><td>{f1(l.ast / g)}</td><td>{f1(pir(l) / g)}</td><td>{pc(l.fga3 ? l.fgm3 / l.fga3 : null)}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </>
+    );
+  };
+  return (
+    <>
+      {block('Competiciones nacionales', (r) => !euro(r))}
+      {block('Competiciones europeas', euro)}
     </>
   );
 }

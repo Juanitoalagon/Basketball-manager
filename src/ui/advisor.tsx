@@ -6,7 +6,7 @@
 import { useState } from 'react';
 import { type Pos, POSITIONS } from '../core/attributes';
 import type { SearchGoal, SuggestFilters, SuggestKind } from '../core/advisor';
-import { Loading, type Nav, shortName, useData, useSticky } from './kit';
+import { CupoTag, Loading, type Nav, shortName, useData, useSticky } from './kit';
 import { MoneyInput, eur } from './market';
 
 const GOALS: [SearchGoal, string, string][] = [
@@ -24,6 +24,7 @@ const TIER: Record<string, string> = { alto: 'alto', medio: 'medio', bajo: 'mode
 interface S {
   id: number; name: string; pos: string; ovr: number; age: number; potential: number; club: string | null; kind: SuggestKind; gain: number; score: number;
   salary: number; fee: number; reasons: string[]; how: string; style: number; styleGood: string[]; styleWeak: string[]; fits: boolean;
+  nationality: string; interest: 'quiere' | 'convencer' | 'dificil';
 }
 interface SV {
   window: string; room: number; roomNext: number; tier: string; rank: number; clubs: number; budget: number; styleTop: string[]; needs: string[];
@@ -32,27 +33,33 @@ interface SV {
 
 const styleClass = (v: number) => (v >= 72 ? 'a4' : v >= 64 ? 'a3' : v >= 56 ? 'a2' : v >= 48 ? 'a1' : 'a0');
 
+const INTEREST: Record<S['interest'], [string, string]> = { quiere: ['Quiere venir', 'i-good'], convencer: ['Hay que convencerle', 'i-warn'], dificil: ['No le interesa', 'i-bad'] };
+
 function Card({ s, nav }: { s: S; nav: Nav }) {
   const [open, setOpen] = useState(false);
   return (
     <li className="sug">
-      <div className="loan-top">
-        <span className="tap" onClick={() => nav.player(s.id)}>
-          <b>{shortName(s.name)}</b> <small className="muted">{s.pos} · {s.ovr}{s.potential > s.ovr + 3 ? ` (pot. ${s.potential})` : ''} · {s.age} años · {s.club ?? 'libre'}</small>
-          <span className="sugtags">
-            <span className="chip">{KIND[s.kind]}</span>
-            <span className={`fitb sm ${styleClass(s.style)}`} title="Encaje con tu estilo (0-99)">{s.style}</span>
-            <small className={s.fits ? 'muted' : 'warn'}>{eur(s.salary)}{s.fee ? ` + ${eur(s.fee)}` : ''}{s.fits ? '' : ' · no cabe'}</small>
-          </span>
-          <small className="olabel">{s.reasons[0]}</small>
-        </span>
+      <div className="sug-head tap" onClick={() => nav.player(s.id)}>
+        <b>{shortName(s.name)}</b> <CupoTag nationality={s.nationality} /> <small className="muted">{s.pos} · {s.age} años · {s.club ?? 'libre'}</small>
+      </div>
+      <div className="sugboxes">
+        <div className="sbox"><small>Media</small><b className="big">{s.ovr}</b>{s.potential > s.ovr + 3 && <small className="muted">pot. {s.potential}</small>}</div>
+        <div className="sbox"><small>Encaje estilo</small><b className={`fitb ${styleClass(s.style)}`}>{s.style}</b><small className="muted">de 99</small></div>
+        <div className="sbox wide"><small>Coste</small><b className={s.fits ? '' : 'warn'}>{eur(s.salary)}</b><small className="muted">{s.fee ? `+ ${eur(s.fee)} de traspaso` : 'sin traspaso'}{s.fits ? '' : ' · no cabe'}</small></div>
+      </div>
+      <div className="sugtags">
+        <span className="chip">{KIND[s.kind]}</span>
+        <span className={`chip ${INTEREST[s.interest][1]}`}>{INTEREST[s.interest][0]}</span>
+      </div>
+      <small className="olabel">{s.reasons[0]}</small>
+      <div className="row tight">
         <button className="sec small" onClick={() => setOpen(!open)}>{open ? 'Menos' : 'Por qué'}</button>
+        <button className="sec small" onClick={() => nav.player(s.id)}>Ver ficha</button>
       </div>
       {open && (
         <div className="nego">
           <ul className="plain small">{s.reasons.map((r, i) => <li key={i}>• {r}</li>)}</ul>
-          <p className="small muted">Encaje con tu estilo: {s.style} de 99. Cómo: {s.how}.</p>
-          <div className="row"><button onClick={() => nav.player(s.id)}>Ver su ficha</button></div>
+          <p className="small muted">Cómo: {s.how}.</p>
         </div>
       )}
     </li>
@@ -61,14 +68,14 @@ function Card({ s, nav }: { s: S; nav: Nav }) {
 
 export function SuggestionsView({ clubId, nav }: { clubId: number; nav: Nav }) {
   const [f, setF] = useSticky<SuggestFilters>('sug.f', {});
-  const [showF, setShowF] = useState(false);
+  const [showF, setShowF] = useSticky('sug.showF', false);
   const { data, error } = useData<SV>('suggestions', { clubId, f }, [clubId, JSON.stringify(f)]);
   const up = (p: Partial<SuggestFilters>) => setF({ ...f, ...p });
   if (!data) return <Loading error={error} />;
   const goal = f.goal ?? data.suggestedGoal;
   const src = f.sources?.length ? f.sources : (['ahora', 'cesion', 'proxima'] as SuggestKind[]);
   const toggleSrc = (k: SuggestKind) => { const n = src.includes(k) ? src.filter((x) => x !== k) : [...src, k]; up({ sources: n.length ? n : undefined }); };
-  const active = [f.pos, f.ovrMin, f.ovrMax, f.maxSalary, f.maxFee, f.maxAge, f.sources?.length && f.sources.length < 3, f.affordable === false].filter((x) => x !== undefined && x !== null && x !== '' && x !== false).length;
+  const active = [f.pos, f.ovrMin, f.ovrMax, f.maxSalary, f.maxFee, f.maxAge, f.sources?.length && f.sources.length < 3, f.affordable === false, f.cupo?.length, f.reluctant].filter((x) => x !== undefined && x !== null && x !== '' && x !== false).length;
   return (
     <div>
       <section>
@@ -103,12 +110,20 @@ export function SuggestionsView({ clubId, nav }: { clubId: number; nav: Nav }) {
             {f.maxSalary != null && <MoneyInput label="Sueldo máximo" value={f.maxSalary} onChange={(v) => up({ maxSalary: v })} step={50_000} />}
             <label className="check"><input type="checkbox" checked={f.maxFee != null} onChange={(e) => up({ maxFee: e.target.checked ? 0 : undefined })} /> Traspaso máximo</label>
             {f.maxFee != null && <MoneyInput label="Traspaso máximo" value={f.maxFee} onChange={(v) => up({ maxFee: v })} step={50_000} hint="0 = sin traspaso" />}
+            <div className="small muted">Cupo</div>
+            <div className="segs wrap">
+              {(['NAC', 'COM', 'EXT'] as const).map((c) => {
+                const on = !f.cupo?.length || f.cupo.includes(c);
+                return <button key={c} className={on ? 'on' : ''} onClick={() => { const cur = f.cupo?.length ? f.cupo : ['NAC', 'COM', 'EXT'] as const; const n = on ? cur.filter((x) => x !== c) : [...cur, c]; up({ cupo: n.length && n.length < 3 ? [...n] : undefined }); }}>{c === 'NAC' ? 'Nacionales' : c === 'COM' ? 'Comunitarios' : 'Extracomunitarios'}</button>;
+              })}
+            </div>
             <div className="small muted">Dónde</div>
             <div className="segs wrap">
               {(['ahora', 'cesion', 'proxima'] as SuggestKind[]).map((k) => <button key={k} className={src.includes(k) ? 'on' : ''} onClick={() => toggleSrc(k)}>{k === 'ahora' ? 'Fichar ahora' : k === 'cesion' ? 'Cedidos' : 'Próxima temporada'}</button>)}
             </div>
             <label className="check"><input type="checkbox" checked={f.affordable === false} onChange={(e) => up({ affordable: e.target.checked ? false : undefined })} /> Ver también los que no caben en el presupuesto</label>
-            <div className="row"><button className="sec" onClick={() => setF({ goal: f.goal })}>Quitar filtros</button></div>
+            <label className="check"><input type="checkbox" checked={!!f.reluctant} onChange={(e) => up({ reluctant: e.target.checked || undefined })} /> Ver también los que no querrían venir</label>
+            <div className="row"><button className="sec" onClick={() => setF({ goal: f.goal, order: f.order })}>Quitar filtros</button></div>
           </div>
         )}
       </section>
@@ -118,7 +133,7 @@ export function SuggestionsView({ clubId, nav }: { clubId: number; nav: Nav }) {
           {ORDERS.map(([k, l]) => <button key={k} className={(f.order ?? 'puntos') === k ? 'on' : ''} onClick={() => up({ order: k })}>{l}</button>)}
         </div>
         {data.list.length ? <ul className="plain targets">{data.list.map((s) => <Card key={s.id} s={s} nav={nav} />)}</ul> : <p className="muted small">Nadie con estos filtros. Prueba a quitar alguno o a buscar otra cosa.</p>}
-        <p className="muted small">El número de color es su encaje con tu estilo de juego (0-99). La mejor opción tiene en cuenta lo que mejora a tu equipo, los perfiles que te faltan, su encaje con tu estilo y lo que cuesta para lo que buscas. Son sugerencias: el jugador y su club deciden al negociar.</p>
+        <p className="muted small">Media: su nivel. Encaje estilo: lo bien que encaja con tu táctica (0-99), no es su media. Solo salen los que querrían venir (o hay que convencer), salvo que marques lo contrario en los filtros. La mejor opción tiene en cuenta lo que mejora a tu equipo, los perfiles que te faltan, su encaje con tu estilo y lo que cuesta para lo que buscas. Son sugerencias: el jugador y su club deciden al negociar.</p>
       </section>
     </div>
   );

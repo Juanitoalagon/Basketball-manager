@@ -108,6 +108,8 @@ export interface Col<R> {
   value: (r: R) => number | string | null;
   render?: (r: R) => ReactNode;
   left?: boolean;
+  /** Primer toque de mayor a menor salvo que se pida lo contrario (p. ej. posición: primero los bases). */
+  asc?: boolean;
 }
 
 /** Tabla con primera columna fija, desplazamiento horizontal y orden al tocar la cabecera. */
@@ -152,7 +154,7 @@ export function Table<R>({ cols, rows, rowKey, onRow, highlight, defaultSort, ca
                 key={c.key}
                 title={c.title}
                 className={`${c.left ? 'l' : ''} ${sort?.key === c.key ? 'sorted' : ''}`}
-                onClick={() => setSort(sort?.key === c.key ? { key: c.key, desc: !sort.desc } : { key: c.key, desc: !c.left })}
+                onClick={() => setSort(sort?.key === c.key ? { key: c.key, desc: !sort.desc } : { key: c.key, desc: !c.left && !c.asc })}
               >
                 {c.label}
                 {sort?.key === c.key ? (sort.desc ? ' ▾' : ' ▴') : ''}
@@ -234,4 +236,23 @@ export function Toast({ text, ok = true }: { text: string | null | undefined; ok
   }, [text]);
   if (!text || hidden === text) return null;
   return <div className={`toast ${ok ? 'ok' : 'error'}`} role="status" onClick={() => setHidden(text)}>{text}</div>;
+}
+
+/** v0.16: texto con los nombres de clubes y jugadores tocables (van a su plantilla o a su ficha). */
+export type Ent = { start: number; end: number; kind: 'club' | 'player'; id: number };
+export function useEntities(texts: string[]): Ent[][] | null {
+  const { data } = useData<Ent[][]>('entities', { texts }, [texts.join('\u0001')]);
+  return data && data.length === texts.length ? data : null;
+}
+export function Linked({ text, ents, nav }: { text: string; ents: Ent[] | null | undefined; nav: Nav }) {
+  if (!ents?.length) return <>{text}</>;
+  const out: ReactNode[] = [];
+  let at = 0;
+  ents.forEach((e, i) => {
+    if (e.start > at) out.push(text.slice(at, e.start));
+    out.push(<span key={i} className="elink" role="link" onClick={(ev) => { ev.stopPropagation(); if (e.kind === 'club') nav.club(e.id); else nav.player(e.id); }}>{text.slice(e.start, e.end)}</span>);
+    at = e.end;
+  });
+  if (at < text.length) out.push(text.slice(at));
+  return <>{out}</>;
 }

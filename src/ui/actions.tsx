@@ -85,7 +85,7 @@ export function ActionsEditor({ id, compact = false, onSaved }: { id: number; co
   );
 }
 
-interface TA { id: number; name: string; pos1: string; pos2: string | null; ovr: number; effective: ActionKey[]; chosen: (ActionKey | null)[] }
+interface TA { id: number; name: string; pos1: string; pos2: string | null; ovr: number; effective: ActionKey[]; chosen: (ActionKey | null)[]; sys: number[] }
 
 /** «Qué hace cada uno en ataque»: una línea por jugador; tocando, se cambian sus acciones. */
 export function TeamActions({ clubId, nav }: { clubId: number; nav: Nav }) {
@@ -101,7 +101,7 @@ export function TeamActions({ clubId, nav }: { clubId: number; nav: Nav }) {
             <button className="sec small" onClick={() => setOpen(open === p.id ? null : p.id)}>{open === p.id ? 'Cerrar' : 'Cambiar'}</button>
           </div>
           <div className="ta-acts small">
-            {p.effective.map((k, i) => <span key={k} className={`chip ${p.chosen[i] ? 'on' : ''}`}>{ACTIONS[k].label}</span>)}
+            {p.effective.map((k, i) => <span key={k} className={`chip ${p.sys[i] === 1 ? 'sysfit' : p.sys[i] === -1 ? 'sysbad' : ''}`} title={`${p.chosen[i] ? 'Elegida por ti' : 'Automática'}${p.sys[i] === 1 ? ' · encaja con tu sistema' : p.sys[i] === -1 ? ' · tu sistema la frena' : ''}`}>{p.chosen[i] ? '✎ ' : ''}{ACTIONS[k].label}</span>)}
           </div>
           {open === p.id && <ActionsEditor id={p.id} compact onSaved={reload} />}
         </li>

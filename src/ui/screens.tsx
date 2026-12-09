@@ -13,7 +13,7 @@ import { ZONES } from '../core/court';
 import { ADJ, EV } from '../core/engine';
 import type * as Q from '../core/queries';
 import type { DayReport } from '../core/season';
-import { fga, fgm, pir, reb } from '../core/stats';
+import { fga, fgm, pir, reb, sumLines, ts } from '../core/stats';
 import type { Line } from '../core/stats';
 import { call, cancelLoad, setProgressListener } from '../db/client';
 import type { AdvanceResult, LoadProgress } from '../db/protocol';
@@ -32,7 +32,7 @@ import { actionPhrase } from '../core/actions';
 import { LoansView } from './loans';
 import { TacticsEditor, TendencyEditor } from './tactics';
 import { PreviewView } from './preview';
-import { Back, type Col, CupoSummary, CupoTag, Loading, type Nav, Table, Tabs, Tag, clock, posSort, shortName, useSticky, f0, f1, f2, mins, pc, pcRaw, seasonLabel, signed, useData, Toast } from './kit';
+import { Back, type Col, CupoSummary, CupoTag, Linked, Loading, type Nav, Table, Tabs, Tag, clock, posSort, shortName, useSticky, f0, f1, f2, mins, pc, pcRaw, seasonLabel, signed, useData, useEntities, Toast } from './kit';
 
 type HomeData = NonNullable<ReturnType<typeof Q.home>> & { club: NonNullable<ReturnType<typeof Q.home>>['club'] };
 type GameRow = Q.GameListRow;
@@ -87,6 +87,7 @@ export function HomeScreen({ nav, onChanged, log, setLog }: { nav: Nav; onChange
   const [progress, setProgress] = useState<LoadProgress | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [showPrev, setShowPrev] = useSticky('home.preview', false);
+  const evEnts = useEntities(log?.flatMap((r) => r.events) ?? []);
 
   useEffect(() => {
     setProgressListener(setProgress);
@@ -142,6 +143,7 @@ export function HomeScreen({ nav, onChanged, log, setLog }: { nav: Nav; onChange
         <div className="big">
           {me ? `${me.w}-${me.l}` : '0-0'} <span className="muted">· {data.position}º</span>
         </div>
+        {data.euro && <div className="eurorec"><span className="muted">{data.euro.comp}:</span> <b>{data.euro.w}-{data.euro.l}</b>{data.euro.pos ? <span className="muted"> · {data.euro.pos}º de {data.euro.groupSize} en su grupo</span> : null}</div>}
       </section>
 
       {err && <p className="error">{err}</p>}
@@ -190,13 +192,7 @@ export function HomeScreen({ nav, onChanged, log, setLog }: { nav: Nav; onChange
             <button className="sec" onClick={cancelLoad}>Detener</button>
           </div>
         )}
-        {data.result.length > 0 && (
-          <ul className="plain">
-            {data.result.map((r) => (
-              <li key={r.competition_id}>{COMP_NAME[r.competition_id] ?? ''}: {r.champion ? <b>campeón {r.champion}</b> : <>líder de la fase regular {r.first}</>}</li>
-            ))}
-          </ul>
-        )}
+        {data.result.length > 0 && <SeasonResults rows={data.result} />}
       </section>
 
       {log && (userGames.length > 0 || events.length > 0) && (
@@ -209,7 +205,7 @@ export function HomeScreen({ nav, onChanged, log, setLog }: { nav: Nav; onChange
               </li>
             ))}
             {events.map((e, i) => (
-              <li key={`e${i}`}>{e}</li>
+              <li key={`e${i}`}><Linked text={e} ents={evEnts?.[i]} nav={nav} /></li>
             ))}
           </ul>
         </section>
@@ -306,7 +302,7 @@ function SquadTable({ clubId, nav, onBack, tabs }: { clubId: number; nav: Nav; o
       </span>
     ),
   },
-  { key: 'pos', label: 'Pos.', value: (r) => posSort(r.pos1, r.pos2), render: (r) => `${r.pos1}${r.pos2 ? `/${r.pos2}` : ''}` },
+  { key: 'pos', label: 'Pos.', asc: true, value: (r) => posSort(r.pos1, r.pos2), render: (r) => `${r.pos1}${r.pos2 ? `/${r.pos2}` : ''}` },
   { key: 'ovr', label: 'Media', title: 'Media en su posición', value: (r) => r.ovr, render: (r) => <b className={`ovr ${ovrClass(r.ovr)}`}>{r.ovr}</b> },
   ];
   const groups: Record<Group, Col<SquadRow>[]> = {
@@ -440,7 +436,8 @@ export function PlayerScreen({ id, nav, myClub, onChanged }: { id: number; nav: 
   if (!data) return <Loading error={error} />;
   const p = data.player as Record<string, string | number | null>;
   const cur = data.career.filter((c) => c.season === data.season);
-  const reg = cur.find((c) => c.stage === 'regular')?.line;
+  // v0.16: toda la temporada (todos los clubes y competiciones), no solo la primera fila.
+  const reg = cur.length ? sumLines(cur.map((c) => c.line)) : undefined;
   return (
     <div>
       <Back onBack={nav.back} />
@@ -459,7 +456,7 @@ export function PlayerScreen({ id, nav, myClub, onChanged }: { id: number; nav: 
               <span className="muted small">{data.prevOvr !== null && data.ovr !== data.prevOvr ? `${signed(data.ovr - data.prevOvr)} · ` : ''}pot. {String(p.potential_est)} · {data.age} años</span>
             </div>
             <div className="archs">{data.archetypes.map((a) => <span key={a.key} title={a.hint}>{a.label}</span>)}</div>
-            {!data.mine && <WatchButton id={id} watched={data.watched} onDone={reload} />}
+            {(!data.mine || data.watched) && <WatchButton id={id} watched={data.watched} onDone={reload} />}
           </div>
         </div>
         <div className="chips">
@@ -470,7 +467,8 @@ export function PlayerScreen({ id, nav, myClub, onChanged }: { id: number; nav: 
           <span>{p.hand === 'L' ? 'Zurdo' : 'Diestro'}</span>
         </div>
         {p.mood_note && <p className="small" style={{ margin: '6px 0 0' }}>Moral {String(p.morale)} · <span className="muted">{String(p.mood_note)}</span>{Number(p.fatigue) > 0.25 && <span className="warn"> · cansado ({Math.round(Number(p.fatigue) * 100)} %)</span>}</p>}
-        {p.club_id !== null && <p className="small" style={{ margin: '4px 0 0' }}>Forma: {formLabel(Number(p.form ?? 0))} <span className="muted">({Number(p.form ?? 0) > 0 ? '+' : ''}{f1(Number(p.form ?? 0))}, según su valoración en los últimos partidos frente a la esperada por su media)</span></p>}
+        {p.retiring !== null && p.retiring !== undefined && Number(p.retiring) === data.season && <p className="small warn" style={{ margin: '4px 0 0' }}>Ha anunciado que se retirará al final de la temporada.</p>}
+        {p.club_id !== null && <FormWhy form={Number(p.form ?? 0)} why={data.formWhy} />}
         {data.mine && <TalkPanel id={id} name={String(p.name)} wait={p.last_talk === null || p.last_talk === undefined ? 0 : Math.max(0, 6 - (data.day - Number(p.last_talk)))} onDone={reload} />}
         {data.mine && (Number(p.wants_out) > 0 || Number(p.listed) > 0 || data.promise) && <RequestPanel id={id} wantsOut={Number(p.wants_out) > 0} listed={Number(p.listed) > 0} promise={data.promise} onDone={reload} />}
         {p.origin === 'real' && String(p.ext_ids ?? '').includes('"fuente"')
@@ -492,19 +490,20 @@ export function PlayerScreen({ id, nav, myClub, onChanged }: { id: number; nav: 
       {tab === 'res' && (
         <section>
           <h3>Temporada {seasonLabel(data.season)}</h3>
+          {reg && cur.length > 1 && <p className="muted small">Medias por partido de toda la temporada ({reg.gp} partidos en todas las competiciones{new Set(cur.map((c) => c.club_id)).size > 1 ? ` y con sus ${new Set(cur.map((c) => c.club_id)).size} clubes` : ''}).</p>}
           {reg ? (
             <div className="kpis">
               {[
                 ['PTS', f1(reg.pts / reg.gp)], ['REB', f1(reb(reg) / reg.gp)], ['AST', f1(reg.ast / reg.gp)], ['MIN', mins(reg.sec, reg.gp)],
-                ['T2%', pc(reg.fga2 ? reg.fgm2 / reg.fga2 : null)], ['T3%', pc(reg.fga3 ? reg.fgm3 / reg.fga3 : null)], ['T1%', pc(reg.fta ? reg.ftm / reg.fta : null)], ['TS%', pc(reg.ts)],
-                ['VAL', f1(reg.pir / reg.gp)], ['USG%', pcRaw(reg.usg)], ['VA', f1(reg.va)], ['±/40', reg.sec >= 600 ? signed(Math.round((reg.pm * 2400) / reg.sec)) : '—'],
+                ['T2%', pc(reg.fga2 ? reg.fgm2 / reg.fga2 : null)], ['T3%', pc(reg.fga3 ? reg.fgm3 / reg.fga3 : null)], ['T1%', pc(reg.fta ? reg.ftm / reg.fta : null)], ['TS%', pc(ts(reg))],
+                ['VAL', f1(pir(reg) / reg.gp)], ['ROB', f1(reg.stl / reg.gp)], ['TAP', f1(reg.blk / reg.gp)], ['+/-', `${reg.pm / reg.gp >= 0.05 ? '+' : ''}${f1(Math.abs(reg.pm / reg.gp) < 0.05 ? 0 : reg.pm / reg.gp)}`],
               ].map(([k, v]) => (
                 <div key={k}><div className="kv">{v}</div><div className="kk">{k}</div></div>
               ))}
             </div>
           ) : <p className="muted">Todavía no ha jugado esta temporada.</p>}
           {data.age <= 24 && <ProjectionCard id={id} nav={nav} />}
-          <ContractCard id={id} myClub={myClub} injury={(p.injury as string | null) ?? null} onChanged={() => { reload(); onChanged(); }} />
+          <ContractCard id={id} myClub={myClub} nav={nav} injury={(p.injury as string | null) ?? null} onChanged={() => { reload(); onChanged(); }} />
           <h3>Tendencias de tiro</h3>
           <Tendencies natural={data.tendencies.natural} real={data.tendencies.real} shots={data.tendencies.shots} />
           {data.awards.length > 0 && (
@@ -775,7 +774,7 @@ export function pbpText(e: number[], names: Record<number, string>): string {
     case EV.FOUL: return `Falta${extra ? ' en el tiro' : ''} de ${n(p1)} sobre ${n(p2)}`;
     case EV.SUB: return `Cambio: entra ${n(p1)} por ${n(p2)}`;
     case EV.TIMEOUT: return 'Tiempo muerto';
-    case EV.ADJUST: return extra === ADJ.MATCH ? `Ajuste defensivo: ${n(p1)} pasa a defender a ${n(p2)}` : `Ajuste defensivo: ayudas sobre ${n(p2)}`;
+    case EV.ADJUST: return extra === ADJ.MATCH ? `Ajuste defensivo: ${n(p1)} pasa a defender a ${n(p2)}` : extra === ADJ.DENY ? `Ajuste del descanso: niegan el balón a ${n(p2)}` : extra === ADJ.DOUBLE ? `Ajuste del descanso: 2 contra 1 a ${n(p2)}` : `Ajuste defensivo: ayudas sobre ${n(p2)}`;
     default: return '';
   }
 }
@@ -830,7 +829,7 @@ function PressPanel({ nav, stamp }: { nav: Nav; stamp: string }) {
 
 export function GameScreen({ id, nav }: { id: number; nav: Nav }) {
   const { data, error } = useData<GameData>('game', { id }, [id]);
-  const [tab, setTab] = useSticky<'box' | 'pbp' | 'shots' | 'team'>('game.tab', 'box');
+  const [tab, setTab] = useSticky<'box' | 'q' | 'pbp' | 'shots' | 'team'>('game.tab', 'box');
   const [side, setSide] = useState<0 | 1>(0);
   const [subs, setSubs] = useState(false);
   if (!data) return <><Back onBack={nav.back} /><Loading error={error} /></>;
@@ -884,7 +883,8 @@ export function GameScreen({ id, nav }: { id: number; nav: Nav }) {
       {!data.teams.length ? (
         <p className="muted">{g.status === 'jugado' ? '⚡ Partido de simulación rápida: solo se guarda el resultado. Las estadísticas de los jugadores se suman a su temporada.' : 'Partido pendiente.'}</p>
       ) : <>
-      <Tabs small value={tab} onChange={setTab} options={[['box', 'Estadísticas'], ['pbp', 'Jugada a jugada'], ['shots', 'Tiros'], ['team', 'Equipos']]} />
+      <Tabs small value={tab} onChange={setTab} options={[['box', 'Estadísticas'], ['q', 'Por cuartos'], ['pbp', 'Jugada a jugada'], ['shots', 'Tiros'], ['team', 'Equipos']]} />
+      {tab === 'q' && (data.pbp ? <QuarterView pbp={data.pbp} names={data.names} shorts={[g.home_short, g.away_short]} /> : <p className="muted">El detalle por cuartos sale del jugada a jugada, que solo se guarda en los partidos de tu equipo.</p>)}
       {tab === 'shots' && <Tabs<string> value={String(side)} onChange={(v) => setSide(Number(v) as 0 | 1)} options={[['0', g.home], ['1', g.away]]} />}
 
       {tab === 'box' && ([0, 1] as const).map((sd) => (
@@ -1365,6 +1365,77 @@ function RealData({ id }: { id: number }) {
         Datos importados de SuperManagerLab{data.batch ? ` (${data.batch.file_name}, ${new Date(data.batch.imported_at).toLocaleDateString('es-ES')})` : ''}. Solo traen minutos y valoración; por eso los atributos son estimados.
         Estas cifras nunca se mezclan con las estadísticas que genera el juego.
       </p>
+    </section>
+  );
+}
+
+/** v0.16: estado de forma con el porqué (desplegable). */
+function FormWhy({ form, why }: { form: number; why: string[] }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="small" style={{ margin: '4px 0 0' }}>
+      Forma: <b className={form >= 2 ? 'good' : form <= -2 ? 'warn' : ''}>{formLabel(form)}</b> <span className="muted">({form > 0 ? '+' : ''}{f1(form)})</span>{' '}
+      <button className="link" onClick={() => setOpen(!open)}>{open ? 'Ocultar' : '¿Por qué?'}</button>
+      {open && <ul className="plain small">{why.map((w, i) => <li key={i}>• {w}</li>)}<li className="muted">La forma compara su valoración en los últimos partidos con la que se espera por su media en sus minutos.</li></ul>}
+    </div>
+  );
+}
+
+/** v0.16: campeones y líderes de esta temporada: las competiciones en las que juegas; el resto, si quieres verlo. */
+function SeasonResults({ rows }: { rows: { competition_id: number; comp: string; champion: string | null; first: string | null; mine: boolean }[] }) {
+  const [all, setAll] = useSticky('home.results.all', false);
+  const mine = rows.filter((r) => r.mine);
+  const others = rows.filter((r) => !r.mine);
+  const show = all ? rows : mine;
+  return (
+    <>
+      {show.length > 0 && (
+        <ul className="plain">
+          {show.map((r) => <li key={r.competition_id}>{COMP_NAME[r.competition_id] ?? r.comp}: {r.champion ? <b>campeón {r.champion}</b> : <>líder de la fase regular {r.first}</>}</li>)}
+        </ul>
+      )}
+      {others.length > 0 && <button className="link small" onClick={() => setAll(!all)}>{all ? 'Ver solo mis competiciones' : `Ver campeones y líderes de otras ${others.length} competiciones`}</button>}
+    </>
+  );
+}
+
+/** v0.16: el partido cuarto a cuarto (de la hoja de jugadas): puntos, tiros, rebotes, asistencias, pérdidas y quién anotó más. */
+function QuarterView({ pbp, names, shorts }: { pbp: number[][]; names: Record<number, string>; shorts: [string, string] }) {
+  type Q = { pts: number; m2: number; a2: number; m3: number; a3: number; ftm: number; fta: number; reb: number; ast: number; tov: number; top: Map<number, number> };
+  const z = (): Q => ({ pts: 0, m2: 0, a2: 0, m3: 0, a3: 0, ftm: 0, fta: 0, reb: 0, ast: 0, tov: 0, top: new Map() });
+  const qs = new Map<number, [Q, Q]>();
+  for (const e of pbp) {
+    const [t, per, , side, p1, p2, extra] = e as [number, number, number, number, number, number, number];
+    if (!qs.has(per)) qs.set(per, [z(), z()]);
+    const q = qs.get(per)![side as 0 | 1];
+    if (!q) continue;
+    const three = ((extra ?? 0) % 100) % 10 === 3;
+    if (t === EV.MADE) { const pts = Math.floor(((extra ?? 0) % 100) / 10); q.pts += pts; if (three) { q.m3++; q.a3++; } else { q.m2++; q.a2++; } if (p2) q.ast++; q.top.set(p1, (q.top.get(p1) ?? 0) + pts); }
+    else if (t === EV.MISS) { if (three) q.a3++; else q.a2++; }
+    else if (t === EV.FT_MADE) { q.pts++; q.ftm++; q.fta++; q.top.set(p1, (q.top.get(p1) ?? 0) + 1); }
+    else if (t === EV.FT_MISS) q.fta++;
+    else if (t === EV.OREB || t === EV.DREB) q.reb++;
+    else if (t === EV.TOV) q.tov++;
+  }
+  const lab = (p: number) => (p <= 4 ? `${p}º cuarto` : p === 5 ? 'Prórroga' : `${p - 4}ª prórroga`);
+  const best = (q: Q) => { const b = [...q.top.entries()].sort((a, c) => c[1] - a[1])[0]; return b ? `${shortName(names[b[0]] ?? '')} ${b[1]}` : '—'; };
+  return (
+    <section>
+      {[...qs.entries()].sort((a, b) => a[0] - b[0]).map(([p, [h, a]]) => (
+        <div key={p} className="card">
+          <b>{lab(p)}</b> <span className="muted">· {shorts[0]} {h.pts}-{a.pts} {shorts[1]}</span>
+          <div className="tbl">
+            <table>
+              <thead><tr><th className="l"></th><th>PTS</th><th>T2</th><th>T3</th><th>TL</th><th>REB</th><th>AST</th><th>PÉR</th><th className="l">Máx. anotador</th></tr></thead>
+              <tbody>
+                {([h, a] as Q[]).map((q, i) => (
+                  <tr key={i}><td className="l">{shorts[i]}</td><td><b>{q.pts}</b></td><td>{q.m2}/{q.a2}</td><td>{q.m3}/{q.a3}</td><td>{q.ftm}/{q.fta}</td><td>{q.reb}</td><td>{q.ast}</td><td>{q.tov}</td><td className="l">{best(q)}</td></tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ))}
     </section>
   );
 }

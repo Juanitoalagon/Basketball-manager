@@ -1,15 +1,16 @@
 /** Mercado: jugadores de toda la liga, contrato y operaciones de un jugador, finanzas del club y noticias. */
 import { useMemo, useState } from 'react';
+import { type StyleKey, styleFit, styleScores } from '../core/style';
 import type * as Q from '../core/queries';
 import { fga, fgm, reb } from '../core/stats';
 import { call } from '../db/client';
-import { cupoOf } from '../core/names';
+import { CUPO_RULES, cupoOf } from '../core/names';
 import { ATTRS, type AttrKey } from '../core/attributes';
 import { ARCHETYPES, type ArchetypeKey } from '../core/archetype';
 import { YouthReport } from './history';
 import { OrgPanel } from './org';
 import { ovrClass } from './screens';
-import { type Col, CupoTag, Loading, type Nav, notifyChange, posSort, shortName, useChangeTick, useSticky, Table, Tabs, f1, f2, mins, pc, pcRaw, seasonLabel, signed, useData } from './kit';
+import { type Col, CupoTag, Linked, Loading, type Nav, notifyChange, posSort, shortName, useChangeTick, useSticky, Table, Tabs, f1, f2, mins, pc, pcRaw, seasonLabel, signed, useData, useEntities } from './kit';
 
 export const eur = (x: number | null | undefined) =>
   x === null || x === undefined ? '—' : Math.abs(x) < 500 ? '0 €' : Math.abs(x) >= 1e6 ? `${(x / 1e6).toLocaleString('es-ES', { maximumFractionDigits: 2 })} M€` : `${Math.round(x / 1000).toLocaleString('es-ES')} mil €`;
@@ -41,7 +42,7 @@ function LoanOutPanel({ id, onDone, onCancel }: { id: number; onDone: (r: Result
 /** Dinero disponible siempre a la vista: caja para traspasos y margen salarial. Se puede pasar caja a salarios. */
 export function MoneyBar({ clubId }: { clubId: number }) {
   const tick = useChangeTick();
-  const { data } = useData<{ cash: number; budget: number; payroll: number; extra: number }>('money', { clubId }, [clubId, tick]);
+  const { data } = useData<{ cash: number; budget: number; payroll: number; extra: number; next?: boolean }>('money', { clubId }, [clubId, tick]);
   const [open, setOpen] = useState(false);
   const [amount, setAmount] = useState(500_000);
   const [msg, setMsg] = useState<Result | null>(null);
@@ -56,9 +57,9 @@ export function MoneyBar({ clubId }: { clubId: number }) {
     <>
       <div className="moneybar" role="status">
         <span><small>Caja</small><b className={data.cash < 0 ? 'bad' : ''}>{eur(data.cash)}</b></span>
-        <span><small>Margen salarial</small><b className={room < 0 ? 'bad' : room < 100_000 ? 'warn' : 'good'}>{eur(room)}</b></span>
-        <span><small>Masa / presupuesto</small><b>{eur(data.payroll)} / {eur(data.budget)}</b></span>
-        <button className="sec mbtn" aria-expanded={open} onClick={() => setOpen(!open)} title="Pasar dinero de la caja a salarios">⇄</button>
+        <span><small>Margen salarial{data.next ? ' (próxima)' : ''}</small><b className={room < 0 ? 'bad' : room < 100_000 ? 'warn' : 'good'}>{eur(room)}</b></span>
+        <span><small>{data.next ? 'Masa / presupuesto de la temporada que viene (previsto)' : 'Masa / presupuesto'}</small><b>{eur(data.payroll)} / {eur(data.budget)}</b></span>
+        {!data.next && <button className="sec mbtn" aria-expanded={open} onClick={() => setOpen(!open)} title="Pasar dinero de la caja a salarios">⇄</button>}
       </div>
       {open && (
         <div className="card movecash">
@@ -82,6 +83,13 @@ type Grp = 'basic' | 'shoot' | 'adv' | 'market';
 
 export function PlayersScreen({ nav, myClub }: { nav: Nav; myClub: number }) {
   const { data, error } = useData<PRow[]>('allPlayers', null, []);
+  // v0.16: encaje de cada jugador con el estilo de tu táctica (0-99), para ordenar por él.
+  const { data: sw } = useData<Record<StyleKey, number>>('myStyleWeights', null, []);
+  const fitOf = useMemo(() => {
+    const m = new Map<number, number>();
+    if (data && sw) for (const r of data) m.set(r.id, styleFit(styleScores(r.attrs, r.height_cm), sw).fit);
+    return m;
+  }, [data, sw]);
   const [scope, setScope] = useSticky<'acb' | 'feb' | 'europa' | 'nba' | 'ncaa' | 'libres' | 'seguidos' | 'jovenes' | 'todos'>('pl.scope', 'acb');
   const [cupo, setCupo] = useSticky('pl.cupo', '');
   const [poss, setPoss] = useSticky<string[]>('pl.poss', []);
@@ -119,9 +127,10 @@ export function PlayersScreen({ nav, myClub }: { nav: Nav; myClub: number }) {
   const base: Col<PRow>[] = [
     { key: 'name', label: 'Jugador', left: true, value: (r) => r.name, render: (r) => <>{r.watched && <span className="warn">★ </span>}<CupoTag nationality={r.nationality} /> {shortName(r.name)}</> },
     { key: 'club', label: 'Club', left: true, value: (r) => r.club ?? 'Libre', render: (r) => (r.club_id === null ? <span className="good">Libre</span> : r.club_id === myClub ? <b>{r.club}</b> : r.club) },
-    { key: 'pos', label: 'Pos.', value: (r) => posSort(r.pos1, r.pos2), render: (r) => `${r.pos1}${r.pos2 ? `/${r.pos2}` : ''}` },
+    { key: 'pos', label: 'Pos.', asc: true, value: (r) => posSort(r.pos1, r.pos2), render: (r) => `${r.pos1}${r.pos2 ? `/${r.pos2}` : ''}` },
     { key: 'ovr', label: 'Media', value: (r) => r.ovr, render: (r) => <b className={`ovr ${ovrClass(r.ovr)}`}>{r.ovr}</b> },
     { key: 'age', label: 'Edad', value: (r) => r.age },
+    { key: 'fit', label: 'Encaje', title: 'Encaje con el estilo de tu táctica (0-99); no es su media', value: (r) => fitOf.get(r.id) ?? null, render: (r) => { const v = fitOf.get(r.id); return v === undefined ? '—' : <span className={`fitb sm ${v >= 72 ? 'a4' : v >= 64 ? 'a3' : v >= 56 ? 'a2' : v >= 48 ? 'a1' : 'a0'}`}>{v}</span>; } },
   ];
   const groups: Record<Grp, Col<PRow>[]> = {
     basic: [
@@ -274,25 +283,43 @@ type Market = {
   canRenew: boolean; marketOpen: boolean; phase: string; window: { open: boolean; label: string }; clause: number | null; age: number; preferredYears: number;
   loan: { owner_id: number; club_id: number; owner: string; club: string; share: number } | null;
   patience: number; clubPatience: number; need: number; sellerWants: number | null; trusts?: boolean; offers: { id: number; club: string; fee: number; expires_day: number }[];
+  stepDown: number; stepDownStarter: number; ncaa: boolean; nba: boolean; loanOwner: number | null; nationality: string; myCupo: { NAC: number; COM: number; EXT: number } | null;
+  pre: { ok: boolean; label: string; detail: string; ask: number; years: number; ncaa: boolean; now: boolean; mine: boolean } | null;
+  untilDate: string | null; tempOk: boolean; tempCosts: { days: number; cost: number }[];
 };
 type Result = { ok: boolean; message: string; counter?: number; patience?: number };
+
+/** v0.16: si le interesa venir a tu club o pide más por bajar de categoría. */
+function interestText(f: number, starter: number) {
+  if (f <= 1.06) return 'Sí: tu club le parece de su nivel';
+  const pc = (x: number) => `${Math.round((x - 1) * 100)} %`;
+  return `${f <= 1.25 ? 'Hay que convencerle' : 'Poco: tu club está por debajo de lo que busca'}. Pide un ${pc(f)} más por bajar de categoría${starter < f - 0.005 ? ` (${starter <= 1.005 ? 'nada' : `un ${pc(starter)}`} si le prometes ser titular)` : ''}`;
+}
 
 function moraleLabel(m: number) {
   return m >= 80 ? ['Muy contento', 'good'] : m >= 60 ? ['Contento', 'good'] : m >= 40 ? ['Normal', ''] : m >= 25 ? ['Descontento', 'warn'] : ['Muy descontento', 'bad'];
 }
 
-/** Cantidad de dinero editable: se escribe en miles de euros y se ajusta con − / +. */
+/** Cantidad de dinero en millones (1,24 = 1.240.000 €); acepta coma o punto. Los botones suben y bajan el paso dado. */
 export function MoneyInput({ label, value, onChange, step, hint }: { label: string; value: number; onChange: (v: number) => void; step: number; hint?: string }) {
+  const show = (v: number) => (Math.round(v / 1e4) / 100).toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: false });
+  const [draft, setDraft] = useState<string | null>(null);
+  const commit = (txt: string) => {
+    const n = Number(txt.replace(/\s/g, '').replace(',', '.'));
+    if (Number.isFinite(n)) onChange(Math.max(0, Math.round(n * 100)) * 1e4);
+  };
   return (
     <label className="money">
       <span>{label}{hint && <small className="muted"> · {hint}</small>}</span>
       <span className="row tight">
-        <button type="button" className="sec" onClick={() => onChange(Math.max(0, value - step))} aria-label={`Bajar ${label}`}>−</button>
+        <button type="button" className="sec" onClick={() => { setDraft(null); onChange(Math.max(0, value - step)); }} aria-label={`Bajar ${label}`}>−</button>
         <span className="kinput">
-          <input type="number" inputMode="numeric" min={0} step={5} value={Math.round(value / 1000)} onChange={(e) => onChange(Math.max(0, Math.round(Number(e.target.value) || 0)) * 1000)} aria-label={`${label} en miles de euros`} />
-          <span className="muted">mil €</span>
+          <input type="text" inputMode="decimal" value={draft ?? show(value)}
+            onChange={(e) => { setDraft(e.target.value); if (/^\d*([.,]\d{0,2})?$/.test(e.target.value.trim()) && e.target.value.trim() !== '') commit(e.target.value); }}
+            onBlur={() => setDraft(null)} aria-label={`${label} en millones de euros`} />
+          <span className="muted">M€</span>
         </span>
-        <button type="button" className="sec" onClick={() => onChange(value + step)} aria-label={`Subir ${label}`}>+</button>
+        <button type="button" className="sec" onClick={() => { setDraft(null); onChange(value + step); }} aria-label={`Subir ${label}`}>+</button>
       </span>
     </label>
   );
@@ -309,9 +336,10 @@ function Patience({ label, v }: { label: string; v: number }) {
 
 type SquadLite = { players: { id: number; name: string; pos1: string; ovr: number; age: number; nationality: string; salary: number | null }[] };
 
-export function ContractCard({ id, myClub, injury, onChanged }: { id: number; myClub: number; injury: string | null; onChanged: () => void }) {
+export function ContractCard({ id, myClub, injury, onChanged, nav }: { id: number; myClub: number; injury: string | null; onChanged: () => void; nav?: Nav }) {
   const { data, error, reload } = useData<Market>('market', { id }, [id]);
-  const [mode, setMode] = useState<null | 'sign' | 'buy' | 'renew' | 'sell' | 'release' | 'trade' | 'loan' | 'loanin'>(null);
+  const [mode, setMode] = useState<null | 'sign' | 'buy' | 'renew' | 'sell' | 'release' | 'trade' | 'loan' | 'loanin' | 'pre' | 'swap'>(null);
+  const [swaps, setSwaps] = useState<{ id: number; name: string; pos: string; ovr: number; age: number; club: string; salary: number; nationality: string }[] | null>(null);
   const [fee, setFee] = useState(0);
   const [salary, setSalary] = useState(0);
   const [years, setYears] = useState(2);
@@ -325,6 +353,7 @@ export function ContractCard({ id, myClub, injury, onChanged }: { id: number; my
   const [tv, setTv] = useState<{ offered: number; wanted: number } | null>(null);
   const [askMore, setAskMore] = useState<Record<number, number>>({});
   const [promise, setPromise] = useState<string>('');
+  const [temp, setTemp] = useState<number | null>(null);
   if (!data) return <Loading error={error} />;
   const mine = data.club_id === myClub;
   const free = data.club_id === null;
@@ -332,11 +361,13 @@ export function ContractCard({ id, myClub, injury, onChanged }: { id: number; my
   const open = (m: typeof mode) => {
     setRes(null);
     setMode(m);
-    setSalary(Math.max(data.need, data.ask));
+    setTemp(null);
+    setSalary(m === 'pre' && data.pre ? data.pre.ask : Math.max(data.need, data.ask));
     setFee(data.sellerWants ?? data.value);
-    setYears(data.preferredYears);
+    setYears(m === 'pre' && data.pre ? data.pre.years : data.preferredYears);
     setClause(Math.round((Math.max(data.value, 150_000) * 3) / 10_000) * 10_000);
     if (m === 'sell') void call<typeof offers>('offers', { id }).then(setOffers);
+    if (m === 'swap') { setSwaps(null); void call<typeof swaps>('tradeSearch', { id }).then(setSwaps); }
     if (m === 'trade') {
       setGive([]);
       setCash(0);
@@ -399,8 +430,8 @@ export function ContractCard({ id, myClub, injury, onChanged }: { id: number; my
         </select>
       </label>
       {prom && (data.trusts === false
-        ? <p className="small bad">Ya le rompiste una promesa: no se la cree y no rebaja nada.</p>
-        : <p className="muted small">Con la promesa firmaría por unos {eur(Math.round((data.need * (1 - promDisc / 100)) / 5000) * 5000)}. Si durante la temporada juega bastante menos de {promMin} minutos, se enfadará y acabará pidiendo salir.</p>)}
+        ? <p className="small bad">Ya le rompiste una promesa: no se la cree y no rebaja nada. Lo olvidará cuando pase la temporada siguiente.</p>
+        : <p className="muted small">Con la promesa firmaría por unos {eur(Math.round((data.need * (1 - promDisc / 100) * (prom.kind === 'titular' && !mine ? data.stepDownStarter / data.stepDown : 1)) / 5000) * 5000)}. Si durante la temporada juega bastante menos de {promMin} minutos, se enfadará y acabará pidiendo salir.</p>)}
     </div>
   );
   const counterBtn = (set: (x: number) => void) =>
@@ -410,12 +441,15 @@ export function ContractCard({ id, myClub, injury, onChanged }: { id: number; my
       <h3>Contrato y mercado</h3>
       {!mine && <MoneyBar clubId={myClub} />}
       <dl>
+        <dt>Cupo</dt>
+        <dd><CupoTag nationality={data.nationality} full />{!mine && data.myCupo && cupoOf(data.nationality) === 'EXT' && <small className={data.myCupo.EXT >= CUPO_RULES.maxExt ? 'warn' : 'muted'}> · tienes {data.myCupo.EXT} extracomunitarios: en Liga y Copa solo se convocan {CUPO_RULES.maxExt}; en Europa, todos</small>}{!mine && data.myCupo && cupoOf(data.nationality) === 'NAC' && <small className="muted"> · cuenta para el mínimo de {CUPO_RULES.minNac} nacionales (tienes {data.myCupo.NAC})</small>}</dd>
         <dt>Situación</dt>
-        <dd>{free ? <span className="good">Agente libre</span> : `${eur(data.salary)} por temporada, hasta ${untilLabel(data.until)}`}</dd>
+        <dd>{free ? <span className="good">Agente libre</span> : data.untilDate ? <span className="warn">Contrato temporal hasta el {data.untilDate.slice(8, 10)}/{data.untilDate.slice(5, 7)} ({eur(data.salary)} en total)</span> : `${eur(data.salary)} por temporada, hasta ${untilLabel(data.until)}`}</dd>
         {!free && (<><dt>Valor de mercado</dt><dd>{eur(data.value)}</dd></>)}
         {!free && (<><dt>Cláusula de rescisión</dt><dd>{data.clause ? eur(data.clause) : 'Sin cláusula'}</dd></>)}
         <dt>{mine ? 'Para renovar pediría' : 'Para firmar contigo pediría'}</dt><dd>{eur(data.need)} por temporada ({data.preferredYears} {data.preferredYears === 1 ? 'año' : 'años'})</dd>
         {!free && !mine && data.sellerWants !== null && (<><dt>Su club lo vendería por</dt><dd>unos {eur(data.sellerWants)}</dd></>)}
+        {!mine && !data.ncaa && !data.nba && (<><dt>¿Le interesa venir?</dt><dd className={data.stepDown <= 1.06 ? 'good' : data.stepDown <= 1.25 ? 'warn' : 'bad'}>{interestText(data.stepDown, data.stepDownStarter)}</dd></>)}
         <dt>Moral</dt><dd className={mc}>{ml} ({data.morale})</dd>
         {data.injury_games > 0 && (<><dt>Lesión</dt><dd className="bad">✚ {injury ?? 'Lesionado'} · {data.injury_games} {data.injury_games === 1 ? 'partido' : 'partidos'} de baja</dd></>)}
       </dl>
@@ -445,16 +479,34 @@ export function ContractCard({ id, myClub, injury, onChanged }: { id: number; my
           {(data.loan.owner_id === myClub || data.loan.club_id === myClub) && <button className="sec" disabled={busy || !data.window.open} onClick={() => run('recallLoan', {})}>{data.loan.owner_id === myClub ? 'Recuperarlo' : 'Devolverlo'}</button>}
         </div>
       )}
+      {data.loan && data.loanOwner === myClub && data.canRenew && !mode && <div className="row"><button onClick={() => open('renew')}>Renovar (está cedido)</button></div>}
+      {data.pre && !mine && (
+        <div className="card">
+          <b>Para la temporada que viene</b>
+          {data.pre.label && <p className="small">{data.pre.label}</p>}
+          {data.pre.detail && <p className="small muted">{data.pre.detail}</p>}
+          {data.pre.ok && mode !== 'pre' && <div className="row"><button onClick={() => open('pre')}>{data.pre.now ? 'Ofrecerle contrato (se incorpora ya)' : 'Ofrecerle contrato para la temporada que viene'}</button></div>}
+          {mode === 'pre' && (
+            <>
+              <MoneyInput label="Sueldo por temporada" value={salary} onChange={setSalary} step={10_000} hint={`pide ${eur(data.pre.ask)}`} />
+              {yearsSel}
+              <p className="muted small">{data.pre.now ? 'Deja la universidad y se incorpora ya a tu plantilla.' : 'Sin traspaso: llega al empezar la temporada que viene y su club ya no puede renovarle.'}{data.pre.ncaa && !data.pre.now ? ' Si sale en la primera ronda del draft, el acuerdo se anula.' : ''}</p>
+              <div className="row"><button disabled={busy} onClick={() => run('signPrecontract', { clubId: myClub, salary, years })}>Ofrecer</button>{counterBtn(setSalary)}<button className="sec" onClick={() => setMode(null)}>Cancelar</button></div>
+            </>
+          )}
+        </div>
+      )}
       {res && <p className={res.ok ? 'ok' : 'error'}>{res.message}</p>}
       {data.marketOpen && !mode && !data.loan && (
         <div className="row">
           {free && <button onClick={() => open('sign')}>Fichar</button>}
-          {!free && !mine && <button onClick={() => open('buy')} disabled={!data.window.open}>Hacer oferta</button>}
-          {!free && !mine && <button className="sec" onClick={() => open('trade')} disabled={!data.window.open}>Proponer cambio</button>}
-          {mine && data.canRenew && <button onClick={() => open('renew')}>Renovar</button>}
+          {!free && !mine && !data.ncaa && <button onClick={() => open('buy')} disabled={!data.window.open}>Hacer oferta</button>}
+          {!free && !mine && !data.ncaa && <button className="sec" onClick={() => open('trade')} disabled={!data.window.open}>Proponer cambio</button>}
+          {mine && data.canRenew && <button onClick={() => open('renew')}>{data.yearsLeft > 0 ? 'Mejorar o ampliar contrato' : 'Renovar'}</button>}
           {mine && <button className="sec" onClick={() => open('sell')} disabled={!data.window.open}>Buscar comprador</button>}
+          {mine && <button className="sec" onClick={() => open('swap')} disabled={!data.window.open}>Buscar intercambio</button>}
           {mine && <button className="sec" onClick={() => open('loan')} disabled={!data.window.open}>Ceder</button>}
-          {!free && !mine && <button className="sec" onClick={() => open('loanin')} disabled={!data.window.open}>Pedir cedido</button>}
+          {!free && !mine && !data.ncaa && <button className="sec" onClick={() => open('loanin')} disabled={!data.window.open}>Pedir cedido</button>}
           {mine && <button className="dangerBtn" onClick={() => open('release')}>Rescindir</button>}
         </div>
       )}
@@ -470,11 +522,27 @@ export function ContractCard({ id, myClub, injury, onChanged }: { id: number; my
       )}
       {mode === 'sign' && (
         <div className="card">
-          <MoneyInput label="Sueldo por temporada" value={salary} onChange={setSalary} step={10_000} hint={`pide ${eur(data.need)}`} />
-          {yearsSel}
-          {promiseSel}
-          {clauseSel}
-          <div className="row"><button disabled={busy} onClick={() => run('sign', { clubId: myClub, salary, years, clause, promise: prom })}>Ofrecer contrato</button>{counterBtn(setSalary)}<button className="sec" onClick={() => setMode(null)}>Cancelar</button></div>
+          {data.tempOk && (
+            <div className="segs wrap" role="group" aria-label="Tipo de contrato">
+              <button className={temp === null ? 'on' : ''} onClick={() => { setTemp(null); setSalary(Math.max(data.need, data.ask)); setRes(null); }}>Por temporadas</button>
+              {data.tempCosts.map((t) => <button key={t.days} className={temp === t.days ? 'on' : ''} onClick={() => { setTemp(t.days); setSalary(t.cost); setRes(null); }}>{t.days === 14 ? '2 semanas' : t.days === 30 ? '1 mes' : t.days === 60 ? '2 meses' : '3 meses'}</button>)}
+            </div>
+          )}
+          {temp === null ? (
+            <>
+              <MoneyInput label="Sueldo por temporada" value={salary} onChange={setSalary} step={10_000} hint={`pide ${eur(data.need)}`} />
+              {yearsSel}
+              {promiseSel}
+              {clauseSel}
+              <div className="row"><button disabled={busy} onClick={() => run('sign', { clubId: myClub, salary, years, clause, promise: prom })}>Ofrecer contrato</button>{counterBtn(setSalary)}<button className="sec" onClick={() => setMode(null)}>Cancelar</button></div>
+            </>
+          ) : (
+            <>
+              <MoneyInput label={`Total por ${temp === 14 ? '2 semanas' : temp === 30 ? '1 mes' : temp === 60 ? '2 meses' : '3 meses'}`} value={salary} onChange={setSalary} step={5_000} hint={`pide ${eur(data.tempCosts.find((t) => t.days === temp)?.cost ?? 0)}`} />
+              <p className="muted small">Contrato temporal: para cubrir una lesión o probarle. Cuesta la parte de su sueldo de esos días y un 15 % más. Al acabar queda libre, salvo que antes le renueves desde aquí.</p>
+              <div className="row"><button disabled={busy} onClick={() => run('signTemporary', { clubId: myClub, salary, days: temp })}>Ofrecer contrato temporal</button>{counterBtn(setSalary)}<button className="sec" onClick={() => setMode(null)}>Cancelar</button></div>
+            </>
+          )}
         </div>
       )}
       {mode === 'buy' && (
@@ -515,8 +583,24 @@ export function ContractCard({ id, myClub, injury, onChanged }: { id: number; my
           {yearsSel}
           {promiseSel}
           {clauseSel}
-          <p className="muted small">Los años se suman al contrato actual. Contento, pide algo menos; descontento, más.</p>
+          <p className="muted small">Los años se suman al contrato actual. Contento, pide algo menos; descontento, más.{data.yearsLeft > 0 && data.salary ? ` Aún le quedan ${data.yearsLeft + 1} temporadas: puedes subirle el sueldo (y la cláusula) si despunta, o bajárselo a cambio de más años (un 10 % por año que le amplías, hasta un 35 %; ahora cobra ${eur(data.salary)}).` : ''}</p>
           <div className="row"><button disabled={busy} onClick={() => run('renew', { salary, years, clause, promise: prom })}>Ofrecer renovación</button>{counterBtn(setSalary)}<button className="sec" onClick={() => setMode(null)}>Cancelar</button></div>
+        </div>
+      )}
+      {mode === 'swap' && (
+        <div className="card">
+          {!swaps ? <p className="muted">Buscando clubes que lo cambiarían…</p> : swaps.length === 0 ? <p className="muted">Ningún club te lo cambia uno por uno ahora mismo (prueba a ofrecer dinero o a otro jugador desde la ficha del que quieres).</p> : (
+            <ul className="plain">
+              {swaps.map((o) => (
+                <li key={o.id} className="row" style={{ justifyContent: 'space-between' }}>
+                  <span className="tap" onClick={() => nav?.player(o.id)}><b>{shortName(o.name)}</b> <CupoTag nationality={o.nationality} /> <small className="muted">{o.pos} · {o.ovr} · {o.age} años · {o.club} · {eur(o.salary)}</small></span>
+                  <button className="sec small" disabled={busy} onClick={async () => { setBusy(true); try { const r = await call<Result>('proposeTrade', { give: [id], get: o.id, cash: 0 }); setRes(r); if (r.ok) { setMode(null); onChanged(); reload(); } } finally { setBusy(false); } }}>Proponer</button>
+                </li>
+              ))}
+            </ul>
+          )}
+          <p className="muted small">Cambios uno por uno, sin dinero, que su club aceptaría y con sueldos que caben en los dos presupuestos.</p>
+          <button className="sec" onClick={() => setMode(null)}>Cerrar</button>
         </div>
       )}
       {mode === 'sell' && (
@@ -644,10 +728,11 @@ export function FinanceScreen({ clubId, nav }: { clubId: number; nav: Nav }) {
 /* ───────────────────────────── Noticias ───────────────────────────── */
 
 type NewsRow = ReturnType<typeof Q.news>[number];
-const ICON: Record<string, string> = { lesion: '✚', alta: '✓', fichaje: '⇄', venta: '⇄', renovacion: '✎', rescision: '✕' };
+const ICON: Record<string, string> = { lesion: '✚', alta: '✓', fichaje: '⇄', venta: '⇄', renovacion: '✎', rescision: '✕', retirada: '👋', temporal: '⏳' };
 
 export function NewsList({ clubId, nav, limit = 12 }: { clubId: number; nav: Nav; limit?: number }) {
   const { data } = useData<NewsRow[]>('news', { clubId, limit }, [clubId, limit]);
+  const ents = useEntities(data?.map((n) => n.text) ?? []);
   if (!data || data.length === 0) return null;
   return (
     <section>
@@ -656,7 +741,7 @@ export function NewsList({ clubId, nav, limit = 12 }: { clubId: number; nav: Nav
         {data.map((n) => (
           <li key={n.id} className={n.player_id ? 'tap' : ''} onClick={n.player_id ? () => nav.player(n.player_id!) : undefined}>
             <span className={`ni ${n.kind}`}>{ICON[n.kind] ?? '•'}</span>
-            <span>{n.text} <span className="muted small">· {n.day ? `día ${n.day}` : 'pretemporada'}{n.club_id === clubId ? '' : ''}</span></span>
+            <span><Linked text={n.text} ents={ents?.[data.indexOf(n)]} nav={nav} /> <span className="muted small">· {n.day ? `día ${n.day}` : 'pretemporada'}{n.club_id === clubId ? '' : ''}</span></span>
           </li>
         ))}
       </ul>

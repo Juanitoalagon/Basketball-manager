@@ -248,7 +248,7 @@ button.sec.on { border-color: var(--warn); color: var(--warn); }
 .oncourt.three { grid-template-columns: repeat(3, 1fr); }
 .money { display: flex; flex-direction: column; gap: 4px; margin: 8px 0; }
 .kinput { display: inline-flex; align-items: center; gap: 4px; }
-.kinput input[type='number'] { width: 96px; text-align: right; font-weight: 700; }
+.kinput input { width: 96px; text-align: right; font-weight: 700; }
 .pat { margin: 6px 0; }
 .pat .fat { margin: 3px 0 0; height: 6px; }
 .offer { border-top: 1px solid var(--line); padding: 8px 0; }
@@ -386,6 +386,7 @@ table.matchups select { min-height: 34px; max-width: 150px; }
 .segs button { min-height: 32px; padding: 0 8px; font-size: 0.78rem; background: var(--card2); color: var(--ink); border: 1px solid var(--line); font-weight: 600; }
 .segs button.on { background: var(--accent); color: #17100a; border-color: var(--accent); }
 tr.oncourt-row td { background: var(--me); }
+tr.oncourt-row td:first-child { background: color-mix(in oklab, var(--card), var(--accent) 12%); } /* v0.16: la columna fija, opaca (si no, se transparentaba al desplazar) */
 table.livebox td, table.livebox th { padding: 6px 6px; }
 @media (orientation: landscape) and (max-height: 500px) {
   body:has(.live2) nav.bottom { display: none; }
@@ -695,3 +696,19 @@ section > h3:first-child { font-size: 1rem; letter-spacing: 0.01em; }
 .sbar .fill { display: block; height: 100%; border-radius: 999px; }
 .sbar .fill.a4 { background: #5bd07a; } .sbar .fill.a3 { background: #a6d96a; } .sbar .fill.a2 { background: #e8d36a; } .sbar .fill.a1 { background: #f0a25a; } .sbar .fill.a0 { background: #e2675a; }
 .sbar b { text-align: right; font-variant-numeric: tabular-nums; }
+
+/* v0.16: recomendaciones con media, encaje y coste en cajas separadas */
+.sug-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.sugboxes { display: grid; grid-template-columns: 1fr 1fr 1.6fr; gap: 6px; margin: 6px 0 4px; }
+.sbox { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 4px; border: 1px solid var(--line, #2a3242); border-radius: 10px; background: rgba(255,255,255,0.03); text-align: center; }
+.sbox > small:first-child { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted, #9aa4b2); }
+.sbox b.big { font-size: 1.35rem; line-height: 28px; }
+.sbox small { font-size: 0.72rem; }
+.chip.i-good { color: #5bd07a; border-color: #5bd07a; } .chip.i-warn { color: #e8b04a; border-color: #e8b04a; } .chip.i-bad { color: #e2675a; border-color: #e2675a; }
+
+/* v0.16: nombres tocables en noticias y bandeja; balance europeo en la portada */
+.elink { color: var(--accent2, #6fb3ff); text-decoration: underline; text-decoration-color: rgba(111,179,255,0.45); text-underline-offset: 2px; cursor: pointer; }
+.eurorec { margin-top: 2px; font-size: 1rem; }
+.chip.sysfit { border-color: #5bd07a; color: #5bd07a; background: rgba(91,208,122,0.12); }
+.chip.sysbad { border-color: #e2675a; color: #e2675a; }
+.units .gone { opacity: 0.55; text-decoration: line-through; }

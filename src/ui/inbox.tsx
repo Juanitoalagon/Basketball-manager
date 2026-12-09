@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import type * as Q from '../core/queries';
 import { call } from '../db/client';
-import { Loading, type Nav, notifyChange, useChangeTick, useData, useSticky } from './kit';
+import { Linked, Loading, type Nav, notifyChange, useChangeTick, useData, useEntities, useSticky } from './kit';
 import { fmtDate } from './screens';
 
 type Inbox = ReturnType<typeof Q.inbox>;
@@ -16,8 +16,9 @@ export function InboxPanel({ clubId, nav }: { clubId: number; nav: Nav }) {
   const { data, error, reload } = useData<Inbox>('inbox', { clubId }, [clubId, tick]);
   const [all, setAll] = useSticky('inbox.all', false);
   const [, setBusy] = useState(false);
+  const rows = data ? (all ? data.rows : data.rows.slice(0, 5)) : [];
+  const ents = useEntities(rows.map((r) => r.text));
   if (!data) return <Loading error={error} />;
-  const rows = all ? data.rows : data.rows.slice(0, 5);
   const open = async (r: Inbox['rows'][number]) => {
     if (!r.read) {
       setBusy(true);
@@ -38,7 +39,7 @@ export function InboxPanel({ clubId, nav }: { clubId: number; nav: Nav }) {
         {rows.map((r) => (
           <li key={r.id} className={`msg ${r.read ? '' : 'unread'} ${r.action || r.player_id ? 'tap' : ''}`} onClick={() => void open(r)}>
             <span className="ic" aria-hidden="true">{ICON[r.kind] ?? '•'}</span>
-            <span className="tx">{r.text}</span>
+            <span className="tx"><Linked text={r.text} ents={ents?.[rows.indexOf(r)]} nav={nav} /></span>
             <span className="muted small">{r.date ? fmtDate(r.date) : ''}</span>
           </li>
         ))}

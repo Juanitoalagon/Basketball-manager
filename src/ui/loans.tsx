@@ -33,7 +33,7 @@ export function LoansView({ clubId, nav }: { clubId: number; nav: Nav }) {
         <div className="loan-stats">
           <span><b>{l.gp ?? 0}</b><small>partidos</small></span>
           <span><b>{mpg === null ? '—' : f1(mpg)}</b><small>min/partido</small></span>
-          <span><b>{l.last5 === null ? '—' : f1(l.last5)}</b><small>min últimos 5</small></span>
+          <span><b>{l.gp ? f1((l.val ?? 0) / l.gp) : '—'}</b><small>valoración</small></span>
           <span><b>{l.gp ? f1((l.pts ?? 0) / l.gp) : '—'}</b><small>puntos</small></span>
           <span><b>{l.gp ? f1((l.reb ?? 0) / l.gp) : '—'}</b><small>rebotes</small></span>
           <span><b>{l.gp ? f1((l.ast ?? 0) / l.gp) : '—'}</b><small>asist.</small></span>
@@ -48,7 +48,7 @@ export function LoansView({ clubId, nav }: { clubId: number; nav: Nav }) {
       <section>
         <h3>Tus cedidos</h3>
         {out.length ? <ul className="plain loans">{out.map((l) => card(l, true))}</ul> : <p className="muted small">No tienes jugadores cedidos. Puedes ceder a uno desde su ficha (Contrato y mercado).</p>}
-        <p className="muted small">Si alguien apenas juega en su club de cesión, recupéralo (solo con el mercado abierto). «Min últimos 5»: minutos de media en los cinco últimos partidos de su club (en las ligas extranjeras de simulación rápida solo hay totales de temporada).</p>
+        <p className="muted small">Si alguien apenas juega en su club de cesión, recupéralo (solo con el mercado abierto). «Valoración»: su valoración media por partido en su club de cesión esta temporada.</p>
       </section>
       {inn.length > 0 && (
         <section>
@@ -67,7 +67,7 @@ export function PrecontractView({ clubId, nav }: { clubId: number; nav: Nav }) {
   const [salary, setSalary] = useState(0);
   const [years, setYears] = useState(2);
   const [msg, setMsg] = useState<Res | null>(null);
-  const [pos, setPos] = useState('');
+  const [pos, setPos] = useSticky('pre.pos', '');
   const [src, setSrc] = useSticky<'europa' | 'nba' | 'ncaa'>('pre.src', 'europa');
   if (!data) return <Loading error={error} />;
   const offer = async (id: number) => {
