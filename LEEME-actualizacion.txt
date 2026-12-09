@@ -1,31 +1,39 @@
-Actualización 0.15.0 -> 0.15.1 (solo lo cambiado desde la 0.15.0)
+Actualización 0.16.0 -> 0.17.0 (solo lo cambiado desde la 0.16.0)
+
+Antes, si no lo has hecho ya, aplica el zip de la 0.16.0 (bm-update-0.16.0.zip). Luego este.
 
 1) Copia el contenido de este zip encima de la carpeta del proyecto (mismas rutas, sustituyendo lo que haya).
-   Archivo nuevo:
-   - src/core/style.ts
+   Archivos nuevos:
+   - src/core/europe.ts
+   - src/core/legends.ts
+   - src/core/sponsors.ts
+   - src/data/legends.ts
+   - tests/v017.test.ts
 
-2) Borra de docs/assets estos archivos de la 0.15.0, que ya no se usan:
-   - docs/assets/build-8YHEzAQx.js
-   - docs/assets/index-BINb-icp.css
-   - docs/assets/index-pcMfxQYb.js
-   - docs/assets/lib-BN1PnoKt.js
-   - docs/assets/lib-FuNWpIw0.js
-   - docs/assets/lib-cvmNn7lJ.js
-   - docs/assets/worker-C7ywwtfp.js
+2) Borra de docs/assets estos archivos de la 0.16.0, que ya no se usan:
+   - docs/assets/build-C6j_TVuI.js
+   - docs/assets/index-Ci2kDLRi.css
+   - docs/assets/index-D06vOfXn.js
+   - docs/assets/lib-BE19WhJg.js
+   - docs/assets/lib-D4pt-15i.js
+   - docs/assets/lib-es8_axqV.js
+   - docs/assets/worker-Cm1JWaxR.js
 
    Al final en docs/assets deben quedar solo estos (si queda alguno más, bórralo también):
-   - build-Bj9VoM2Z.js
-   - index-CrRr5Ey7.css
-   - index-D11KgBp-.js
-   - lib-BGd6WSqM.js
-   - lib-C_7EvbAp.js
-   - lib-YyjHx8uG.js
+   - build-DHOXDgmk.js
+   - index-D3kpAx7w.css
+   - index-Dc-306Mb.js
+   - lib-CGEUc_Qs.js
+   - lib-FzxCbigD.js
+   - lib-USoxRyfq.js
    - sqlite3-k2cTanUO.wasm
    - sqlite3-opfs-async-proxy-DeAec6oc.js
    - sqlite3-worker1-BnPkHvZV.js
    - workbox-window.prod.es5-Bd17z0YL.js
-   - worker-DE6tBwKT.js
+   - worker-CKSD4nLP.js
 
 3) Sube la carpeta docs a GitHub como siempre.
 
-Las partidas guardadas siguen valiendo; no hay cambios en lo que se guarda.
+Las partidas guardadas siguen valiendo. Al abrirlas: los cupos de FIBA Europa y los segundos pasaportes se corrigen
+solos, Ejim pasa al Zaragoza y Perrin al Baskonia (si en tu partida seguían en Lleida), y la temporada en curso
+termina con el formato europeo antiguo: el formato real empieza en la siguiente. Una partida nueva lo tiene desde el principio.
