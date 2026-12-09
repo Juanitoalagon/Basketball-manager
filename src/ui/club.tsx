@@ -3,6 +3,7 @@ import { levelOf } from '../core/projection';
 import { useState } from 'react';
 import type * as Q from '../core/queries';
 import type { Focus, Intensity, Training } from '../core/world';
+import { STYLES, STYLE_ATTRS, STYLE_KEYS } from '../core/style';
 import { call } from '../db/client';
 import { Face } from './Face';
 import { ATTRS } from '../core/attributes';
@@ -19,6 +20,11 @@ const FOCUS: [Focus, string, string][] = [
   ['interior', 'Juego interior', 'Finalización, poste, rebote, fuerza'],
   ['defensa', 'Defensa', 'Exterior, interior, ayudas, robos, tapones'],
   ['fisico', 'Físico', 'Fuerza, velocidad, agilidad, salto, resistencia'],
+  ['estilo', 'Tu estilo de juego', 'Lo que pide tu táctica (sus 3 estilos principales) y un poco del resto'],
+  ...STYLE_KEYS.map((k) => {
+    const names = STYLE_ATTRS[k].map((a) => ATTRS.find((x) => x.key === a)?.label.toLowerCase() ?? a);
+    return [`st_${k}`, `Estilo: ${STYLES[k].label.toLowerCase()}`, `${names.join(', ')}; y un poco del resto`] as [Focus, string, string];
+  }),
 ];
 const INTENSITY: [Intensity, string, string][] = [
   ['suave', 'Suave', '×0,7 mejora · −20 % lesiones · moral +'],

@@ -712,3 +712,12 @@ section > h3:first-child { font-size: 1rem; letter-spacing: 0.01em; }
 .chip.sysfit { border-color: #5bd07a; color: #5bd07a; background: rgba(91,208,122,0.12); }
 .chip.sysbad { border-color: #e2675a; color: #e2675a; }
 .units .gone { opacity: 0.55; text-decoration: line-through; }
+.ties { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.ties > span { border: 1px solid var(--line); border-radius: 999px; padding: 2px 8px; }
+
+/* v0.17 patrocinadores */
+.sponsors { display: grid; gap: 6px; margin: 4px 0 10px; }
+.sponsor { text-align: left; display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; padding: 8px 10px; border: 1px solid var(--line, #3334); border-radius: 10px; background: transparent; color: inherit; }
+.sponsor small { flex-basis: 100%; opacity: .8; }
+.sponsor.on { border-color: var(--accent, #e67e22); background: color-mix(in srgb, var(--accent, #e67e22) 14%, transparent); }
+.pin { color: var(--warn, #d4a017); font-weight: 700; }

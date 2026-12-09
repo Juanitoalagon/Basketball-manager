@@ -456,6 +456,7 @@ export function PlayerScreen({ id, nav, myClub, onChanged }: { id: number; nav: 
               <span className="muted small">{data.prevOvr !== null && data.ovr !== data.prevOvr ? `${signed(data.ovr - data.prevOvr)} · ` : ''}pot. {String(p.potential_est)} · {data.age} años</span>
             </div>
             <div className="archs">{data.archetypes.map((a) => <span key={a.key} title={a.hint}>{a.label}</span>)}</div>
+            {data.ties.length > 0 && <div className="ties small">{data.ties.map((t) => <span key={t.club_id} className="tap" title={t.source ?? 'Temporadas jugadas en esta partida'} onClick={() => nav.club(t.club_id)}>{t.kind === 'leyenda' ? '⭐' : '🏠'} {t.club}: {t.text}{t.kind === 'leyenda' && <Tag kind="real" />}</span>)}</div>}
             {(!data.mine || data.watched) && <WatchButton id={id} watched={data.watched} onDone={reload} />}
           </div>
         </div>
@@ -1158,7 +1159,6 @@ function Playoffs({ comp, nav }: { comp: number; nav: Nav }) {
 }
 
 type CompView = ReturnType<typeof Q.competitionView>;
-const ROUND_NAME: Record<number, string> = { 1: 'Cuartos', 2: 'Semifinales', 3: 'Final' };
 
 /** Copa del Rey y competiciones europeas: grupos, cuadro y líderes. */
 function CupView({ comp, nav, myClub }: { comp: number; nav: Nav; myClub: number }) {
@@ -1174,7 +1174,7 @@ function CupView({ comp, nav, myClub }: { comp: number; nav: Nav; myClub: number
         <p className="muted small">
           {comp === 3
             ? 'Los 8 primeros de la ACB al acabar la primera vuelta (jornada 17). Cuartos, semifinales y final a partido único (días 18-20), en casa del mejor clasificado.'
-            : 'Dos grupos de 8 a doble vuelta (días pares 2-28). Los 4 primeros de cada grupo pasan a cuartos; cuartos, semifinales y final a partido único.'}
+            : data.desc ?? 'Dos grupos de 8 a doble vuelta. Los 4 primeros de cada grupo pasan a cuartos; cuartos, semifinales y final a partido único.'}
         </p>
         {data.champion?.champion && <p>Campeón: <b>{data.champion.champion}</b>{data.champion.runner ? ` · finalista: ${data.champion.runner}` : ''}</p>}
       </section>
@@ -1184,10 +1184,10 @@ function CupView({ comp, nav, myClub }: { comp: number; nav: Nav; myClub: number
           ? <p className="muted">Esta temporada no hay fase de grupos todavía.</p>
           : Object.entries(data.groups).map(([g, rows]) => (
               <section key={g}>
-                <h3>Grupo {g}</h3>
+                <h3>{data.comp === 4 && g === 'A' && data.desc ? 'Liga regular' : g >= 'I' ? `Grupo de octavos ${g}` : `Grupo ${g}`}</h3>
                 <Table
                   cols={[
-                    { key: 'pos', label: '#', left: true, value: (r) => rows.indexOf(r) + 1, render: (r) => { const i = rows.indexOf(r) + 1; return <span className={i <= 4 ? 'po' : ''}>{i}</span>; } },
+                    { key: 'pos', label: '#', left: true, value: (r) => rows.indexOf(r) + 1, render: (r) => { const i = rows.indexOf(r) + 1; const c = data.cuts[g] ?? { ok: 4, mid: 0 }; return <span className={i <= c.ok ? 'po' : i <= c.mid ? 'pin' : ''}>{i}</span>; } },
                     { key: 'club', label: 'Club', left: true, value: (r) => r.name },
                     { key: 'gp', label: 'PJ', value: (r) => r.gp },
                     { key: 'w', label: 'G', value: (r) => r.w },
@@ -1213,11 +1213,20 @@ function Bracket({ data, nav, myClub }: { data: CompView; nav: Nav; myClub: numb
   return (
     <section>
       <div className="bracket">
-        {[1, 2, 3].map((r) => (
+        {data.rounds.map(({ round: r, name }) => (
           <div key={r} className="col">
-            <h4>{ROUND_NAME[r]}</h4>
+            <h4>{name}</h4>
             {data.series.filter((s) => s.round === r).map((s) => {
-              const g = s.games[0];
+              const g = s.best_of > 1 ? s.games.filter((x) => x.status === 'jugado').at(-1) ?? s.games[0] : s.games[0];
+              if (s.best_of > 1) {
+                return (
+                  <div key={s.id} className={`tie ${s.high_id === myClub || s.low_id === myClub ? 'me' : ''}`} onClick={() => g && g.status === 'jugado' && nav.game(g.id)}>
+                    <div className={s.winner_id === s.high_id ? 'w' : ''}><span>{s.high}</span><span>{s.high_wins}</span></div>
+                    <div className={s.winner_id === s.low_id ? 'w' : ''}><span>{s.low}</span><span>{s.low_wins}</span></div>
+                    <div className="muted small">Al mejor de {s.best_of}</div>
+                  </div>
+                );
+              }
               const hiHome = !g || g.home_id === s.high_id;
               const hiPts = g?.status === 'jugado' ? (hiHome ? g.home_pts : g.away_pts) : null;
               const loPts = g?.status === 'jugado' ? (hiHome ? g.away_pts : g.home_pts) : null;

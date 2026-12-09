@@ -630,6 +630,45 @@ export function ContractCard({ id, myClub, injury, onChanged, nav }: { id: numbe
 
 /* ───────────────────────────── Finanzas ───────────────────────────── */
 
+type SponsorData = import('../core/sponsors').SponsorState & { base: number; generic: number };
+const SP_KIND: Record<string, string> = { fijo: 'Fijo', resultados: 'Por resultados', nombre: 'Da nombre al club' };
+
+/** v0.17: patrocinadores de la temporada (marcas inventadas). */
+function SponsorsPanel({ clubId }: { clubId: number }) {
+  const { data, reload } = useData<SponsorData>('sponsors', { clubId }, [clubId]);
+  const [pick, setPick] = useState<string[]>([]);
+  const [msg, setMsg] = useState<string | null>(null);
+  if (!data) return null;
+  const pay = (o: SponsorData['offers'][number], wp: number) => Math.round((data.base * (o.fixed + o.perWin * wp)) / 1000) * 1000;
+  const chosen = data.locked ? data.chosen : pick;
+  const total = (wp: number) => data.offers.filter((o) => chosen.includes(o.id)).reduce((a, o) => a + pay(o, wp), 0);
+  const toggle = (o: SponsorData['offers'][number]) => {
+    if (data.locked) return;
+    if (o.slot === 'principal') setPick((p) => [...p.filter((id) => !id.startsWith('p')), o.id]);
+    else setPick((p) => (p.includes(o.id) ? p.filter((x) => x !== o.id) : p.filter((x) => x.startsWith('s')).length >= 2 ? p : [...p, o.id]));
+  };
+  const row = (o: SponsorData['offers'][number]) => (
+    <button key={o.id} className={`sponsor ${chosen.includes(o.id) ? 'on' : ''}`} disabled={data.locked} onClick={() => toggle(o)} aria-pressed={chosen.includes(o.id)}>
+      <b>{o.brand}</b> <span className="muted small">{o.sector}</span>
+      <small>{SP_KIND[o.kind]} · {o.perWin ? `${eur(pay(o, 0.3))} con 30 % de victorias, ${eur(pay(o, 0.7))} con 70 %` : eur(pay(o, 0))}</small>
+    </button>
+  );
+  return (
+    <section>
+      <h3>Patrocinadores {data.locked ? '' : '· elige'}</h3>
+      <p className="muted small">Marcas inventadas (no son empresas reales). Un principal y hasta dos secundarios; se cobra al cerrar la temporada. Sin firmar, cobras el patrocinio genérico (ahora {eur(data.generic)}).</p>
+      <h4>Principal</h4>
+      <div className="sponsors">{data.offers.filter((o) => o.slot === 'principal').map(row)}</div>
+      <h4>Secundarios (hasta 2)</h4>
+      <div className="sponsors">{data.offers.filter((o) => o.slot === 'secundario').map(row)}</div>
+      {chosen.length > 0 && <p className="small">Total: <b>{eur(total(0.3))}</b> con 30 % de victorias · <b>{eur(total(0.5))}</b> con 50 % · <b>{eur(total(0.7))}</b> con 70 %.</p>}
+      {!data.locked && <button className="primary" disabled={!pick.some((x) => x.startsWith('p'))} onClick={async () => { const r = await call<{ ok: boolean; message: string }>('signSponsors', { clubId, ids: pick }); setMsg(r.message); notifyChange(); reload(); }}>Firmar</button>}
+      {data.locked && <p className="muted small">Firmado para esta temporada. El año que viene llegarán ofertas nuevas.</p>}
+      {msg && <p className="small">{msg}</p>}
+    </section>
+  );
+}
+
 type Fin = ReturnType<typeof import('../core/market').finances>;
 
 export function FinanceScreen({ clubId, nav }: { clubId: number; nav: Nav }) {
@@ -659,6 +698,7 @@ export function FinanceScreen({ clubId, nav }: { clubId: number; nav: Nav }) {
         </div>
         <p className="muted small">Cada partido en casa deja taquilla: más con buena racha, rivales grandes, afición contenta, pabellón grande y en playoffs. El patrocinio se cobra al final según las victorias y los gastos fijos son una cuarta parte del presupuesto (más o menos según tu cuerpo técnico). Lo que ganes así sube el presupuesto de la temporada siguiente; si pierdes dinero, baja.</p>
       </section>
+      <SponsorsPanel clubId={clubId} />
       <OrgPanel clubId={clubId} />
       {expiring.length > 0 && (
         <section>
