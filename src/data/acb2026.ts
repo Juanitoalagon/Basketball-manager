@@ -20,6 +20,8 @@ export type RealRow = [number, string, P5, number, string, number, string, numbe
 export const ACB_SOURCE = { name: 'acb.com (plantillas de los clubes)', date: '2026-11-27', season: 2026 };
 /** Jugadores que no salen de la fuente general de la ACB, con su propia fuente (v0.12). */
 export const ACB_ROW_SOURCES: Record<string, string> = {
+  'Melvin Ejim': 'acb.com («Melvin Ejim, de Lleida... ¡a Zaragoza!», 8-12-2026): ficha por el Casademont Zaragoza hasta final de temporada',
+  'Zach Perrin': 'Eurohoops (23-11-2026) y Gasteiz Hoy: deja el Lleida y ficha por el Baskonia hasta 2030',
   'Rolands Smits': 'Eurohoops (fichaje oficial por Baskonia hasta final de temporada, 11-11-2026)',
   'Trae Bell-Haynes': 'acb.com (plantillas de los clubes); perfil ajustado según el criterio del usuario (5-12-2026): se genera más sus tiros y es mejor pasador',
   'Miguel González': 'acb.com (plantillas de los clubes); puestos (alero y ala-pívot), perfil defensivo (criterio del usuario, 5-12-2026) y tiro exterior algo mejor que la media (criterio del usuario, 6-12-2026)',
@@ -115,6 +117,7 @@ export const ACB_ROSTERS: Record<string, RealRow[]> = {
     [55, "Kendrick Perry", "PG", 183, "ME", 33, "EUR-F", 76, null, "r", null],
   ],
   BAS: [
+    [25, "Zach Perrin", "C", 208, "FR", 22, "EUR", 67, "PF", "r", null],
     [1, "AJ Lawson", "SF", 200, "JM", 26, "COT", 73, null, "r", {"p": 16.2, "r": 3.9, "a": 2.8, "s": 0.22, "b": 0.33, "t3": 0.329, "ft": 0.651, "w": 1}],
     [2, "Kobi Simmons", "PG", 196, "CI", 29, "COT", 76, "SG", "r", {"p": 13.8, "r": 3.7, "a": 5.5, "s": 0.37, "b": 0.12, "t3": 0.188, "ft": 0.846, "w": 1}],
     [3, "DJ Stewart Jr.", "SF", 197, "MK", 27, "EUR-F", 72, "SG", "r", null],
@@ -197,6 +200,7 @@ export const ACB_ROSTERS: Record<string, RealRow[]> = {
     [34, "Bastien Vautier", "C", 210, "FR", 27, "EUR", 65, null, "r", null],
   ],
   ZAR: [
+    [3, "Melvin Ejim", "PF", 201, "NG", 35, "COT", 64, "SF", "r", null],
     [0, "Gabriel Olaseni", "C", 208, "GB", 34, "EUR-F", 64, "PF", "r", null],
     [2, "Trae Bell-Haynes", "PG", 188, "JM", 31, "COT", 69, null, "r", null],
     [3, "Roberts Blumbergs", "PF", 202, "LV", 28, "EUR", 67, "SF", "r", null],
@@ -231,7 +235,6 @@ export const ACB_ROSTERS: Record<string, RealRow[]> = {
   ILE: [
     [0, "Darius McGhee", "PG", 174, "AM", 27, "EUR-F", 68, null, "r", null],
     [1, "James Batemon", "SG", 185, "US", 29, "EXT", 73, "PG", "r", null],
-    [3, "Melvin Ejim", "PF", 201, "NG", 35, "COT", 64, "SF", "r", null],
     [5, "Oriol Paulí", "SF", 201, "ES", 32, "JFL", 62, null, "r", null],
     [6, "Dani García", "PG", 185, "ES", 28, "JFL", 64, null, "r", null],
     [8, "Mark Hughes", "SG", 199, "US", 29, "EUR", 66, "SF", "r", null],
@@ -240,7 +243,6 @@ export const ACB_ROSTERS: Record<string, RealRow[]> = {
     [14, "Mikel Sanz", "SF", 199, "ES", 27, "JFL", 60, null, "r", null],
     [22, "John Shurna", "PF", 204, "LT", 36, "EUR", 62, null, "r", null],
     [23, "Kur Kuath", "C", 208, "US", 28, "EXT", 66, "PF", "r", null],
-    [25, "Zach Perrin", "C", 208, "FR", 22, "EUR", 67, "PF", "r", null],
     [51, "Pau Torrens", "PG", 190, "ES", 18, "JFL", 50, null, "r", null],
     [55, "Kaspar Finn Martenson", "C", 208, "SE", 21, "EUR", 55, "PF", "r", null],
     [56, "Alexis Pou", "SF", 191, "ES", 21, "JFL", 55, "SG", "r", null],
