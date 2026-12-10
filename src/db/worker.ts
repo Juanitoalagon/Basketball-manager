@@ -20,8 +20,11 @@ import * as AW from '../core/awards';
 import * as CL from '../core/club';
 import { rebalanceYouth, setupWorld } from '../core/world';
 import { migrateCalendar } from '../core/calendar';
+import { fixPorto, initEuroFormat } from '../core/europe';
 import * as M from '../core/market';
 import * as EN from '../core/entities';
+import * as SP from '../core/sponsors';
+import * as FIN from '../core/finance';
 import { projection } from '../core/projection';
 import { COMP, loadTeam, seasonSetup, advanceDay, chooseClub, createUniverse, getUniverse, prepareLive, setLineup, startNewSeason, standings, type DayReport } from '../core/season';
 import { simulateGame, type Intervention } from '../core/engine';
@@ -73,6 +76,8 @@ function openMain() {
   transaction(db, () => {
     rescaleEconomy(db);
     rebalanceYouth(db);
+    initEuroFormat(db);
+    fixPorto(db);
     migrateCalendar(db);
     setupWorld(db);
     ensureEconomy(db);
@@ -239,6 +244,12 @@ async function advance(mode: 'day' | 'mine' | 'week' | 'regular' | 'season'): Pr
   let leagueDays = 0;
   const startPhase = getUniverse(db)?.phase;
   for (let i = 0; i < max && !cancelRequested; i++) {
+    // v0.18: «Hasta mi partido» para justo antes (antes lo simulaba): así lo puedes jugar en directo.
+    if (mode === 'mine') {
+      const u1 = getUniverse(db)!;
+      const nd = db.rows<{ d: number | null }>("SELECT MIN(day) AS d FROM game WHERE season = ? AND status = 'pendiente'", [u1.game_season])[0]?.d ?? null;
+      if (nd !== null && u1.user_club_id && db.rows("SELECT 1 FROM game WHERE season = ? AND day = ? AND status = 'pendiente' AND (home_id = ? OR away_id = ?) LIMIT 1", [u1.game_season, nd, u1.user_club_id, u1.user_club_id]).length) break;
+    }
     const r = advanceDay(db);
     reports.push(r);
     const u0 = getUniverse(db)!;
@@ -497,6 +508,8 @@ const ops: Record<string, (a: any) => unknown> = {
   tradeValue: (p: TR.TradeProposal) => TR.tradeValue(db, p),
   proposeTrade: (p: TR.TradeProposal) => TR.proposeTrade(db, p),
   tradeSearch: ({ id }: { id: number }) => TR.tradeSearch(db, id),
+  sponsors: ({ clubId }: { clubId: number }) => { const season = getUniverse(db)!.game_season; const c = db.rows<{ budget: number; budget_extra: number }>('SELECT budget, budget_extra FROM club WHERE id = ?', [clubId])[0]!; return { ...SP.sponsorState(db, clubId, season), base: c.budget - c.budget_extra, generic: FIN.seasonIncome(db, clubId, season, c.budget - c.budget_extra).sponsor }; },
+  signSponsors: ({ clubId, ids }: { clubId: number; ids: string[] }) => transaction(db, () => { const r = SP.signSponsors(db, clubId, getUniverse(db)!.game_season, ids); bumpRevision(db); return r; }),
   originalClubName: ({ clubId }: { clubId: number }) => ORG.originalClubName(db, clubId),
   restoreClubName: ({ clubId }: { clubId: number }) => transaction(db, () => { const n = ORG.restoreClubName(db, clubId); bumpRevision(db); return n; }),
   sell: ({ id, toClub }: { id: number; toClub: number }) => M.sellPlayer(db, id, toClub),
