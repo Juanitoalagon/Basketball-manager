@@ -885,7 +885,7 @@ export function startNewSeason(db: Db): { season: number; retired: number; prosp
     updateChemistry(db, season);
     assignClauses(db);
     evolveWorld(db, old, season, u.seed, u.user_club_id, events);
-    if (u.user_club_id) addNews(db, 'club', 'Nuevas ofertas de patrocinio para esta temporada: elige principal y secundarios en Equipo › Finanzas.', u.user_club_id, null, { type: 'finanzas' });
+    if (u.user_club_id) addNews(db, 'club', 'Nuevas ofertas de patrocinio para esta temporada: elige principal y secundarios en Inicio o en Club › Finanzas.', u.user_club_id, null, { type: 'finanzas' });
     bumpRevision(db);
     const top = [...retiredNames].sort((a, b) => Number(b.mine) - Number(a.mine) || b.ovr - a.ovr).slice(0, 8).map((x) => x.name);
     events.push(`${retired} jugadores se retiran${top.length ? ` (entre ellos ${top.join(', ')})` : ''} y ${prospects} jóvenes suben de las canteras.`);

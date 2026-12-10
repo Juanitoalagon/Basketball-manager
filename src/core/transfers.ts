@@ -12,6 +12,7 @@ import { cupoAllowsIn, cupoAllowsOut } from './world';
 import { cupoOf, CUPO_RULES } from './names';
 import { NBA, NCAA, NCAA_MSG, isNcaaClub } from './leagues';
 import { tieOf, tieSalaryF } from './legends';
+import { expPirPerMin } from './rotation';
 import { type PromiseTerms, effectiveDiscount } from './promises';
 import { ROSTER_MAX, ROSTER_MIN, addNews, askSalary, econOf, marketValue, payroll, type MarketResult } from './market';
 
@@ -438,20 +439,55 @@ function aiTransfers(db: Db, rng: Rng, max: number): string[] {
 /* ───────────── Intercambios ───────────── */
 
 export interface TradeProposal { give: number[]; get: number; cash: number }
-/** Cómo valora el otro club lo que le das: entero si entraría en su rotación de 8; si no, el 60 %. */
+/**
+ * v0.18: lo que vale un jugador en un intercambio para un club que compite (no su precio de venta). Manda lo que
+ * rinde ahora: 1 M€ con 65 de media y el doble por cada 4 puntos más (los buenos valen mucho más que dos normales).
+ * La edad pesa poco: ≤ 23 años ×1,25 más un extra por su margen de mejora; 24-29 ×1,1; 30-32 ×1; 33-34 ×0,85;
+ * 35 o más ×0,7. Con un año o menos de contrato, ×0,9.
+ */
+export function tradeWorth(e: ReturnType<typeof econOf>, db?: Db): number {
+  const { age, potential_est: pot } = e.econ;
+  let ovr = e.econ.ovr;
+  // Lo que está rindiendo esta temporada (con 300 minutos o más): valoración por minuto frente a la esperada para
+  // su media, hasta ±4 puntos (un veterano que sigue rindiendo vale lo que rinde, no lo que dice su edad).
+  if (db) {
+    const r = db.rows<{ sec: number | null; pir: number | null; pos1: string }>(
+      `SELECT SUM(s.sec) AS sec, SUM(s.pts + s.orb + s.drb + s.ast + s.stl + s.blk + s.fd - (s.fga2 + s.fga3 - s.fgm2 - s.fgm3) - (s.fta - s.ftm) - s.tov - s.blka - s.pf) AS pir,
+         (SELECT pos1 FROM player WHERE id = ?) AS pos1
+       FROM player_season_stats s WHERE s.player_id = ? AND s.season = ? AND s.source = 'sim'`,
+      [e.id, e.id, e.season],
+    )[0];
+    if (r?.sec && r.sec >= 18_000 && r.pir !== null) {
+      const ratio = r.pir / (r.sec / 60) / Math.max(0.05, expPirPerMin(ovr, r.pos1));
+      ovr += Math.max(-4, Math.min(4, (ratio - 1) * 8));
+    }
+  }
+  const base = 1_000_000 * 2 ** ((ovr - 65) / 4);
+  const ageF = age <= 23 ? 1.25 + 0.03 * Math.max(0, pot - ovr) : age <= 29 ? 1.1 : age <= 32 ? 1 : age <= 34 ? 0.85 : 0.7;
+  return base * ageF * (e.yearsLeft <= 1 ? 0.9 : 1);
+}
+
+/**
+ * Cómo valora el otro club lo que le das (v0.18): el mejor de los que le das cuenta entero, el segundo la mitad y
+ * el resto un cuarto (dos jugadores normales no hacen uno bueno); el que no entraría en su rotación de 8, la mitad.
+ * Lo que pide por el suyo: su valor ×1,15, ×1,3 si es de sus 3 mejores y ×1,6 si acaba de llegar.
+ */
 export function tradeValue(db: Db, p: TradeProposal) {
   const u = getUniverse(db)!;
   const target = econOf(db, p.get);
   const other = target.club_id!;
   const eighth = nthBest(db, other, 8, u.game_season);
-  const parts = p.give.map((id) => {
-    const e = econOf(db, id);
-    const f = e.econ.ovr >= eighth ? 1 : 0.6;
-    return { id, name: e.name, value: e.value, counted: round(e.value * f, 5_000), salary: e.salary ?? 0 };
-  });
+  const parts = p.give
+    .map((id) => {
+      const e = econOf(db, id);
+      return { id, name: e.name, worth: tradeWorth(e, db) * (e.econ.ovr >= eighth ? 1 : 0.5), salary: e.salary ?? 0 };
+    })
+    .sort((a, b) => b.worth - a.worth)
+    .map((x, i) => ({ id: x.id, name: x.name, value: round(x.worth, 5_000), counted: round(x.worth * (i === 0 ? 1 : i === 1 ? 0.5 : 0.25), 5_000), salary: x.salary }));
   const offered = parts.reduce((a, x) => a + x.counted, 0) + Math.max(0, p.cash);
   const w = sellerWants(db, p.get);
-  return { other, parts, offered, wanted: round(w.wanted * 1.05, 5_000), target: { id: target.id, name: target.name, value: target.value, salary: target.salary ?? 0 } };
+  const wanted = round(tradeWorth(target, db) * 1.15 * (w.key ? 1.3 : 1) * (w.recent ? 1.6 : 1), 5_000);
+  return { other, parts, offered, wanted, target: { id: target.id, name: target.name, value: round(tradeWorth(target, db), 5_000), salary: target.salary ?? 0 } };
 }
 
 export function proposeTrade(db: Db, p: TradeProposal): MarketResult & { counter?: number } {

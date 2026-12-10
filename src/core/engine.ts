@@ -74,6 +74,8 @@ export const TUNE = {
   matchK: 2,
   /** Peso de la calidad del jugador frente al cansancio al decidir quién juega (1 = como en v0.11). */
   qualityK: 1.7,
+  /** v0.18: lo que cuesta jugar en el puesto secundario frente a uno de ese puesto (en unidades de valor; 1 punto de media = 1,7). */
+  pos2Pen: 6,
   /** v0.13: «jugar para»: multiplicador de la probabilidad de que acabe la posesión. */
   focusMult: 1.5,
   /** v0.15: acciones de ataque. Más tiros por querer el balón (respecto a sus automáticas). */
@@ -669,7 +671,8 @@ export function simulateGame(home: EngineTeam, away: EngineTeam, seed: number, o
   const oaCache = new Map<Live, number[]>();
   const oa = (l: Live, slot: Pos) => {
     let c = oaCache.get(l);
-    if (!c) oaCache.set(l, (c = POSITIONS.map((p) => overallAt(l.p.attrs, l.p, p))));
+    // Para elegir quién juega se mantiene el ajuste por puesto natural de antes (la media mostrada ya no lo lleva).
+    if (!c) oaCache.set(l, (c = POSITIONS.map((p) => overallAt(l.p.attrs, l.p, p) + positionFit(l.p, p))));
     return c[POSITIONS.indexOf(slot)]!;
   };
   /** v0.12: últimos 4 minutos de un partido abierto (o prórroga): juegan los mejores y el cansancio pesa menos. */
@@ -748,7 +751,8 @@ export function simulateGame(home: EngineTeam, away: EngineTeam, seed: number, o
     // v0.11: en la basura se invierte la calidad del jugador (descansan los mejores), no su encaje en el puesto:
     // antes salía un escolta de pívot porque «ser malo en ese puesto» puntuaba como ser suplente.
     if (garbage() && !fixed && !benched) return 100 - oa(l, l.p.pos1) - (1 - l.energy) * 40 + positionFit(l.p, slot) - nat;
-    return v - nat;
+    // v0.18: el puesto secundario es para cuando hace falta: en él juega si es claramente mejor (unos 3,5 puntos de media) o si los de ese puesto están cansados o con faltas.
+    return v - nat - (nat === 1 ? T.pos2Pen : 0);
   };
 
   // v0.14: plan de minutos del entrenador: valor de cada jugador en cada puesto (media, forma, impacto, cansancio)

@@ -11,7 +11,7 @@
  * 36 minutos) solo dan forma a los atributos: más tiro de tres a quien lo mete, más rebote a quien rebotea, etc.
  * v0.11: la media del paquete ya está en la escala del juego (antes se restaban 2 puntos).
  */
-import { ATTRS, ATTR_KEYS, PROFILE, type AttrKey, type Attrs, type NewPlayer, type Pos, generatePlayer, makePotential, overall } from './attributes';
+import { ATTRS, ATTR_KEYS, PROFILE, type AttrKey, type Attrs, type NewPlayer, type Pos, generatePlayer, makePotential, overall, overallFit } from './attributes';
 import { cupoOf } from './names';
 import { Rng } from './rng';
 import { type Db, getSetting, setSetting } from './schema';
@@ -122,7 +122,7 @@ export function fitAttrs(attrs: Attrs, pos1: Pos, height: number, target: number
   let best = { ...a0 };
   let bestErr = Infinity;
   for (let it = 0; it < 16; it++) {
-    const d = target - overall(a0, pos1, height);
+    const d = target - overallFit(a0, pos1, height);
     if (Math.abs(d) < bestErr) { bestErr = Math.abs(d); best = { ...a0 }; }
     if (!d) break;
     const step = Math.sign(d) * Math.max(1, Math.round(Math.abs(d) * 0.6));
@@ -172,6 +172,7 @@ export function insertRealRoster(db: Db, rng: Rng, clubId: number | null, rows: 
     const cap = np.ovr + (age <= 19 ? 14 : age <= 21 ? 10 : age <= 23 ? 5 : age <= 26 ? 2 : 0);
     np.potential = Math.min(np.potential, cap);
     np.potentialEst = Math.min(np.potentialEst, cap + 2);
+    if (POTENTIAL_OVERRIDE[name]) { np.potential = Math.max(np.potential, POTENTIAL_OVERRIDE[name]!); np.potentialEst = Math.max(np.potentialEst, POTENTIAL_OVERRIDE[name]!); }
     used.add(name);
     const number = num > 0 && !nums.has(num) ? (nums.add(num), num) : freeNumber(rng, nums);
     const pid = insertPlayer(db, np, clubId, number, season);
@@ -193,7 +194,9 @@ export function insertRealRoster(db: Db, rng: Rng, clubId: number | null, rows: 
  */
 export function applyPackAbroad(db: Db, rng: Rng, pack: RosterPack, season: number, used: Set<string>, topUp: (clubId: number, n: number) => void): number {
   let n = 0;
-  for (const c of db.rows<{ id: number; short: string }>("SELECT id, short FROM club WHERE country <> 'ES'")) {
+  for (const c of db.rows<{ id: number; short: string; country: string }>("SELECT id, short, country FROM club WHERE country <> 'ES'")) {
+    // v0.18: un club europeo con el mismo nombre corto que uno de la NBA (el FC Porto y los Portland) no se queda su plantilla.
+    if (NBA_SHORTS.has(c.short) && c.country !== 'US') continue;
     const rows = pack.clubs[c.short];
     if (!rows || rows.length < 6) continue;
     db.exec('DELETE FROM player_attributes WHERE player_id IN (SELECT id FROM player WHERE club_id = ?)', [c.id]);
@@ -234,6 +237,7 @@ void Rng;
  */
 export function applyDataFixes(db: Db): void {
   applyUserTweaks(db);
+  recomputeOvrV018(db);
   if (getSetting(db, 'datafix.v014')) return;
   const u = db.rows<{ s: number; seed: number }>('SELECT game_season AS s, seed FROM universe')[0];
   if (!u) return;
@@ -251,6 +255,32 @@ export function applyDataFixes(db: Db): void {
   }
 }
 
+
+/** v0.18: potencial indicado por el usuario (Alocén: muchas lesiones, pero sigue siendo un buen base). */
+export const POTENTIAL_OVERRIDE: Record<string, number> = { 'Carlos Alocén': 66 };
+
+/**
+ * v0.18: medias con la fórmula nueva en partidas ya empezadas (la media de cada puesto sale solo de los atributos).
+ * Si a alguien le sube la media, su potencial sube lo mismo, para que no se quede sin margen por el cambio de fórmula.
+ */
+export function recomputeOvrV018(db: Db): void {
+  if (getSetting(db, 'datafix.v018ovr')) return;
+  setSetting(db, 'datafix.v018ovr', '1');
+  const u = db.rows<{ s: number }>('SELECT game_season AS s FROM universe')[0];
+  if (!u) return;
+  const rows = db.rows<Record<string, number | string>>(
+    'SELECT p.id, p.pos1, p.height_cm, p.potential, p.potential_est, a.* FROM player p JOIN player_attributes a ON a.player_id = p.id AND a.season = ? WHERE p.retired = 0',
+    [u.s],
+  );
+  for (const r of rows) {
+    const attrs = Object.fromEntries(ATTR_KEYS.map((k) => [k, Number(r[k])])) as Attrs;
+    const nv = overall(attrs, r.pos1 as Pos, Number(r.height_cm));
+    const d = nv - Number(r.ovr);
+    if (!d) continue;
+    db.exec('UPDATE player_attributes SET ovr = ? WHERE player_id = ? AND season = ?', [nv, Number(r.id), u.s]);
+    if (d > 0) db.exec('UPDATE player SET potential = MIN(99, potential + ?), potential_est = MIN(99, potential_est + ?) WHERE id = ?', [d, d, Number(r.id)]);
+  }
+}
 
 /**
  * v0.15: en partidas ya empezadas con jugadores reales, aplica una vez los ajustes de puesto y perfil que indicó el
@@ -320,6 +350,11 @@ export function applyUserTweaks(db: Db): void {
         db.exec("INSERT INTO news (season, day, kind, text, club_id, player_id) VALUES (?,?,?,?,?,?)", [u.s, day, 'fichaje', `Mercado real: ${name} ficha por ${ct.name} (dato real: ${ROW_SOURCES[name] ?? ''}).`, ct.id, p.id]);
       }
     }
+  }
+  // v0.18: potencial de Alocén.
+  if (!getSetting(db, 'datafix.v018pot')) {
+    setSetting(db, 'datafix.v018pot', '1');
+    for (const [name, pot] of Object.entries(POTENTIAL_OVERRIDE)) db.exec("UPDATE player SET potential = MAX(potential, ?), potential_est = MAX(potential_est, ?) WHERE name = ? AND origin = 'real' AND retired = 0", [pot, pot, name]);
   }
   // v0.16: Miguel González, algo más de tiro exterior.
   if (!getSetting(db, 'datafix.v016')) {

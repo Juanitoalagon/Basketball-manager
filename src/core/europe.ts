@@ -54,18 +54,48 @@ export function ensureEuroClubs(db: Db, season: number, seed: number): void {
     db.exec('INSERT INTO club (id, name, short, city, country, reputation, budget, competition_id, cash, colors, facilities, scouting, training) VALUES (?,?,?,?,?,?,?,NULL,0,?,?,?,?)', [
       id, f.name, f.short, f.city, f.country, Math.round(60 + f.strength * 6), 0, JSON.stringify(f.colors), Math.max(2, Math.min(5, 3 + Math.round(f.strength / 2))), 3, '{"focus":"equilibrado","intensity":"normal"}',
     ]);
-    const nums = new Set<number>();
-    const roster = generateRoster(rng, { tier: 1, season, strength: f.strength, used });
-    const local = hasNamePool(f.country) ? f.country : null;
-    for (const p of roster) {
-      if (local && rng.chance(0.5)) {
-        used.delete(p.name);
-        p.nationality = local;
-        p.name = makeName(rng, local, used);
-      }
-    }
-    for (const p of roster) insertPlayer(db, p, id, freeNumber(rng, nums), season);
+    genRoster(db, id, f, season, rng, used);
   }
+}
+
+function genRoster(db: Db, id: number, f: (typeof FOREIGN_CLUBS)[number], season: number, rng: Rng, used: Set<string>) {
+  const nums = new Set<number>();
+  const roster = generateRoster(rng, { tier: 1, season, strength: f.strength, used });
+  const local = hasNamePool(f.country) ? f.country : null;
+  for (const p of roster) {
+    if (local && rng.chance(0.5)) {
+      used.delete(p.name);
+      p.nationality = local;
+      p.name = makeName(rng, local, used);
+    }
+  }
+  for (const p of roster) insertPlayer(db, p, id, freeNumber(rng, nums), season);
+}
+
+/**
+ * v0.18: en la 0.17 el FC Porto se llamaba «POR» como los Portland Trail Blazers y, en partidas nuevas con plantillas
+ * reales, se quedaba una copia de la plantilla de los Blazers. Se cambia el nombre corto y, si es así, se le da una
+ * plantilla inventada.
+ */
+export function fixPorto(db: Db): void {
+  const c = db.rows<{ id: number }>("SELECT id FROM club WHERE short = 'POR' AND country = 'PT'")[0];
+  if (!c) return;
+  db.exec("UPDATE club SET short = 'FCP' WHERE id = ?", [c.id]);
+  const dup = db.rows<{ id: number }>(
+    "SELECT p.id FROM player p WHERE p.club_id = ? AND p.name IN (SELECT q.name FROM player q JOIN club k ON k.id = q.club_id WHERE k.short = 'POR' AND k.country = 'US')",
+    [c.id],
+  );
+  if (dup.length < 4) return;
+  const u = db.rows<{ s: number; seed: number }>('SELECT game_season AS s, seed FROM universe')[0]!;
+  const ids = db.rows<{ id: number }>('SELECT id FROM player WHERE club_id = ?', [c.id]).map((r) => r.id);
+  // Las copias se retiran (se queda su historial de partidos).
+  for (const id of ids) {
+    for (const t of ['contract', 'lineup', 'precontract']) db.exec(`DELETE FROM ${t} WHERE player_id = ?`, [id]);
+    db.exec('UPDATE player SET club_id = NULL, retired = 1 WHERE id = ?', [id]);
+  }
+  const f = FOREIGN_CLUBS.find((x) => x.short === 'FCP')!;
+  const used = new Set(db.rows<{ name: string }>('SELECT name FROM player').map((p) => p.name));
+  genRoster(db, c.id, f, u.s, new Rng(mixSeed(u.seed, 4242)), used);
 }
 
 const LICENSES = ['RMA', 'FCB', 'BAS', 'VBC'];

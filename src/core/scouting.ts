@@ -67,14 +67,18 @@ export function scoutRival(db: Db, gameId: number) {
   const stopper = [...mine].sort((a, b) => score(b.attrs) - score(a.attrs))[0];
   const special: 'negar' | 'dos' | null = ppg === null ? null : ppg >= 20 ? 'dos' : ppg >= 15 ? 'negar' : null;
   const advice: { text: string; advice: Advice }[] = [];
-  if (stopper) {
+  // v0.18: lo que ya tienes puesto (emparejamiento, ayuda o foco defensivo) no se vuelve a sugerir.
+  const myD: Partial<NonNullable<Tactics['defense']>> = tactics(db, me).defense ?? {};
+  const special0 = ppg === null ? null : ppg >= 20 ? 'dos' : ppg >= 15 ? 'negar' : null;
+  const matchDone = !!stopper && myD.matchups?.[danger.id] === stopper.id && (!special0 || (myD.special?.id === danger.id && myD.special?.mode === special0));
+  if (stopper && !matchDone) {
     advice.push({
       text: `Pon a ${name(stopper.id)} (${perimeter ? `defensa exterior ${stopper.attrs.perd}` : `defensa interior ${stopper.attrs.intd}`}) encima de ${name(danger.id)}${special === 'dos' ? ' y hazle 2 contra 1' : special === 'negar' ? ' y que le niegue el balón' : ''}.`,
       advice: { kind: 'matchup', attacker: danger.id, defender: stopper.id, special },
     });
   }
   const badShooters = theirsPct !== null && leaguePct !== null && theirsPct < leaguePct - 0.03;
-  if (theirs !== null && league !== null && Math.abs(theirs - league) >= 0.04 && !(theirs > league && badShooters)) {
+  if (theirs !== null && league !== null && Math.abs(theirs - league) >= 0.04 && !(theirs > league && badShooters) && myD.focus !== (theirs > league ? 'perimetro' : 'pintura')) {
     const focus: DefFocus = theirs > league ? 'perimetro' : 'pintura';
     advice.push({
       text: focus === 'perimetro'

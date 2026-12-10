@@ -62,10 +62,12 @@ const OVR_W: Record<Pos, Partial<Record<AttrKey, number>>> = {
   PG: { hdl: 3, vis: 3, pas: 3, cre: 2, drive: 2, sht3: 2, sht2: 1, ft: 1, fin: 1, perd: 2, stl: 1, ant: 1, pnr: 1, hlpd: 1, spd: 1, agi: 1, iq: 2, sta: 1 },
   SG: { sht3: 3, sht2: 2, cre: 2, drive: 2, fin: 1, ft: 1, offb: 2, hdl: 1, pas: 1, perd: 3, stl: 1, ant: 1, hlpd: 1, spd: 1, agi: 1, iq: 1, sta: 1 },
   SF: { sht3: 2, sht2: 2, drive: 2, fin: 2, cre: 1, offb: 2, perd: 2, intd: 1, hlpd: 2, dreb: 1, ant: 1, spd: 1, jmp: 1, str: 1, iq: 1, sta: 1 },
-  PF: { fin: 2, post: 2, sht2: 1, sht3: 1, oreb: 2, dreb: 3, intd: 3, blk: 1, intim: 1, hlpd: 2, pnr: 1, str: 2, jmp: 1, iq: 1, sta: 1 },
+  PF: { fin: 2, post: 1, sht2: 1, sht3: 3, oreb: 2, dreb: 2, intd: 2, blk: 1, intim: 1, hlpd: 2, pnr: 1, perd: 2, str: 1, jmp: 1, agi: 2, spd: 1, iq: 1, sta: 1 },
   C: { fin: 3, post: 2, oreb: 2, dreb: 3, intd: 3, blk: 3, intim: 2, hlpd: 1, pnr: 1, str: 2, jmp: 1, iq: 1, sta: 1 },
 };
 
+/** v0.18: los pívots tenían de media 2 puntos menos en su puesto que el resto en el suyo (y más de ala-pívot). */
+const POS_OFFSET: Partial<Record<Pos, number>> = {};
 const HEIGHT_MEAN: Record<Pos, number> = { PG: 188, SG: 195, SF: 201, PF: 206, C: 211 };
 
 const clamp = (x: number, lo = 1, hi = 99) => Math.max(lo, Math.min(hi, Math.round(x)));
@@ -82,6 +84,35 @@ export function positionFit(player: { pos1: Pos; pos2: Pos | null }, slot: Pos):
   return d === 1 ? -3 : d === 2 ? -9 : -18;
 }
 
+/**
+ * Media de la v0.17 y anteriores. Solo se usa para ajustar los atributos de los jugadores reales a su media de
+ * referencia (así sus atributos, que son los que juegan, no cambian con la v0.18).
+ */
+const OVR_W_FIT: Record<Pos, Partial<Record<AttrKey, number>>> = {
+  ...OVR_W,
+  PF: { fin: 2, post: 2, sht2: 1, sht3: 1, oreb: 2, dreb: 3, intd: 3, blk: 1, intim: 1, hlpd: 2, pnr: 1, str: 2, jmp: 1, iq: 1, sta: 1 },
+};
+export function overallFit(a: Attrs, pos: Pos, heightCm: number): number {
+  const w = OVR_W_FIT[pos];
+  const prof = PROFILE[pos];
+  let s = 0;
+  let sw = 0;
+  for (const k of ATTR_KEYS) {
+    const wk = w[k] ?? 0;
+    if (!wk) continue;
+    const pr = prof[k] ?? 0;
+    const f = pr > 0 && a[k] > 88 ? 1 - (0.9 * (a[k] - 88)) / 11 : 1;
+    s += wk * (a[k] - pr * f);
+    sw += wk;
+  }
+  return clamp(s / sw + (heightCm - HEIGHT_MEAN[pos]) * 0.35);
+}
+
+/**
+ * v0.18: la media en cada puesto sale solo de los atributos (no de los puestos que le pongas). Ala-pívot pide más
+ * tiro exterior, defensa exterior y movilidad; ser mucho más alto que lo normal del puesto no suma (salvo de pívot);
+ * pívot +2 para que los pívots no salgan mejores de ala-pívot que en su puesto.
+ */
 export function overall(a: Attrs, pos: Pos, heightCm: number): number {
   const w = OVR_W[pos];
   const prof = PROFILE[pos];
@@ -97,8 +128,10 @@ export function overall(a: Attrs, pos: Pos, heightCm: number): number {
     s += wk * (a[k] - pr * f);
     sw += wk;
   }
-  const heightBonus = (heightCm - HEIGHT_MEAN[pos]) * 0.35;
-  return clamp(s / sw + heightBonus);
+  // v0.18: de ala-pívot, ser más alto que lo normal ayuda hasta 3 cm; más allá resta (es más lento para el puesto).
+  const dh = heightCm - HEIGHT_MEAN[pos];
+  const heightBonus = pos === 'PF' && dh > 3 ? 0.35 * 3 - 0.8 * (dh - 3) : dh * 0.35;
+  return clamp(s / sw + heightBonus + (POS_OFFSET[pos] ?? 0));
 }
 
 /**
@@ -113,8 +146,9 @@ export function naturalPenalty(p: { pos1: Pos; pos2: Pos | null }, slot: Pos): n
   return d === 1 ? 12 : d === 2 ? 24 : 36;
 }
 
+/** v0.18: la media en un puesto es la de sus atributos en ese puesto (ponerle un puesto secundario no la cambia). */
 export function overallAt(a: Attrs, p: { pos1: Pos; pos2: Pos | null; height_cm: number }, slot: Pos): number {
-  return overall(a, slot, p.height_cm) + positionFit(p, slot);
+  return overall(a, slot, p.height_cm);
 }
 
 export interface NewPlayer {

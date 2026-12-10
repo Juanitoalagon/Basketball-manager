@@ -317,7 +317,7 @@ export const FOREIGN_CLUBS: ForeignClub[] = [
   { name: 'Cibona', short: 'CIB', city: 'Zagreb', country: 'HR', comp: 6, strength: -1, colors: ['#0b2a6b', '#ffffff', '#111111'] },
   { name: 'Antwerp Giants', short: 'ANT', city: 'Amberes', country: 'BE', comp: 6, strength: -1, colors: ['#f47b20', '#111111', '#ffffff'] },
   { name: 'Hapoel Holon', short: 'HOL', city: 'Holón', country: 'IL', comp: 6, strength: 0, colors: ['#5b2a86', '#f6d200', '#ffffff'] },
-  { name: 'FC Porto', short: 'POR', city: 'Oporto', country: 'PT', comp: 6, strength: -1, colors: ['#0b2a6b', '#ffffff', '#111111'] },
+  { name: 'FC Porto', short: 'FCP', city: 'Oporto', country: 'PT', comp: 6, strength: -1, colors: ['#0b2a6b', '#ffffff', '#111111'] },
   { name: 'Pardubice', short: 'PAR2', city: 'Pardubice', country: 'CZ', comp: 6, strength: -1, colors: ['#c8102e', '#ffffff', '#111111'] },
   { name: 'Falco Szombathely', short: 'FAL', city: 'Szombathely', country: 'HU', comp: 6, strength: -1, colors: ['#0b7a3e', '#ffffff', '#111111'] },
   { name: 'Anwil Włocławek', short: 'ANW', city: 'Włocławek', country: 'PL', comp: 6, strength: -1, colors: ['#0b2a6b', '#ffffff', '#5ab4e5'] },

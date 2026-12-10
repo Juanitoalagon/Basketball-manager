@@ -16,7 +16,7 @@
  * resistencia: 28 + 0,2 · (resistencia − 60), menos 6 si llega reventado). Entrar en la rotación cuesta 10 puntos de una vez: los entrenadores juegan con 9 o 10, y el 11.º y
  * el 12.º solo salen si hace falta o en la basura.
  */
-import { type Attrs, type Pos, POSITIONS, naturalPenalty, overallAt } from './attributes';
+import { type Attrs, type Pos, POSITIONS, naturalPenalty, overallAt, positionFit } from './attributes';
 
 export type Role = 'rot' | 'estrella' | 'titular' | 'sexto' | 'rotacion' | 'espec' | 'poco' | 'fuera';
 export const ROLES: Record<Role, { label: string; min: number | null; hint: string }> = {
@@ -32,6 +32,7 @@ export const ROLES: Record<Role, { label: string; min: number | null; hint: stri
 
 export const ROT = {
   qualityK: 0.7,
+  pos2Pen: 6,
   formK: 0.6,
   impactK: 0.3,
   impactCap: 3,
@@ -86,7 +87,9 @@ export function rotValues(p: RotPlayer): { v: number[]; parts: RotPlan['parts'] 
   const form = ROT.formK * (p.form ?? 0);
   const impact = clamp(ROT.impactK * (p.impact ?? 0), -ROT.impactCap, ROT.impactCap);
   const fatigue = -ROT.fatigueK * (p.fatigue ?? 0);
-  const v = p.atPos.map((q, i) => q + ROT.qualityK * (q - 60) - p.nat[i]! + form + impact + fatigue);
+  // v0.18: el puesto secundario, por detrás de los de ese puesto salvo que sea claramente mejor.
+  const sec = (i: number) => (p.nat[i] === 1 ? ROT.pos2Pen : 0);
+  const v = p.atPos.map((q, i) => q + ROT.qualityK * (q - 60) - p.nat[i]! - sec(i) + form + impact + fatigue);
   const best = v.indexOf(Math.max(...v));
   const q = p.atPos[best]!;
   return { v, parts: { quality: q + ROT.qualityK * (q - 60) - p.nat[best]!, form, impact, fatigue } };
@@ -156,7 +159,7 @@ export function planRotation(players: RotPlayer[]): Map<number, RotPlan> {
 export function rotPlayerOf(p: { id: number; pos1: Pos; pos2: Pos | null; height_cm: number; attrs: Attrs; form?: number; impact?: number; fatigue?: number }, role?: Role): RotPlayer {
   return {
     id: p.id,
-    atPos: POSITIONS.map((s) => overallAt(p.attrs, p, s)),
+    atPos: POSITIONS.map((s) => overallAt(p.attrs, p, s) + positionFit(p, s)),
     nat: POSITIONS.map((s) => naturalPenalty(p, s)),
     form: p.form,
     impact: p.impact,

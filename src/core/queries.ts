@@ -278,8 +278,11 @@ export function home(db: Db) {
     const won = (g: GameListRow) => (g.home_id === clubId ? g.home_pts! > g.away_pts! : g.away_pts! > g.home_pts!);
     euro = { comp: eg.short ?? eg.name, w: all.filter(won).length, l: all.filter((g) => !won(g)).length, pos: all.some((g) => g.stage === 'grupos') ? gs.findIndex((r) => r.club_id === clubId) + 1 : null, groupSize: gs.length };
   }
+  // v0.18: patrocinadores sin firmar esta temporada (se eligen en Inicio o en Club › Finanzas).
+  const spRaw = db.rows<{ value: string }>('SELECT value FROM settings WHERE key = ?', [`sponsors.${u.game_season}.${clubId}`])[0]?.value;
+  const sponsorPending = u.phase !== 'fin' && !(spRaw && (JSON.parse(spRaw) as { locked: boolean }).locked);
   return {
-    universe: u, club, position: pos, table, next, last, nextDay, result, euro,
+    universe: u, club, position: pos, table, next, last, nextDay, result, euro, sponsorPending,
     round: leagueRoundPlayed(db, u.game_season),
     nextDate: next ? dateOfDay(u.game_season, next.day) : null,
     today: u.game_day ? dateOfDay(u.game_season, u.game_day) : null,
@@ -770,8 +773,13 @@ function playerVerdict(db: Db, id: number, season: number, line: Line, L: Line) 
   if ((line.pf * 36) / min >= 6) tips.push('Comete muchas faltas: con él en pista el rival va antes al tiro libre.');
   if (onOff !== null && onOff >= 5) tips.push(`Con él en pista el equipo es ${Math.round(onOff)} puntos mejor por 40 minutos que sin él.`);
   if (onOff !== null && onOff <= -6) tips.push(`Con él en pista el equipo es ${Math.round(-onOff)} puntos peor por 40 minutos que sin él: revisa sus minutos o con quién juega (pestaña Quintetos).`);
-  const score = (off - 1) * 2 + (defDiff ?? 0) * 25 + (onOff ?? 0) / 8;
-  const label = score >= 0.6 ? 'Aporta mucho' : score >= -0.3 ? 'Cumple' : 'Aporta poco';
+  // v0.18: cada parte en desviaciones típicas de la liga y con menos peso cuanto menos muestra (antes casi todos
+  // salían «Aporta mucho» o «Aporta poco» por el ruido de la defensa y del +/-). Ataque 50 %, defensa 30 %, +/- 20 %.
+  const offZ = (off - 1) / 0.33;
+  const defZ = defDiff !== null ? (defDiff / 0.065) * (line.dfga / (line.dfga + 150)) : 0;
+  const onZ = onOff !== null ? (onOff / 8) * (min / (min + 600)) : 0;
+  const score = 0.5 * offZ + 0.3 * defZ + 0.2 * onZ;
+  const label = score >= 0.45 ? 'Aporta mucho' : score >= -0.45 ? 'Cumple' : 'Aporta poco';
   return { label, off, pirMin, expMin, ts, lgTs, oppPct, lgOpp, onOff, tips };
 }
 

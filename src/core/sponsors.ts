@@ -1,6 +1,6 @@
 /**
  * Patrocinadores (v0.17). Al empezar cada temporada tu club recibe ofertas: un patrocinador principal (3 ofertas)
- * y dos secundarios (4 ofertas para dos huecos). Las marcas son INVENTADAS (no son empresas reales).
+ * y dos secundarios (4 ofertas para dos huecos). v0.18: marcas reales, ofertas simuladas (no son acuerdos reales).
  *
  * Cada oferta paga, al cerrar la temporada, una parte fija más un variable por el % de victorias (todo en fracción
  * del presupuesto base del club y algo más con más reputación). La principal puede ser:
@@ -20,17 +20,23 @@ export type SponsorKind = 'fijo' | 'resultados' | 'nombre';
 export interface SponsorOffer { id: string; slot: 'principal' | 'secundario'; brand: string; sector: string; kind: SponsorKind; fixed: number; perWin: number }
 export interface SponsorState { season: number; offers: SponsorOffer[]; chosen: string[]; locked: boolean }
 
-/** Marcas inventadas (no existen). */
+/**
+ * v0.18: marcas reales (lo pidió el usuario). Las OFERTAS son simuladas: ninguna de estas empresas patrocina de verdad
+ * a tu club ni ha hecho esta oferta; así se indica en el juego.
+ */
 const MAIN_BRANDS: [string, string][] = [
-  ['Norvalia', 'energía'], ['Termasur', 'climatización'], ['Grupo Alcedo', 'construcción'], ['Brivex', 'telecomunicaciones'], ['Ondaval', 'banca'],
-  ['Lacuna Energía', 'energía'], ['Ibermont', 'alimentación'], ['Valtria', 'seguros'], ['Solaria Norte', 'renovables'], ['Aurenza', 'automoción'],
-  ['Nexalia', 'tecnología'], ['Marvento', 'logística'],
+  ['Movistar', 'telecomunicaciones'], ['Endesa', 'energía'], ['Iberdrola', 'energía'], ['Repsol', 'energía'], ['Mapfre', 'seguros'],
+  ['Banco Santander', 'banca'], ['CaixaBank', 'banca'], ['BBVA', 'banca'], ['Vodafone', 'telecomunicaciones'], ['Orange', 'telecomunicaciones'],
+  ['El Corte Inglés', 'grandes almacenes'], ['Naturgy', 'energía'], ['Cupra', 'automoción'], ['Kia', 'automoción'], ['Hyundai', 'automoción'],
 ];
 const SECOND_BRANDS: [string, string][] = [
-  ['Cerdial', 'cerveza'], ['Ganvel', 'ropa deportiva'], ['Ostria', 'agua mineral'], ['Pandoro Hornos', 'panadería'], ['Clínicas Velia', 'salud'],
-  ['Autos Brenta', 'concesionario'], ['Taller Ruedo', 'talleres'], ['Hoteles Cima', 'hoteles'], ['Viajes Altamar', 'viajes'], ['Fibrón', 'internet'],
-  ['Lácteos Verdal', 'alimentación'], ['Ferretería Olmo', 'ferretería'],
+  ['Estrella Damm', 'cerveza'], ['Mahou', 'cerveza'], ['Coca-Cola', 'refrescos'], ['Cola Cao', 'alimentación'], ['Spalding', 'material deportivo'],
+  ['Joma', 'ropa deportiva'], ['Decathlon', 'deportes'], ['Burger King', 'restauración'], ['Telepizza', 'restauración'], ['Vueling', 'aerolínea'],
+  ['Iberia', 'aerolínea'], ['Renfe', 'transporte'], ['Securitas Direct', 'seguridad'], ['Font Vella', 'agua mineral'], ['Seur', 'logística'],
 ];
+/** Las marcas inventadas de la 0.17 (ofertas sin firmar con ellas se cambian por marcas reales). */
+const OLD_BRANDS = ['Norvalia', 'Termasur', 'Grupo Alcedo', 'Brivex', 'Ondaval', 'Lacuna Energía', 'Ibermont', 'Valtria', 'Solaria Norte', 'Aurenza', 'Nexalia', 'Marvento',
+  'Cerdial', 'Ganvel', 'Ostria', 'Pandoro Hornos', 'Clínicas Velia', 'Autos Brenta', 'Taller Ruedo', 'Hoteles Cima', 'Viajes Altamar', 'Fibrón', 'Lácteos Verdal', 'Ferretería Olmo'];
 
 const key = (season: number, clubId: number) => `sponsors.${season}.${clubId}`;
 const repF = (rep: number) => Math.max(0.85, Math.min(1.2, 0.85 + (0.35 * (rep - 40)) / 50));
@@ -57,7 +63,10 @@ function makeOffers(seed: number, season: number, clubId: number, rep: number): 
 /** Las ofertas y lo elegido para una temporada (las crea la primera vez). */
 export function sponsorState(db: Db, clubId: number, season: number): SponsorState {
   const raw = getSetting(db, key(season, clubId));
-  if (raw) return JSON.parse(raw) as SponsorState;
+  if (raw) {
+    const st = JSON.parse(raw) as SponsorState;
+    if (st.locked || !st.offers.some((o) => OLD_BRANDS.includes(o.brand))) return st;
+  }
   const u = db.rows<{ seed: number }>('SELECT seed FROM universe')[0]!;
   const rep = db.rows<{ reputation: number }>('SELECT reputation FROM club WHERE id = ?', [clubId])[0]?.reputation ?? 50;
   const st: SponsorState = { season, offers: makeOffers(u.seed, season, clubId, rep), chosen: [], locked: false };
@@ -102,6 +111,6 @@ export function signSponsors(db: Db, clubId: number, season: number, ids: string
     db.exec('UPDATE club SET name = ?, base_name = ? WHERE id = ?', [`${main.brand} ${baseName}`, baseName, clubId]);
   }
   const day = db.rows<{ d: number }>('SELECT game_day AS d FROM universe')[0]!.d;
-  db.exec('INSERT INTO news (season, day, club_id, kind, text) VALUES (?,?,?,?,?)', [season, day, clubId, 'club', `Patrocinio firmado: ${picks.map((o) => o.brand).join(', ')} (marcas inventadas).`]);
+  db.exec('INSERT INTO news (season, day, club_id, kind, text) VALUES (?,?,?,?,?)', [season, day, clubId, 'club', `Patrocinio firmado: ${picks.map((o) => o.brand).join(', ')} (oferta simulada).`]);
   return { ok: true, message: `Firmado con ${picks.map((o) => o.brand).join(', ')}.` };
 }
