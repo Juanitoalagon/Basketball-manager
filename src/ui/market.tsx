@@ -10,7 +10,7 @@ import { ARCHETYPES, type ArchetypeKey } from '../core/archetype';
 import { YouthReport } from './history';
 import { OrgPanel } from './org';
 import { ovrClass } from './screens';
-import { type Col, CupoTag, Linked, Loading, type Nav, notifyChange, posSort, shortName, useChangeTick, useSticky, Table, Tabs, f1, f2, mins, pc, pcRaw, seasonLabel, signed, useData, useEntities } from './kit';
+import { type Col, CupoTag, Linked, Loading, type Nav, notifyChange, posSort, shortName, useChangeTick, useSticky, Table, Tabs, Tag, f1, f2, mins, pc, pcRaw, seasonLabel, signed, useData, useEntities } from './kit';
 
 export const eur = (x: number | null | undefined) =>
   x === null || x === undefined ? '—' : Math.abs(x) < 500 ? '0 €' : Math.abs(x) >= 1e6 ? `${(x / 1e6).toLocaleString('es-ES', { maximumFractionDigits: 2 })} M€` : `${Math.round(x / 1000).toLocaleString('es-ES')} mil €`;
@@ -633,12 +633,14 @@ export function ContractCard({ id, myClub, injury, onChanged, nav }: { id: numbe
 type SponsorData = import('../core/sponsors').SponsorState & { base: number; generic: number };
 const SP_KIND: Record<string, string> = { fijo: 'Fijo', resultados: 'Por resultados', nombre: 'Da nombre al club' };
 
-/** v0.17: patrocinadores de la temporada (marcas inventadas). */
-function SponsorsPanel({ clubId }: { clubId: number }) {
+/** Patrocinadores de la temporada (v0.18: marcas reales, ofertas simuladas). */
+export function SponsorsPanel({ clubId, compact = false }: { clubId: number; compact?: boolean }) {
   const { data, reload } = useData<SponsorData>('sponsors', { clubId }, [clubId]);
   const [pick, setPick] = useState<string[]>([]);
   const [msg, setMsg] = useState<string | null>(null);
   if (!data) return null;
+  // En Inicio, una vez firmado desaparece (queda en Club › Finanzas).
+  if (compact && data.locked) return msg ? <p className="small">✓ {msg}</p> : null;
   const pay = (o: SponsorData['offers'][number], wp: number) => Math.round((data.base * (o.fixed + o.perWin * wp)) / 1000) * 1000;
   const chosen = data.locked ? data.chosen : pick;
   const total = (wp: number) => data.offers.filter((o) => chosen.includes(o.id)).reduce((a, o) => a + pay(o, wp), 0);
@@ -656,14 +658,14 @@ function SponsorsPanel({ clubId }: { clubId: number }) {
   return (
     <section>
       <h3>Patrocinadores {data.locked ? '' : '· elige'}</h3>
-      <p className="muted small">Marcas inventadas (no son empresas reales). Un principal y hasta dos secundarios; se cobra al cerrar la temporada. Sin firmar, cobras el patrocinio genérico (ahora {eur(data.generic)}).</p>
+      <p className="muted small"><Tag kind="sim" /> Ofertas simuladas: las marcas son reales, pero ninguna patrocina de verdad a tu club ni ha hecho esta oferta. Un principal y hasta dos secundarios; se cobra al cerrar la temporada. Sin firmar, cobras el patrocinio genérico (ahora {eur(data.generic)}).</p>
       <h4>Principal</h4>
       <div className="sponsors">{data.offers.filter((o) => o.slot === 'principal').map(row)}</div>
       <h4>Secundarios (hasta 2)</h4>
       <div className="sponsors">{data.offers.filter((o) => o.slot === 'secundario').map(row)}</div>
       {chosen.length > 0 && <p className="small">Total: <b>{eur(total(0.3))}</b> con 30 % de victorias · <b>{eur(total(0.5))}</b> con 50 % · <b>{eur(total(0.7))}</b> con 70 %.</p>}
       {!data.locked && <button className="primary" disabled={!pick.some((x) => x.startsWith('p'))} onClick={async () => { const r = await call<{ ok: boolean; message: string }>('signSponsors', { clubId, ids: pick }); setMsg(r.message); notifyChange(); reload(); }}>Firmar</button>}
-      {data.locked && <p className="muted small">Firmado para esta temporada. El año que viene llegarán ofertas nuevas.</p>}
+      {data.locked && !compact && <p className="muted small">Firmado para esta temporada. El año que viene llegarán ofertas nuevas.</p>}
       {msg && <p className="small">{msg}</p>}
     </section>
   );

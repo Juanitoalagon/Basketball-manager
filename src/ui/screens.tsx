@@ -18,7 +18,7 @@ import type { Line } from '../core/stats';
 import { call, cancelLoad, setProgressListener } from '../db/client';
 import type { AdvanceResult, LoadProgress } from '../db/protocol';
 import { DotMap, ZoneMap } from './ShotMap';
-import { ContractCard, MarketBanner, MoneyBar, eur } from './market';
+import { ContractCard, MarketBanner, MoneyBar, SponsorsPanel, eur } from './market';
 import { Face, parseColors } from './Face';
 import { AwardsView, ClubHistory, PlayerCompare, RecordsView } from './history';
 import { IndividualTraining, TrainingScreen } from './club';
@@ -149,6 +149,7 @@ export function HomeScreen({ nav, onChanged, log, setLog }: { nav: Nav; onChange
       {err && <p className="error">{err}</p>}
       {u.phase === 'fin' && <SeasonSummary nav={nav} />}
       {u.phase === 'regular' && u.game_day === 0 && <NewSeasonDraft nav={nav} season={u.game_season} />}
+      {data.sponsorPending && <SponsorsPanel clubId={data.club.id} compact />}
       <section className="nextmatch">
         <h3>Próximo partido</h3>
         {data.next ? (
