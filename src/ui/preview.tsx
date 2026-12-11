@@ -111,13 +111,13 @@ export function RivalReport({ gameId, nav, onApplied }: { gameId: number; nav: N
       <ul className="plain advice">
         {data.advice.map((a, i) => (
           <li key={i}>
-            <span>{a.text}{(a.advice.kind === 'offense' || a.advice.kind === 'pace' || a.advice.kind === 'spacing') && <small className="muted"> (cambia tu táctica guardada para todos los partidos)</small>}</span>
+            <span>{a.text}</span>
             <button className="sec" onClick={() => void apply(a)}>Aplicar</button>
           </li>
         ))}
       </ul>
       {undo && <p className="small">✓ Aplicado: {undo.text} <button className="link" onClick={() => void revert()}>Deshacer</button></p>}
-      <p className="muted small">El ayudante solo sugiere: nada cambia hasta que pulses «Aplicar».</p>
+      <p className="muted small">Lo que apliques vale solo para el próximo partido; después vuelve tu táctica de siempre.</p>
     </section>
   );
 }
@@ -138,6 +138,7 @@ export function PreviewView({ gameId, nav, onApplied }: { gameId?: number; nav: 
           <p className="small">Esta temporada: {data.h2h.map((h) => `${h.home_id === home.club.id ? home.club.short : away.club.short} ${h.home_pts}-${h.away_pts}`).join(' · ')}</p>
         )}
       </section>
+      {data.userSide !== null && data.rivalPlan.length > 0 && <p className="small">🎯 El rival contra ti: {data.rivalPlan.join('; ')}.</p>}
       {data.userSide !== null && <RivalReport gameId={data.game.id} nav={nav} onApplied={onApplied} />}
       <section>
         <h3>Quintetos iniciales (probables)</h3>

@@ -67,15 +67,11 @@ export function TrainingScreen({ clubId }: { clubId: number }) {
     <div>
       <section>
         <h3>Foco del entrenamiento</h3>
-        <p className="muted small">Se nota en la evolución de cada verano: más en los jóvenes (≤ 24 años) que en los veteranos.</p>
-        <div className="opts">
-          {FOCUS.map(([k, label, hint]) => (
-            <button key={k} className={t.focus === k ? 'on' : ''} disabled={busy} onClick={() => set({ ...t, focus: k })} aria-pressed={t.focus === k}>
-              {label}
-              <small>{hint}</small>
-            </button>
-          ))}
-        </div>
+        <p className="muted small">Se nota cada semana durante la temporada y en verano: más en los jóvenes (≤ 24 años) que en los veteranos. La intensidad de cada jugador, abajo (en automático se ajusta a sus minutos y su cansancio).</p>
+        <select className="wide" value={t.focus} disabled={busy} onChange={(e) => set({ ...t, focus: e.target.value as Focus })} aria-label="Foco del entrenamiento">
+          {FOCUS.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+        </select>
+        <p className="small">{FOCUS.find((f) => f[0] === t.focus)?.[2]}</p>
         <h3>Intensidad</h3>
         <div className="opts">
           {INTENSITY.map(([k, label, hint]) => (
@@ -126,10 +122,11 @@ export function TrainingScreen({ clubId }: { clubId: number }) {
 type TrainingOv = { slots: number; used: number; players: { id: number; name: string; pos1: string; age: number; youth: number; ovr: number; plan: string | null; nationality: string; origin: string }[] };
 const GROUP_PLANS: [string, string][] = [['grupo:off', 'Ataque (todo)'], ['grupo:def', 'Defensa (todo)'], ['grupo:fis', 'Físico'], ['grupo:men', 'Mental']];
 const ARQ_PLANS: [string, string][] = [['arq:tirador', 'Tirador'], ['arq:3d', '3&D'], ['arq:director', 'Director'], ['arq:anotador', 'Anotador'], ['arq:penetrador', 'Penetrador'], ['arq:defensor', 'Defensor'], ['arq:protector', 'Protector del aro'], ['arq:reboteador', 'Reboteador'], ['arq:poste', 'Poste bajo'], ['arq:abierto', 'Pívot abierto']];
+const ST_PLANS: [string, string][] = STYLE_KEYS.map((k) => [`st:${k}`, `Estilo: ${STYLES[k].label.toLowerCase()}`]);
 const POS_PLANS: [string, string][] = [['pos:PG', 'Aprender a jugar de base'], ['pos:SG', 'Aprender de escolta'], ['pos:SF', 'Aprender de alero'], ['pos:PF', 'Aprender de ala-pívot'], ['pos:C', 'Aprender de pívot']];
 export function planLabel(plan: string | null): string {
   if (!plan) return 'Con el grupo';
-  const all = [...GROUP_PLANS, ...ARQ_PLANS, ...POS_PLANS];
+  const all = [...GROUP_PLANS, ...ARQ_PLANS, ...ST_PLANS, ...POS_PLANS];
   const hit = all.find(([k]) => k === plan);
   if (hit) return hit[1];
   if (plan.startsWith('attr:')) return ATTRS.find((a) => a.key === plan.slice(5))?.label ?? plan;
@@ -137,10 +134,14 @@ export function planLabel(plan: string | null): string {
 }
 
 /** Entrenamiento individual: un plan por jugador (plazas según las instalaciones). */
+type IntOv = Record<number, { set: 'auto' | Intensity; auto: Intensity; why: string }>;
+const INT_LABEL: Record<Intensity, string> = { suave: 'suave', normal: 'normal', duro: 'duro' };
 export function IndividualTraining({ clubId, nav }: { clubId: number; nav: Nav }) {
   const { data, error, reload } = useData<TrainingOv>('training', { clubId }, [clubId]);
+  const { data: ints, reload: reloadI } = useData<IntOv>('trainingIntensity', { clubId }, [clubId]);
   const [msg, setMsg] = useState<Msg>(null);
   if (!data) return <Loading error={error} />;
+  const setI = async (id: number, v: string) => { await call('setPlayerIntensity', { clubId, id, v }); reloadI(); };
   const set = async (id: number, plan: string | null) => {
     setMsg(await call<Msg>('setPlan', { id, clubId, plan }));
     reload();
@@ -148,20 +149,29 @@ export function IndividualTraining({ clubId, nav }: { clubId: number; nav: Nav }
   return (
     <section>
       <h3>Entrenamiento individual · {data.used}/{data.slots} plazas</h3>
-      <p className="muted small">Un plan concreto para cada jugador, además del foco del equipo: un atributo, un grupo, un arquetipo (por ejemplo, convertir a un alero en 3&D) o aprender una posición nueva. Se nota en la evolución de verano: mucho en los jóvenes (sobre todo en la cantera) y poco en los veteranos. Más plazas mejorando las instalaciones.</p>
+      <p className="muted small">Plan e intensidad de cada uno. Se nota cada semana y en verano (más en los jóvenes). En automático, entrena duro el que casi no juega y suave el que juega mucho o va muy cansado.</p>
       <Toast text={msg?.message} ok={msg?.ok ?? true} />
       {data.players.map((p) => (
         <div key={p.id} className="trow">
-          <span className="tap" onClick={() => nav.player(p.id)}>
+          <span className="tap tname" onClick={() => nav.player(p.id)}>
             <b>{p.name}</b> <span className="muted small">{p.pos1} · {p.ovr} · {p.age} años{p.youth ? ' · cantera' : ''}</span>
           </span>
           <select value={p.plan ?? ''} onChange={(e) => void set(p.id, e.target.value || null)} aria-label={`Plan de ${p.name}`}>
             <option value="">Con el grupo</option>
             <optgroup label="Grupos">{GROUP_PLANS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</optgroup>
             <optgroup label="Arquetipo">{ARQ_PLANS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</optgroup>
+            <optgroup label="Estilo de juego">{ST_PLANS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</optgroup>
             <optgroup label="Atributo concreto">{ATTRS.filter((a) => a.group !== 'men').map((a) => <option key={a.key} value={`attr:${a.key}`}>{a.label}</option>)}</optgroup>
             <optgroup label="Posición">{POS_PLANS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</optgroup>
           </select>
+          {ints?.[p.id] && !p.youth && (
+            <select value={ints[p.id]!.set} onChange={(e) => void setI(p.id, e.target.value)} aria-label={`Intensidad de ${p.name}`}>
+              <option value="auto">Auto: {INT_LABEL[ints[p.id]!.auto]} ({ints[p.id]!.why})</option>
+              <option value="suave">Suave</option>
+              <option value="normal">Normal</option>
+              <option value="duro">Duro</option>
+            </select>
+          )}
         </div>
       ))}
     </section>
@@ -173,7 +183,7 @@ export function YouthScreen({ clubId, nav }: { clubId: number; nav: Nav }) {
   const [msg, setMsg] = useState<Msg>(null);
   const [busy, setBusy] = useState(false);
   if (!data) return <Loading error={error} />;
-  const act = async (op: 'promoteYouth' | 'releaseYouth', id: number) => {
+  const act = async (op: 'promoteYouth' | 'releaseYouth' | 'upgradeAcademy', id: number) => {
     setBusy(true);
     setMsg(await call<Msg>(op, { clubId, id }));
     setBusy(false);
@@ -182,11 +192,16 @@ export function YouthScreen({ clubId, nav }: { clubId: number; nav: Nav }) {
   return (
     <div>
       <section>
-        <h3>Cantera</h3>
+        <h3>Cantera · {data.academy.label.toLowerCase()} (nivel {data.academy.level})</h3>
         <p className="muted small">
-          Juveniles de 16 a 18 años. No juegan ni cobran hasta que los subes: entonces firman un contrato de formación de 4 temporadas con un sueldo según su nivel (desde 50 mil €).
-          Cada verano llegan 3 nuevos; los que cumplen 19 sin subir se marchan.
+          Cadetes (15-16), júniors (17-18) y vinculados (19). No cobran hasta que los subes (contrato de formación de 4 temporadas). Cada verano llegan {1 + Math.ceil(data.academy.level / 2)}; a los 20 se marchan si no los subes.
+          Los comunitarios con 3 temporadas aquí cuentan como jugadores de formación (plaza de nacional).
         </p>
+        {data.upgrade.academy !== null && (
+          <button className="sec" disabled={busy || data.club.cash < data.upgrade.academy} onClick={() => void act('upgradeAcademy', 0)}>
+            Mejorar la cantera · {Math.round(data.upgrade.academy / 1000)} mil €
+          </button>
+        )}
         <p className="muted small">Plantilla: {data.roster}/16 · Potencial estimado con un error de ±{data.scoutError.toFixed(1).replace('.', ',')} (ojeadores nivel {data.club.scouting}).</p>
         <CupoSummary cupo={data.cupo} />
       </section>
@@ -201,8 +216,10 @@ export function YouthScreen({ clubId, nav }: { clubId: number; nav: Nav }) {
             <div className="info tap" onClick={() => nav.player(y.id)}>
               <b>{y.name}</b> <CupoTag nationality={y.nationality} />
               <div className="muted small">
-                {y.pos1}{y.pos2 ? `/${y.pos2}` : ''} · {y.age} años · {(y.height_cm / 100).toFixed(2).replace('.', ',')} m
+                {y.category} · {y.pos1}{y.pos2 ? `/${y.pos2}` : ''} · {y.age} años · {(y.height_cm / 100).toFixed(2).replace('.', ',')} m
               </div>
+              {y.ncaa && <div className="small warn">🎓 Beca de {y.ncaa}: se irá en verano si no lo subes.</div>}
+              {y.toLocal !== null && <div className="muted small">{y.toLocal === 0 ? 'Ya es jugador de formación local' : `Jugador de formación local en ${y.toLocal} ${y.toLocal === 1 ? 'temporada' : 'temporadas'}`}</div>}
               <div className="small">
                 Media <b>{y.ovr}</b> · Potencial <b className={y.potential_est >= 75 ? 'good' : ''}>{y.potential_est}</b>
               </div>

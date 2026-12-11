@@ -101,3 +101,70 @@ export function RequestPanel({ id, wantsOut, listed, promise, onDone }: { id: nu
     </div>
   );
 }
+
+type Pending = ReturnType<typeof import('../core/pending').pending>;
+/** v0.20: lo que espera una decisión tuya, con su plazo. */
+export function PendingPanel({ clubId, nav }: { clubId: number; nav: Nav }) {
+  const tick = useChangeTick();
+  const { data } = useData<Pending>('pending', { clubId }, [clubId, tick]);
+  if (!data || !data.length) return null;
+  const go = (g: Pending[number]['go']) => {
+    if (g.type === 'player') nav.player(g.id);
+    else if (g.tab === 'cantera') nav.tab?.('club', ['club.view2', 'cantera']);
+    else nav.tab?.(g.tab);
+  };
+  return (
+    <section className="pending">
+      <h3>Pendiente <span className="badge">{data.length}</span></h3>
+      <ul className="plain">
+        {data.map((p) => (
+          <li key={p.key} className={`tap ${p.urgent ? 'urgent' : ''}`} onClick={() => go(p.go)}>
+            <span>{p.icon} {p.text}</span> <span className="muted small">· {p.when}</span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+type EuroChoice = ReturnType<typeof import('../core/europe').euroChoiceInfo>;
+/** v0.21: al acabar la temporada, qué competición europea juegas la que viene (y la plaza de NBA Europe, si te la ofrecen). */
+export function EuroChoiceCard({ clubId }: { clubId: number }) {
+  const tick = useChangeTick();
+  const { data, reload } = useData<EuroChoice>('euroChoice', { clubId }, [clubId, tick]);
+  const [msg, setMsg] = useState<string | null>(null);
+  if (!data) return null;
+  if (data.permanent) return <section><h3>🌍 NBA Europe</h3><p className="small">Tu club tiene plaza permanente en NBA Europe.</p></section>;
+  if (data.options.length <= 1 && !data.nbae) return null;
+  const run = async (op: string, args: Record<string, unknown>) => {
+    const r = await call<{ ok: boolean; message: string }>(op, { clubId, ...args });
+    setMsg(r.message);
+    notifyChange();
+    reload();
+  };
+  return (
+    <section className="eurochoice">
+      <h3>Europa, la temporada que viene</h3>
+      {data.nbae && (
+        <div className="small">
+          🌍 NBA Europe te ofrece una plaza ({data.nbae.why}): 6 M€ de televisión, más atractivo para fichar y sin límite de extracomunitarios.
+          {data.nbaeAnswer === null ? (
+            <div className="row tight"><button onClick={() => void run('answerNbae', { accept: true })}>Aceptar</button><button className="sec" onClick={() => void run('answerNbae', { accept: false })}>Rechazar</button></div>
+          ) : <b> {data.nbaeAnswer ? 'Aceptada.' : 'Rechazada.'}</b>}
+        </div>
+      )}
+      {!(data.nbae && data.nbaeAnswer) && data.options.length > 1 && (
+        <ul className="plain">
+          {data.options.map((o) => (
+            <li key={o.comp} className="row tight">
+              <span><b>{o.name}</b> <span className="muted small">· {o.why}</span></span>
+              <button className={data.chosen === o.comp ? '' : 'sec'} onClick={() => void run('chooseEuro', { comp: o.comp })}>{data.chosen === o.comp ? '✓ Elegida' : 'Elegir'}</button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {data.chosen === null && !(data.nbae && data.nbaeAnswer) && <p className="muted small">Si no eliges, se decide como siempre (por licencia y por tu puesto en la ACB).</p>}
+      {msg && <p className="small">{msg}</p>}
+    </section>
+  );
+}

@@ -22,7 +22,7 @@ import { ContractCard, MarketBanner, MoneyBar, SponsorsPanel, eur } from './mark
 import { Face, parseColors } from './Face';
 import { AwardsView, ClubHistory, PlayerCompare, RecordsView } from './history';
 import { IndividualTraining, TrainingScreen } from './club';
-import { BoardCard, InboxPanel } from './inbox';
+import { BoardCard, EuroChoiceCard, InboxPanel, PendingPanel } from './inbox';
 import { AnalysisView, EvolutionView } from './analysis';
 import { RotationEditor, TalkPanel } from './rotation';
 import { ActionsEditor } from './actions';
@@ -147,8 +147,10 @@ export function HomeScreen({ nav, onChanged, log, setLog }: { nav: Nav; onChange
       </section>
 
       {err && <p className="error">{err}</p>}
+      {u.phase === 'fin' && <EuroChoiceCard clubId={data.club.id} />}
       {u.phase === 'fin' && <SeasonSummary nav={nav} />}
       {u.phase === 'regular' && u.game_day === 0 && <NewSeasonDraft nav={nav} season={u.game_season} />}
+      <PendingPanel clubId={data.club.id} nav={nav} />
       {data.sponsorPending && <SponsorsPanel clubId={data.club.id} compact />}
       <section className="nextmatch">
         <h3>Próximo partido</h3>
@@ -360,7 +362,7 @@ function SquadTable({ clubId, nav, onBack, tabs }: { clubId: number; nav: Nav; o
       </section>
       {tabs}
       <Tabs<Group> small value={group} onChange={setGroup} options={[['basic', 'Básicas'], ['shoot', 'Tiro'], ['adv', 'Avanzadas'], ['bio', 'Ficha']]} />
-      <Table id={`squad-${group}`} cols={[...base, ...groups[group]]} rows={data.players} rowKey={(r) => r.id} onRow={(r) => nav.player(r.id)} defaultSort={group === 'bio' ? { key: 'ovr', desc: true } : null} />
+      <Table id={`squad2-${group}`} cols={[...base, ...groups[group]]} rows={data.players} rowKey={(r) => r.id} onRow={(r) => nav.player(r.id)} defaultSort={{ key: 'pos', desc: false }} />
       <p className="muted">Por partido, fase regular. <Tag kind="sim" /> Toca un jugador para ver su ficha.</p>
       {group === 'adv' && <Glossary />}
     </div>
@@ -431,6 +433,42 @@ function attrClass(v: number) {
   return v >= 80 ? 'a4' : v >= 65 ? 'a3' : v >= 50 ? 'a2' : v >= 35 ? 'a1' : 'a0';
 }
 
+type PassInfo = { has: string | null; ext: boolean; young: boolean; pending: string | null; offers: { code: string; name: string }[]; options: { code: string; name: string; why: string | null; chance: number }[]; cost: number } | null;
+/** v0.19: pasaporte (para extracomunitarios de tu plantilla): ofertas de selecciones y solicitudes. */
+function PassportBox({ id, clubId, onDone }: { id: number; clubId: number; onDone: () => void }) {
+  const { data, reload } = useData<PassInfo>('passportInfo', { id }, [id]);
+  const [open, setOpen] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; message: string } | null>(null);
+  if (!data || (!data.ext && !data.has)) return null;
+  const run = async (op: string, args: Record<string, unknown>) => { setMsg(await call<{ ok: boolean; message: string }>(op, { clubId, id, ...args })); reload(); onDone(); };
+  if (data.has) return <p className="small">🛂 Pasaporte de {data.has} (conseguido en la partida): cuenta como comunitario.</p>;
+  const ok = data.options.filter((o) => !o.why);
+  return (
+    <div className="passbox small">
+      {data.offers.map((o) => (
+        <div key={o.code} className="row tight">🛂 {o.name} le ofrece el pasaporte.
+          <button onClick={() => void run('answerPassport', { code: o.code, accept: true })}>Aceptar</button>
+          <button className="sec" onClick={() => void run('answerPassport', { code: o.code, accept: false })}>Rechazar</button>
+        </div>
+      ))}
+      {data.young && !data.pending ? <span className="muted">🛂 Con menos de 22 años no se puede pedir el pasaporte. Si destaca mucho, alguna selección podría ofrecérselo.</span> : data.pending ? <span className="muted">🛂 Pasaporte pedido a {data.pending}: se resuelve en la próxima ventana FIBA.</span> : (
+        <button className="link" onClick={() => setOpen(!open)}>🛂 Pedir pasaporte{ok.length ? ` (${ok.length} ${ok.length === 1 ? 'opción' : 'opciones'})` : ' (ninguna selección ahora)'}</button>
+      )}
+      {open && !data.pending && !data.young && (
+        <ul className="plain">
+          {data.options.map((o) => (
+            <li key={o.code} className="row tight">
+              <span>{o.name}{o.why ? <span className="muted"> · {o.why}</span> : <span className="muted"> · {Math.round(o.chance * 100)} % de que se lo den</span>}</span>
+              {!o.why && <button className="sec" onClick={() => void run('requestPassport', { code: o.code })}>Pedir ({eur(data.cost)})</button>}
+            </li>
+          ))}
+        </ul>
+      )}
+      {msg && <Toast text={msg.message} ok={msg.ok} />}
+    </div>
+  );
+}
+
 export function PlayerScreen({ id, nav, myClub, onChanged }: { id: number; nav: Nav; myClub: number; onChanged: () => void }) {
   const { data, error, reload } = useData<PlayerData>('player', { id }, [id]);
   const [tab, setTab] = useSticky<PTab>(`player.tab.${id}`, 'res');
@@ -457,6 +495,11 @@ export function PlayerScreen({ id, nav, myClub, onChanged }: { id: number; nav: 
               <span className="muted small">{data.prevOvr !== null && data.ovr !== data.prevOvr ? `${signed(data.ovr - data.prevOvr)} · ` : ''}pot. {String(p.potential_est)} · {data.age} años</span>
             </div>
             <div className="archs">{data.archetypes.map((a) => <span key={a.key} title={a.hint}>{a.label}</span>)}</div>
+            {data.national && <div className="ties small">🌍 {data.national.nationName}: {data.national.g} {data.national.g === 1 ? 'partido' : 'partidos'} · {data.national.pts.toFixed(1).replace('.', ',')} pts{data.national.medals.length ? ` · ${data.national.medals.join(' · ')}` : ''}</div>}
+            <div className="ties small">
+              🧠 Carácter: {data.character.known.length ? data.character.known.map((t) => <span key={t.key} className={t.good ? 'good' : 'bad'} title={t.text}>{t.label} </span>) : null}
+              {!data.character.full ? <span className="muted">{data.character.known.length ? '· ' : ''}aún no se le conoce del todo</span> : !data.character.known.length ? <span className="muted">nada especial</span> : null}
+            </div>
             {data.ties.length > 0 && <div className="ties small">{data.ties.map((t) => <span key={t.club_id} className="tap" title={t.source ?? 'Temporadas jugadas en esta partida'} onClick={() => nav.club(t.club_id)}>{t.kind === 'leyenda' ? '⭐' : '🏠'} {t.club}: {t.text}{t.kind === 'leyenda' && <Tag kind="real" />}</span>)}</div>}
             {(!data.mine || data.watched) && <WatchButton id={id} watched={data.watched} onDone={reload} />}
           </div>
@@ -472,6 +515,7 @@ export function PlayerScreen({ id, nav, myClub, onChanged }: { id: number; nav: 
         {p.retiring !== null && p.retiring !== undefined && Number(p.retiring) === data.season && <p className="small warn" style={{ margin: '4px 0 0' }}>Ha anunciado que se retirará al final de la temporada.</p>}
         {p.club_id !== null && <FormWhy form={Number(p.form ?? 0)} why={data.formWhy} />}
         {data.mine && <TalkPanel id={id} name={String(p.name)} wait={p.last_talk === null || p.last_talk === undefined ? 0 : Math.max(0, 6 - (data.day - Number(p.last_talk)))} onDone={reload} />}
+        {data.mine && <PassportBox id={id} clubId={myClub} onDone={reload} />}
         {data.mine && (Number(p.wants_out) > 0 || Number(p.listed) > 0 || data.promise) && <RequestPanel id={id} wantsOut={Number(p.wants_out) > 0} listed={Number(p.listed) > 0} promise={data.promise} onDone={reload} />}
         {p.origin === 'real' && String(p.ext_ids ?? '').includes('"fuente"')
           ? (() => {
@@ -487,7 +531,7 @@ export function PlayerScreen({ id, nav, myClub, onChanged }: { id: number; nav: 
           ? <p className="muted small">Jugador real <Tag kind="real" /> · atributos, edad y altura <Tag kind="est" /> · estadísticas del juego <Tag kind="sim" /></p>
           : <p className="muted small">Jugador generado <Tag kind="est" /> · estadísticas <Tag kind="sim" /></p>}
       </section>
-      <Tabs<PTab> small value={tab} onChange={setTab} options={[['res', 'Resumen'], ['attr', 'Atributos'], ['tend', 'Tendencias'], ['ana', 'Análisis'], ['evo', 'Evolución'], ['stats', 'Estadísticas'], ['log', 'Partidos'], ['map', 'Mapa de tiro'], ['cmp', 'Comparar'], ...(p.origin === 'real' && String(p.ext_ids ?? '').includes('supermanager') ? [['real', 'Datos reales'] as [PTab, string]] : [])]} />
+      <Tabs<PTab> small value={tab} onChange={setTab} options={[['res', 'Resumen'], ['stats', 'Estadísticas'], ['log', 'Partidos'], ['attr', 'Atributos'], ['evo', 'Evolución'], ['ana', 'Análisis'], ['tend', 'Tendencias'], ['map', 'Mapa de tiro'], ['cmp', 'Comparar'], ...(p.origin === 'real' && String(p.ext_ids ?? '').includes('supermanager') ? [['real', 'Datos reales'] as [PTab, string]] : [])]} />
 
       {tab === 'res' && (
         <section>
@@ -557,6 +601,25 @@ export function PlayerScreen({ id, nav, myClub, onChanged }: { id: number; nav: 
                   </div>
                 );
               })}
+              {g === 'men' && data.marketing && (
+                <div className="attr" title="Lo que vende: camisetas, patrocinio y entradas. No cuenta para la media.">
+                  <span className="an">Tirón mediático</span>
+                  <span className="ab"><span className={attrClass(data.marketing.appeal)} style={{ width: `${data.marketing.appeal}%` }} /></span>
+                  <span className="av">{data.marketing.appeal}</span>
+                </div>
+              )}
+              {g === 'men' && data.marketing && data.marketing.money > 0 && <p className="muted small">Aporta unos {Math.round(data.marketing.money / 1000)} mil € al año en marketing a su club.</p>}
+              {g === 'fis' && data.longevo.l >= 0 && (() => {
+                // v0.20: la longevidad como un valor más (no suma a la media): 50 normal; cada año de más que tarda en notar la edad, +6.
+                const v = Math.min(99, 50 + 6 * data.longevo.l);
+                return (
+                  <div className="attr" title="Cuánto tarda en notar la edad. No cuenta para la media.">
+                    <span className="an">Longevidad</span>
+                    <span className="ab"><span className={attrClass(v)} style={{ width: `${v}%` }} /></span>
+                    <span className="av">{v}</span>
+                  </div>
+                );
+              })()}
             </div>
           ))}
           <p className="muted small">Altura, peso y envergadura están en la cabecera. Escala 1-99; las flechas comparan con la temporada anterior.</p>
@@ -893,7 +956,8 @@ export function GameScreen({ id, nav }: { id: number; nav: Nav }) {
         <section key={sd}>
           <h3 className="tap" onClick={() => nav.club(clubs[sd]!)}>{names[sd]} <span className="muted">{sd === 0 ? g.home_pts : g.away_pts}</span></h3>
           <Table
-            id="box"
+            id="box2"
+            defaultSort={{ key: 'pir', desc: true }}
             cols={boxCols}
             rows={data.players.filter((p) => p.club_id === clubs[sd])}
             rowKey={(r) => r.id}
@@ -1019,7 +1083,7 @@ export function LeagueScreen({ nav, myClub }: { nav: Nav; myClub: number }) {
   const [tab, setTab] = useSticky<LTab>('league.tab', 'table');
   const groups: [string, [number, string][]][] = [
     ['España', [[1, 'Liga ACB'], [2, 'Primera FEB'], [3, 'Copa del Rey']]],
-    ['Europa', [[4, 'EuroLeague'], [5, 'EuroCup'], [6, 'Basketball Champions League']]],
+    ['Europa', [[14, 'NBA Europe (desde 2030)'], [4, 'EuroLeague'], [5, 'EuroCup'], [6, 'Basketball Champions League']]],
     ['Ligas extranjeras (simulación rápida)', [[7, 'Francia · Betclic ÉLITE'], [8, 'Italia · Serie A'], [9, 'Alemania · BBL'], [10, 'Turquía · Süper Ligi'], [11, 'Grecia · Basket League'], [12, 'NBA'], [13, 'NCAA']]],
   ];
   const picker = (
@@ -1027,7 +1091,7 @@ export function LeagueScreen({ nav, myClub }: { nav: Nav; myClub: number }) {
       {groups.map(([g, cs]) => <optgroup key={g} label={g}>{cs.map(([id, n]) => <option key={id} value={id}>{n}</option>)}</optgroup>)}
     </select>
   );
-  if (comp >= 3 && comp <= 6) {
+  if ((comp >= 3 && comp <= 6) || comp === 14) {
     return (
       <div>
         {picker}
@@ -1095,7 +1159,7 @@ function Standings({ comp, nav, myClub, adv }: { comp: number; nav: Nav; myClub:
 
 function Leaders({ comp, nav, myClub }: { comp: number; nav: Nav; myClub: number }) {
   const [stage0, setStage] = useState<'regular' | 'playoffs'>('regular');
-  const stage: Q.Stage = comp >= 3 && comp <= 6 ? 'all' : comp >= 7 ? 'regular' : stage0;
+  const stage: Q.Stage = (comp >= 3 && comp <= 6) || comp === 14 ? 'all' : comp >= 7 ? 'regular' : stage0;
   const [cat, setCat] = useSticky('leaders.cat', 'pts');
   const { data, error } = useData<Q.PlayerLine[]>('leaders', { comp, stage }, [comp, stage]);
   if (!data) return <Loading error={error} />;

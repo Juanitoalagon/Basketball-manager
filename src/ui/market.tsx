@@ -638,9 +638,11 @@ export function SponsorsPanel({ clubId, compact = false }: { clubId: number; com
   const { data, reload } = useData<SponsorData>('sponsors', { clubId }, [clubId]);
   const [pick, setPick] = useState<string[]>([]);
   const [msg, setMsg] = useState<string | null>(null);
+  const [openC, setOpenC] = useState(false);
   if (!data) return null;
-  // En Inicio, una vez firmado desaparece (queda en Club › Finanzas).
+  // En Inicio, una vez firmado desaparece (queda en Club › Finanzas); antes, una sola línea que se despliega.
   if (compact && data.locked) return msg ? <p className="small">✓ {msg}</p> : null;
+  if (compact && !openC) return <section className="row tight sponsorline"><span>💼 Patrocinadores sin firmar esta temporada</span><button className="sec" onClick={() => setOpenC(true)}>Elegir</button></section>;
   const pay = (o: SponsorData['offers'][number], wp: number) => Math.round((data.base * (o.fixed + o.perWin * wp)) / 1000) * 1000;
   const chosen = data.locked ? data.chosen : pick;
   const total = (wp: number) => data.offers.filter((o) => chosen.includes(o.id)).reduce((a, o) => a + pay(o, wp), 0);
@@ -694,7 +696,7 @@ export function FinanceScreen({ clubId, nav }: { clubId: number; nav: Nav }) {
         <h3>Ingresos y gastos</h3>
         <div className="kpis">
           <div><div className="kv good">{eur(data.income.gate)}</div><div className="kk">Taquilla hasta hoy</div></div>
-          <div><div className="kv">{eur(data.income.sponsor)}</div><div className="kk">Patrocinio previsto ({Math.round(data.income.winPct * 100)} % de victorias)</div></div>
+          <div><div className="kv">{eur(data.income.sponsor)}</div><div className="kk">Patrocinio previsto ({Math.round(data.income.winPct * 100)} % de victorias){data.income.merch ? `, con ${eur(data.income.merch)} del tirón de tus jugadores` : ''}</div></div>
           <div><div className="kv bad">−{eur(data.income.costs)}</div><div className="kk">Gastos fijos</div></div>
           <div><div className={`kv ${data.income.gate + data.income.sponsor - data.income.costs < 0 ? 'bad' : 'good'}`}>{eur(data.income.gate + data.income.sponsor - data.income.costs)}</div><div className="kk">Balance (sin premios)</div></div>
         </div>

@@ -30,6 +30,18 @@ interface Info {
 }
 interface Sim { score: [number, number]; ot: number; pbp: number[][]; timeline: Snapshot[] }
 
+type StopCat = 'parciales' | 'faltas' | 'cuartos' | 'tiempos' | 'avisos';
+const STOP_LABEL: Record<StopCat, string> = { parciales: 'Parciales de 8-0', faltas: '4ª falta de los tuyos', cuartos: 'Inicio de cada cuarto', tiempos: 'Tiempos muertos', avisos: 'Avisos del ayudante' };
+const DEFAULT_STOPS: Record<StopCat, boolean> = { parciales: true, faltas: true, cuartos: true, tiempos: true, avisos: false };
+/** Lo destacado para el relato cuando pasa rápido: triples, tapones, robos, tiempos muertos y cambios de periodo. */
+function isHighlight(e: number[]): boolean {
+  const t = e[0]!;
+  if (t === EV.START || t === EV.END || t === EV.TIMEOUT) return true;
+  if (t === EV.MADE) return Math.floor((e[6]! % 100) / 10) === 3;
+  if (t === EV.MISS) return Math.floor(e[6]! / 100) % 10 === 1;
+  if (t === EV.TOV) return !!e[5];
+  return false;
+}
 const SPEEDS: [string, string][] = [['1400', 'Lento'], ['600', 'Normal'], ['150', 'Rápido']];
 const KIND: [keyof Tactics['shot'], string][] = [['three', 'Triples'], ['mid', 'Media'], ['paint', 'Pintura'], ['rim', 'Aro']];
 
@@ -519,6 +531,9 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
   const [saving, setSaving] = useState(false);
   // Momentos clave (v0.10): se para con 2 minutos y partido apretado, y en el último ataque.
   const [clutchStop, setClutchStop] = useSticky('live.clutch', true);
+  const [stopsCfg, setStopsCfg] = useSticky<Record<StopCat, boolean>>('live.stops', DEFAULT_STOPS);
+  const [stop, setStop] = useState<{ from: number; at: number } | null>(null);
+  const lastStop = useRef(0);
   const [moment, setMoment] = useState<string | null>(null);
   const seenMoments = useRef(new Set<string>());
   const prevCursor = useRef(0);
@@ -542,6 +557,8 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
   useEffect(() => {
     seenMoments.current = new Set();
     setMoment(null);
+    setStop(null);
+    lastStop.current = 0;
   }, [gameId]);
   useEffect(() => {
     const was = prevCursor.current;
@@ -574,31 +591,39 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
     void saveRef.current?.();
   }, [cursor, last, sim]);
 
-  // Jugadas clave: final apretado, parciales, faltas de los tuyos, tiempos muertos y comienzos de cuarto.
-  const keys = useMemo(() => {
-    const out = new Set<number>();
-    if (!sim || !info) return out;
+  // v0.20: paradas con motivo (parciales, faltas de los tuyos, cuartos, tiempos muertos, avisos del ayudante). Los
+  // finales apretados no paran en cada jugada: se ven a velocidad normal (y para el «momento clave»).
+  const keyInfo = useMemo(() => {
+    const stop = new Map<number, { cat: StopCat; text: string }[]>();
+    const slow = new Set<number>();
+    if (!sim || !info) return { stop, slow };
+    const push = (i: number, cat: StopCat, text: string) => stop.set(i, [...(stop.get(i) ?? []), { cat, text }]);
+    const sh = [info.clubs.find((c) => c.id === info.game.home_id)?.short ?? '', info.clubs.find((c) => c.id === info.game.away_id)?.short ?? ''];
+    const nm = (id: number) => shortName(info.people.find((p) => p.id === id)?.name ?? '');
     const side = info.userSide;
     let prev: Snapshot | null = null;
     for (const t of sim.timeline) {
       const margin = Math.abs(t.score[0] - t.score[1]);
-      if (t.period >= 4 && t.clock <= 150 && margin <= 8) out.add(t.i);
-      if (prev && (t.run[0] >= 8 && prev.run[0] < 8 || t.run[1] >= 8 && prev.run[1] < 8)) out.add(t.i);
-      if (prev && t.period !== prev.period) out.add(t.i);
-      if (prev) for (const id of t.court[side]) if ((t.fouls[id] ?? 0) >= 4 && (prev.fouls[id] ?? 0) < 4) out.add(t.i);
+      if (t.period >= 4 && t.clock <= 150 && margin <= 8) slow.add(t.i);
+      if (prev) {
+        for (const s2 of [0, 1] as const) if (t.run[s2] >= 8 && prev.run[s2] < 8) push(t.i, 'parciales', `Parcial ${t.run[s2]}-0 de ${sh[s2]}`);
+        if (t.period !== prev.period) push(t.i, 'cuartos', t.period === 3 ? 'Vuelta del descanso' : t.period <= 4 ? `Empieza el ${t.period}º cuarto` : 'Empieza la prórroga');
+        for (const id of t.court[side]) if ((t.fouls[id] ?? 0) >= 4 && (prev.fouls[id] ?? 0) < 4) push(t.i, 'faltas', `4ª falta de ${nm(id)}`);
+      }
       prev = t;
     }
-    for (const e of sim.pbp) if (e[0] === EV.TIMEOUT) out.add(e[7]! + 1);
+    for (const e of sim.pbp) if (e[0] === EV.TIMEOUT) push(e[7]! + 1, 'tiempos', `Tiempo muerto de ${sh[e[3]!]}${e[6] ? ' (automático)' : ''}`);
     // v0.13: también para cuando el ayudante tiene un aviso nuevo.
     let before = new Set<string>();
     for (const t of sim.timeline) {
       if (t.i === 0) continue;
       const now = warnKeys(t, liveBox(sim, t.i), info.roster, side, tac?.defense?.special?.id ?? null, tac?.defense?.focus);
-      for (const k of now) if (!before.has(k)) { out.add(t.i); break; }
+      for (const k of now) if (!before.has(k)) { push(t.i, 'avisos', 'Aviso nuevo del ayudante'); break; }
       before = now;
     }
-    return out;
+    return { stop, slow };
   }, [sim, info, tac]);
+  const keys = useMemo(() => new Set([...keyInfo.stop].filter(([, rs]) => rs.some((r) => stopsCfg[r.cat] ?? DEFAULT_STOPS[r.cat])).map(([i]) => i)), [keyInfo, stopsCfg]);
 
   useEffect(() => {
     if (!playing || !sim) return;
@@ -606,14 +631,18 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
       setPlaying(false);
       return;
     }
-    const delay = keyMode && !keys.has(cursor + 1) ? 25 : Number(speed);
+    const delay = keyMode && !keys.has(cursor + 1) && !keyInfo.slow.has(cursor + 1) ? 25 : Number(speed);
     const t = setTimeout(() => {
       const nx = Math.min(last, cursor + 1);
       setCursor(nx);
-      if (keyMode && keys.has(nx)) setPlaying(false);
+      if (keyMode && keys.has(nx)) {
+        setPlaying(false);
+        setStop({ from: lastStop.current, at: nx });
+        lastStop.current = nx;
+      }
     }, delay);
     return () => clearTimeout(t);
-  }, [playing, cursor, sim, speed, last, keyMode, keys]);
+  }, [playing, cursor, sim, speed, last, keyMode, keys, keyInfo]);
 
   const people = useMemo(() => new Map(info?.people.map((p) => [p.id, p]) ?? []), [info]);
   const names = useMemo(() => Object.fromEntries(info?.people.map((p) => [p.id, p.name]) ?? []), [info]);
@@ -678,7 +707,8 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
     return -1;
   })();
   const lastEv = lastEvIdx >= 0 ? { k: lastEvIdx, e: pbpUpTo[lastEvIdx]! } : null;
-  const recent = pbpUpTo.filter((e) => e[0] !== EV.SUB || e[3] === side).slice(-8).reverse();
+  const fastNow = keyMode && playing;
+  const recent = (fastNow ? pbpUpTo.filter(isHighlight) : pbpUpTo.filter((e) => e[0] !== EV.SUB || e[3] === side)).slice(-8).reverse();
   const periodLabel = snap.period <= 4 ? `${snap.period}º C` : snap.period === 5 ? 'Prór.' : `${snap.period - 4}ª prór.`;
   const age = (p: Person) => info.season - p.birth_year;
   const myColors = club(side).colors;
@@ -690,6 +720,12 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
     const nk = [...keys].filter((k) => k > cursor).sort((a, b) => a - b)[0];
     setPlaying(false);
     setCursor(nk ?? last);
+    if (nk !== undefined) { setStop({ from: lastStop.current, at: nk }); lastStop.current = nk; }
+  };
+  const toHalf = () => {
+    const nxt = sim.timeline.find((t) => t.i > cursor && t.period >= 3);
+    setPlaying(false);
+    setCursor(nxt ? nxt.i : last);
   };
   const save = async () => {
     setSaving(true);
@@ -825,13 +861,20 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
             <button onClick={() => setPlaying(!playing)}>{playing ? '❚❚' : '▶'}</button>
             <button className="sec" onClick={() => { setPlaying(false); setCursor(Math.min(last, cursor + 1)); }}>+1</button>
             <button className="sec" onClick={nextKey} title="Saltar a la siguiente jugada clave">⏭ Clave</button>
+            {snap.period <= 2 && <button className="sec" onClick={toHalf}>Descanso</button>}
             <button className="sec" onClick={() => { setPlaying(false); toPeriodEnd(); }}>Fin cuarto</button>
             <button className="sec" onClick={() => { setPlaying(false); setCursor(last); }}>Final</button>
             <select value={speed} onChange={(e) => setSpeed(e.target.value)} aria-label="Velocidad">
               {SPEEDS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
             </select>
-            <label className="kmode"><input type="checkbox" checked={keyMode} onChange={(e) => setKeyMode(e.target.checked)} /> Solo claves</label>
-            <label className="kmode"><input type="checkbox" checked={clutchStop} onChange={(e) => setClutchStop(e.target.checked)} /> Parar en los finales</label>
+            <label className="kmode"><input type="checkbox" checked={keyMode} onChange={(e) => setKeyMode(e.target.checked)} /> Rápido hasta cada parada</label>
+            <details className="stopcfg">
+              <summary>Paradas</summary>
+              {(Object.keys(STOP_LABEL) as StopCat[]).map((k) => (
+                <label key={k} className="kmode"><input type="checkbox" checked={stopsCfg[k] ?? DEFAULT_STOPS[k]} onChange={(e) => setStopsCfg({ ...DEFAULT_STOPS, ...stopsCfg, [k]: e.target.checked })} /> {STOP_LABEL[k]}</label>
+              ))}
+              <label className="kmode"><input type="checkbox" checked={clutchStop} onChange={(e) => setClutchStop(e.target.checked)} /> Momento clave en los finales</label>
+            </details>
           </div>
         ) : (
           <div className="lh-ctl">
@@ -851,6 +894,38 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
             )}
           </div>
         )}
+        {stop && stop.at === cursor && !moment && !finished && (() => {
+          const reasons = (keyInfo.stop.get(stop.at) ?? []).filter((r) => stopsCfg[r.cat] ?? DEFAULT_STOPS[r.cat]).map((r) => r.text);
+          const evs = sim.pbp.filter((e) => e[7]! >= stop.from && e[7]! < stop.at);
+          const pts: [number, number] = [0, 0];
+          const by = new Map<number, number>();
+          for (const e of evs) {
+            const v = e[0] === EV.MADE ? Math.floor((e[6]! % 100) / 10) : e[0] === EV.FT_MADE ? 1 : 0;
+            if (!v) continue;
+            pts[e[3]! as 0 | 1] += v;
+            by.set(e[4]!, (by.get(e[4]!) ?? 0) + v);
+          }
+          const best = (s2: 0 | 1) => info.roster[s2].filter((id) => by.has(id)).sort((a, b) => by.get(b)! - by.get(a)!)[0];
+          const bm = best(side);
+          const bo = best(other);
+          const acts = warns.filter((w) => w.act).slice(0, 2);
+          return (
+            <div className="stopcard">
+              <div className="mhead"><b>⏸ {reasons.join(' · ') || 'Parada'}</b><button className="link close" onClick={() => setStop(null)} aria-label="Cerrar">✕</button></div>
+              <div className="small">
+                Desde la última parada: <b>{shorts[side]} {pts[side]}-{pts[other]} {shorts[other]}</b>
+                {bm !== undefined && <> · {shortName(people.get(bm)?.name ?? '')} {by.get(bm)}</>}
+                {bo !== undefined && <span className="muted"> · {shortName(people.get(bo)?.name ?? '')} {by.get(bo)} ({shorts[other]})</span>}
+              </div>
+              {warns.slice(0, 2).map((w) => <div key={w.key} className="small muted">📋 {w.text}</div>)}
+              <div className="row mbtns">
+                {acts.map((w) => <button key={w.key} className="sec" onClick={() => w.act!.run()}>{w.act!.label}</button>)}
+                {snap.tLeft[side] > 0 && !acts.some((w) => w.key === 'run') && <button className="sec" onClick={() => { timeout(); setStop(null); }}>Tiempo muerto ({snap.tLeft[side]})</button>}
+                <button onClick={() => { setStop(null); setPlaying(true); }}>Seguir ▶</button>
+              </div>
+            </div>
+          );
+        })()}
         <Tabs<LTab> small value={curTab} onChange={setTab} options={tabs} />
       </div>
       {err && <p className="error">{err}</p>}
@@ -871,6 +946,7 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
             setPlaying(true);
           }}
           onSkip={() => { setMoment(null); setPlaying(true); }}
+          onNever={() => { setClutchStop(false); setMoment(null); setPlaying(true); }}
         />
       )}
       {info.options.length > 1 && cursor === 0 && ivs.length === 0 && (
@@ -901,6 +977,7 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
             <p className="lastplay">{lastEv ? <><span className="muted">{clock(lastEv.e[2]!)} · {shorts[lastEv.e[3]!]}</span> {pbpText(lastEv.e, names)}</> : <span className="muted">Aún no ha empezado.</span>}</p>
           </section>
           <section>
+            {fastNow && <p className="muted small">Lo más destacado mientras pasa rápido</p>}
             <ul className="pbp mini">
               {recent.map((e, i) => (
                 <li key={i} className={`${e[3] === 0 ? 'h' : 'a'} ${e[0] === EV.MADE || e[0] === EV.FT_MADE ? 'sc' : ''}`}>
@@ -1118,41 +1195,48 @@ function LivePresets({ clubId, disabled, onApply }: { clubId: number; disabled: 
 }
 
 /** Decisión en un final apretado: tiempo muerto, jugada (y para quién), faltas tácticas y agotar posesión. */
-function MomentPanel({ title, situation, timeoutsLeft, players, onDecide, onSkip }: {
+function MomentPanel({ title, situation, timeoutsLeft, players, onDecide, onSkip, onNever }: {
   title: string; situation: string; timeoutsLeft: number; players: { id: number; name: string }[];
-  onDecide: (d: { assistant?: boolean; timeout: boolean; play: PlayKey | null; target: number | null; foul: boolean; hold: boolean }) => void; onSkip: () => void;
+  onDecide: (d: { assistant?: boolean; timeout: boolean; play: PlayKey | null; target: number | null; foul: boolean; hold: boolean }) => void; onSkip: () => void; onNever: () => void;
 }) {
+  // v0.19: compacto (una franja) salvo que abras «Más opciones»; se cierra con ✕ y se puede dejar de parar.
+  const [open, setOpen] = useState(false);
   const [play, setPlay] = useState<PlayKey | null>('estrella');
   const [target, setTarget] = useState<number | null>(null);
   const [foul, setFoul] = useState(false);
   const [hold, setHold] = useState(false);
   return (
     <section className="moment">
-      <h3>⏱️ {title}</h3>
-      <p>{situation}</p>
-      <div className="slot"><span className="sl">Jugada</span>
-        <select value={play ?? ''} onChange={(e) => setPlay((e.target.value || null) as PlayKey | null)} aria-label="Jugada">
-          <option value="">Sin jugada: ataque normal</option>
-          {(Object.keys(PLAYS) as PlayKey[]).map((k) => <option key={k} value={k}>{PLAYS[k].label}</option>)}
-        </select>
+      <div className="mhead"><b>⏱️ {title}</b> <span className="small">{situation}</span><button className="link close" aria-label="Cerrar" onClick={onSkip}>✕</button></div>
+      <div className="row mbtns">
+        <button disabled={timeoutsLeft <= 0} onClick={() => onDecide({ timeout: true, play, target, foul, hold })}>Tiempo muerto ({timeoutsLeft})</button>
+        <button className="sec" onClick={() => onDecide({ assistant: true, timeout: false, play: null, target: null, foul: false, hold: false })}>Ayudante</button>
+        <button className="sec" onClick={() => setOpen(!open)}>{open ? 'Menos' : 'Más opciones'}</button>
       </div>
-      {play && (
-        <div className="slot"><span className="sl">Para</span>
-          <select value={target ?? ''} onChange={(e) => setTarget(e.target.value ? Number(e.target.value) : null)} aria-label="Para quién">
-            <option value="">El que mejor encaje</option>
-            {players.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-          </select>
-        </div>
+      {open && (
+        <>
+          <div className="slot"><span className="sl">Jugada</span>
+            <select value={play ?? ''} onChange={(e) => setPlay((e.target.value || null) as PlayKey | null)} aria-label="Jugada">
+              <option value="">Sin jugada: ataque normal</option>
+              {(Object.keys(PLAYS) as PlayKey[]).map((k) => <option key={k} value={k}>{PLAYS[k].label}</option>)}
+            </select>
+          </div>
+          {play && (
+            <div className="slot"><span className="sl">Para</span>
+              <select value={target ?? ''} onChange={(e) => setTarget(e.target.value ? Number(e.target.value) : null)} aria-label="Para quién">
+                <option value="">El que mejor encaje</option>
+                {players.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+              </select>
+            </div>
+          )}
+          <label className="row tight"><input type="checkbox" checked={foul} onChange={(e) => setFoul(e.target.checked)} /> Faltas en el último minuto si perdemos</label>
+          <label className="row tight"><input type="checkbox" checked={hold} onChange={(e) => setHold(e.target.checked)} /> Agotar posesión</label>
+          <div className="row mbtns">
+            <button className="sec" onClick={() => onDecide({ timeout: false, play, target, foul, hold })}>Aplicar sin parar</button>
+            <button className="link small" onClick={onNever}>No parar más en los finales</button>
+          </div>
+        </>
       )}
-      {play && <p className="muted small">{PLAYS[play].hint}.</p>}
-      <label className="row tight"><input type="checkbox" checked={foul} onChange={(e) => setFoul(e.target.checked)} /> Hacer faltas en el último minuto si vamos perdiendo</label>
-      <label className="row tight"><input type="checkbox" checked={hold} onChange={(e) => setHold(e.target.checked)} /> Agotar posesión (último tiro si empatamos)</label>
-      <div className="row">
-        <button disabled={timeoutsLeft <= 0} onClick={() => onDecide({ timeout: true, play, target, foul, hold })}>Tiempo muerto ({timeoutsLeft}) y jugada</button>
-        <button className="sec" onClick={() => onDecide({ timeout: false, play, target, foul, hold })}>Sin parar</button>
-        <button className="sec" onClick={() => onDecide({ assistant: true, timeout: false, play: null, target: null, foul: false, hold: false })}>Que decida el ayudante</button>
-        <button className="sec" onClick={onSkip}>Seguir sin cambios</button>
-      </div>
     </section>
   );
 }

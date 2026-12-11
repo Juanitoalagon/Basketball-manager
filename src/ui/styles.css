@@ -7,9 +7,15 @@
   font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
 }
 @media (prefers-color-scheme: light) {
-  :root { --bg: #f3f4f6; --card: #fff; --card2: #f1f3f6; --line: #dde1e7; --line-strong: #4e5866; --ink: #151a22; --muted: #5b6575;
+  :root:not([data-theme='dark']) { --bg: #f3f4f6; --card: #fff; --card2: #f1f3f6; --line: #dde1e7; --line-strong: #4e5866; --ink: #151a22; --muted: #5b6575;
     --good: #1d7f4b; --warn: #94600a; --bad: #b3261e; --zone-mid: #c9ccd1; --zone-empty: #eceef1; --miss: #6a7380; --me: rgba(232, 119, 46, 0.12); }
 }
+:root[data-theme='light'] { --bg: #f3f4f6; --card: #fff; --card2: #f1f3f6; --line: #dde1e7; --line-strong: #4e5866; --ink: #151a22; --muted: #5b6575;
+    --good: #1d7f4b; --warn: #94600a; --bad: #b3261e; --zone-mid: #c9ccd1; --zone-empty: #eceef1; --miss: #6a7380; --me: rgba(232, 119, 46, 0.12);  color-scheme: light; }
+:root[data-theme='dark'] { color-scheme: dark; }
+/* v0.19: negritas siempre con el color del texto (algunos móviles fuerzan el modo oscuro y las dejaban sin contraste). */
+b, strong { color: inherit; }
+
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 body { margin: 0; background: var(--bg); color: var(--ink); font-size: 15px; line-height: 1.45; }
 main { max-width: 900px; margin: 0 auto; padding: 12px 12px calc(84px + env(safe-area-inset-bottom)); }
@@ -225,7 +231,8 @@ nav.bottom button { font-size: 0.68rem; }
 .lastplay { min-height: 2.6em; font-size: 0.9rem; }
 .bracket .tie.me { border-color: var(--accent); background: var(--me); }
 :root { --court: #3b2d21; --courtline: rgba(255, 255, 255, 0.5); }
-@media (prefers-color-scheme: light) { :root { --court: #e9cfa3; --courtline: rgba(255, 255, 255, 0.95); } }
+@media (prefers-color-scheme: light) { :root:not([data-theme='dark']) { --court: #e9cfa3; --courtline: rgba(255, 255, 255, 0.95); } }
+:root[data-theme='light'] { --court: #e9cfa3; --courtline: rgba(255, 255, 255, 0.95); }
 @keyframes shotpulse { 0% { r: 2.4; opacity: 1; } 100% { r: 9; opacity: 0; } }
 .court-live .pulse { animation: shotpulse 0.9s ease-out 2; fill: none; stroke-width: 1.2; }
 .court-live .lbl { font-size: 7px; font-weight: 700; paint-order: stroke; stroke: rgba(0, 0, 0, 0.6); stroke-width: 2px; fill: #fff; }
@@ -332,8 +339,11 @@ h4.aw { margin: 12px 0 4px; font-size: 0.82rem; color: var(--accent); text-trans
 .stepper b { min-width: 2.2em; text-align: center; font-size: 1.1rem; }
 .linkbtn { background: transparent; border: none; color: var(--accent); min-height: 32px; padding: 0; font-weight: 600; }
 .tend.editing { background: var(--me); border-radius: 8px; padding: 6px; }
-.trow { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 0; border-top: 1px solid var(--line); }
-.trow select { max-width: 52%; min-height: 38px; }
+.trow { display: grid; grid-template-columns: 1fr 1fr; align-items: center; gap: 6px 8px; padding: 8px 0; border-top: 1px solid var(--line); }
+.trow .tname { grid-column: 1 / -1; }
+.trow select { width: 100%; min-width: 0; min-height: 38px; padding: 0 8px; font-size: 0.85rem; }
+.trow select:only-of-type { grid-column: 1 / -1; }
+select.wide { width: 100%; }
 /* Bandeja y directiva */
 .badge { display: inline-block; background: var(--bad); color: #fff; border-radius: 10px; font-size: 0.72rem; padding: 0 7px; vertical-align: middle; }
 .inbox .msg { display: grid; grid-template-columns: 1.6em 1fr auto; gap: 6px; padding: 7px 2px; border-bottom: 1px solid var(--line); align-items: start; font-size: 0.88rem; }
@@ -527,7 +537,10 @@ table td, table th { font-variant-numeric: tabular-nums; }
 .minlist button { min-height: 38px; min-width: 40px; padding: 0 8px; }
 .minlist button.mv { min-width: 56px; font-weight: 700; font-variant-numeric: tabular-nums; }
 /* v0.10: momentos clave */
-.moment { border: 2px solid var(--accent); background: var(--me); }
+.moment { border: 2px solid var(--accent); background: var(--me); padding: 8px 10px; position: sticky; bottom: 70px; z-index: 5; }
+.moment .mhead { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; padding-right: 28px; position: relative; }
+.moment .mhead .close { position: absolute; right: 0; top: -4px; font-size: 1.1rem; min-height: 32px; }
+.moment .mbtns { gap: 6px; margin-top: 6px; } .moment .mbtns button { min-height: 38px; padding: 0 10px; }
 .moment h3 { margin-top: 0; }
 .moment .slot select { flex: 1; min-width: 0; }
 .moment label.row { flex-wrap: nowrap; align-items: center; gap: 10px; margin: 6px 0; }
@@ -721,3 +734,23 @@ section > h3:first-child { font-size: 1rem; letter-spacing: 0.01em; }
 .sponsor small { flex-basis: 100%; opacity: .8; }
 .sponsor.on { border-color: var(--accent, #e67e22); background: color-mix(in srgb, var(--accent, #e67e22) 14%, transparent); }
 .pin { color: var(--warn, #d4a017); font-weight: 700; }
+
+/* v0.19 mercado: qué buscas compacto */
+.sugbar select { flex: 1; min-width: 0; }
+.teamsum summary { cursor: pointer; padding: 4px 0; }
+.sugtags { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+
+/* v0.19: ayudas resumidas (una línea con «…»; se abren al tocarlas) */
+body.compact p.muted:not(.open) { display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; cursor: pointer; }
+body.compact p.muted:not(.open)::after { content: ''; }
+body.compact p.muted.open { cursor: pointer; }
+.sponsorline { justify-content: space-between; margin-top: 10px; }
+/* v0.20: tarjeta de parada en el directo y ajustes de paradas */
+.stopcard { border: 1px solid var(--accent); border-left-width: 4px; background: var(--card2); border-radius: 8px; padding: 6px 8px; margin: 6px 0; }
+.stopcard .mhead { display: flex; align-items: baseline; gap: 8px; padding-right: 28px; position: relative; }
+.stopcard .mhead .close { position: absolute; right: 0; top: -6px; font-size: 1.1rem; min-height: 32px; }
+.stopcard .mbtns { gap: 6px; margin-top: 6px; flex-wrap: wrap; } .stopcard .mbtns button { min-height: 36px; padding: 0 10px; }
+details.stopcfg { width: 100%; } details.stopcfg summary { cursor: pointer; font-size: 0.85rem; color: var(--muted); }
+details.stopcfg label.kmode { display: flex; margin: 4px 0; }
+.pending ul li { padding: 5px 0; border-bottom: 1px solid var(--line, rgba(127,127,127,0.15)); }
+.pending ul li.urgent { border-left: 3px solid var(--warn); padding-left: 6px; }

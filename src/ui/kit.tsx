@@ -220,7 +220,13 @@ export type Nav = {
   club: (id: number) => void;
   live: () => void;
   back: () => void;
+  /** v0.20: ir a una pestaña de abajo (y, si se da, a una vista suya). */
+  tab?: (k: string, view?: [string, string]) => void;
 };
+/** v0.20: fija el valor de una vista con memoria (useSticky) desde fuera. */
+export function setSticky(key: string, v: unknown) {
+  sticky.set(key, v);
+}
 
 /**
  * Aviso flotante: aparece encima de la barra inferior y se va solo a los 4 s (o al tocarlo).

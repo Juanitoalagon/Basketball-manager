@@ -6,7 +6,7 @@ import type * as Q from '../core/queries';
 import type { DayReport } from '../core/season';
 import { call, cancelLoad, setProgressListener } from '../db/client';
 import type { ImportReport, LoadProgress, LoadResult, Status } from '../db/protocol';
-import { type Nav, Loading, Tabs, f0, notifyChange, seasonLabel, useChangeTick, useData, useSticky, Toast } from './kit';
+import { type Nav, Loading, Tabs, setSticky, f0, notifyChange, seasonLabel, useChangeTick, useData, useSticky, Toast } from './kit';
 import { GameScreen, GamesScreen, HomeScreen, LeagueScreen, PlayerScreen, SquadScreen } from './screens';
 import { PrecontractView } from './loans';
 import { SuggestionsView } from './advisor';
@@ -14,6 +14,7 @@ import { YouthScreen } from './club';
 import { ClubHistory } from './history';
 import { FinanceScreen, PlayersScreen } from './market';
 import { LiveScreen } from './live';
+import { NationalsScreen } from './nationals';
 
 const mb = (b: number) => (b < 1024 * 1024 ? `${Math.round(b / 1024)} KB` : `${(b / 1024 / 1024).toFixed(1)} MB`);
 const fecha = (iso: string | number | null) => (iso ? new Date(iso).toLocaleString('es-ES', { dateStyle: 'short', timeStyle: 'short' }) : 'nunca');
@@ -52,6 +53,41 @@ function PackExport() {
       <p className="muted small">Descarga las plantillas ACB actuales en un fichero JSON. Cada jugador: [dorsal, nombre, puesto, altura en cm, país, edad, cupo, media]. Los nombres de cualquier jugador también se pueden corregir desde su ficha.</p>
       <button className="sec" onClick={() => void run()}>Exportar plantillas</button>
       <Toast text={msg} />
+    </section>
+  );
+}
+
+/** v0.19: textos de ayuda resumidos (una línea; se abren al tocarlos) o completos. */
+export const helpCompact = () => (localStorage.getItem('ui.help') ?? 'compact') === 'compact';
+export function applyHelpMode() {
+  document.body.classList.toggle('compact', helpCompact());
+  const th = localStorage.getItem('ui.theme') ?? 'auto';
+  if (th === 'auto') document.documentElement.removeAttribute('data-theme');
+  else document.documentElement.setAttribute('data-theme', th);
+}
+function ThemeSettings() {
+  const [t, setT] = useState(localStorage.getItem('ui.theme') ?? 'auto');
+  const set = (v: string) => { localStorage.setItem('ui.theme', v); applyHelpMode(); setT(v); };
+  return (
+    <section>
+      <h3>Tema</h3>
+      <div className="segs">
+        {[['auto', 'Como el móvil'], ['dark', 'Oscuro'], ['light', 'Claro']].map(([k, l]) => <button key={k} className={t === k ? 'on' : ''} onClick={() => set(k!)}>{l}</button>)}
+      </div>
+    </section>
+  );
+}
+function HelpSettings() {
+  const [c, setC] = useState(helpCompact());
+  const set = (v: boolean) => { localStorage.setItem('ui.help', v ? 'compact' : 'full'); applyHelpMode(); setC(v); };
+  return (
+    <section>
+      <h3>Textos de ayuda</h3>
+      <div className="segs">
+        <button className={c ? 'on' : ''} onClick={() => set(true)}>Resumidos</button>
+        <button className={!c ? 'on' : ''} onClick={() => set(false)}>Completos</button>
+      </div>
+      <p className="muted small">Resumidos: las explicaciones ocupan una línea y se abren al tocarlas.</p>
     </section>
   );
 }
@@ -102,11 +138,11 @@ function MarketScreen({ nav, myClub }: { nav: Nav; myClub: number }) {
 
 /** v0.13: Competición: tus partidos y calendario, y clasificaciones de todas las competiciones. */
 function CompScreen({ nav, myClub }: { nav: Nav; myClub: number }) {
-  const [v, setV] = useSticky<'partidos' | 'liga'>('comp.view', 'liga');
+  const [v, setV] = useSticky<'partidos' | 'liga' | 'selecciones'>('comp.view', 'liga');
   return (
     <div>
-      <Tabs<'partidos' | 'liga'> value={v} onChange={setV} options={[['liga', 'Clasificaciones'], ['partidos', 'Partidos y calendario']]} />
-      {v === 'liga' ? <LeagueScreen nav={nav} myClub={myClub} /> : <GamesScreen clubId={myClub} nav={nav} />}
+      <Tabs<'partidos' | 'liga' | 'selecciones'> value={v} onChange={setV} options={[['liga', 'Clasificaciones'], ['partidos', 'Partidos'], ['selecciones', 'Selecciones']]} />
+      {v === 'liga' ? <LeagueScreen nav={nav} myClub={myClub} /> : v === 'selecciones' ? <NationalsScreen nav={nav} myClub={myClub} /> : <GamesScreen clubId={myClub} nav={nav} />}
     </div>
   );
 }
@@ -132,6 +168,16 @@ function RestoreName({ clubId }: { clubId: number }) {
       <p className="small">Tu club cambió de patrocinador en una temporada simulada (nombre inventado). <button className="link" onClick={async () => { await call('restoreClubName', { clubId }); notifyChange(); reload(); }}>Recuperar «{data}»</button></p>
     </section>
   );
+}
+
+// v0.19: una explicación resumida se abre (o se cierra) al tocarla.
+if (typeof document !== 'undefined') {
+  applyHelpMode();
+  document.addEventListener('click', (e) => {
+    if (!document.body.classList.contains('compact')) return;
+    const el = (e.target as HTMLElement | null)?.closest?.('p.muted.small, p.muted');
+    if (el && !(e.target as HTMLElement).closest('button, a, select, input, .tap')) el.classList.toggle('open');
+  });
 }
 
 export function App() {
@@ -197,6 +243,13 @@ export function App() {
     club: (id) => push({ kind: 'club', id }),
     live: () => push({ kind: 'live' }),
     back: () => history.back(),
+    tab: (k, view) => {
+      if (view) setSticky(view[0], view[1]);
+      if (stack.length) history.go(-stack.length);
+      setStack([]);
+      setTab(k as TabKey);
+      window.scrollTo(0, 0);
+    },
   };
 
   if (!st) {
@@ -488,6 +541,8 @@ function DataScreen({ st, setSt, onChanged }: { st: Status; setSt: (s: Status) =
   return (
     <div>
       <h2>Datos y copias</h2>
+      <ThemeSettings />
+      <HelpSettings />
       <FaceSettings />
       <PackExport />
       <p className="muted">Versión {st.appVersion} · esquema {st.schemaVersion}</p>

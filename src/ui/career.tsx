@@ -144,7 +144,7 @@ export function CareerView({ career, moves, youthClub, currentClub, season, nav 
  * Medias por partido sumando todos sus clubes de esa temporada.
  */
 function CompactSeasons({ seasons }: { seasons: [number, CareerRow[]][] }) {
-  const euro = (r: CareerRow) => r.competition_id >= 4 && r.competition_id <= 6;
+  const euro = (r: CareerRow) => (r.competition_id >= 4 && r.competition_id <= 6) || r.competition_id === 14;
   const block = (title: string, pick: (r: CareerRow) => boolean) => {
     const rows = seasons.map(([s, rs]) => [s, rs.filter(pick)] as const).filter(([, rs]) => rs.length);
     if (!rows.length) return null;
