@@ -71,6 +71,7 @@ describe('club', () => {
     expect(getUniverse(db)!.game_season).toBe(2027);
     expect(one('SELECT COUNT(*) FROM loan')).toBe(0);
     expect(one('SELECT budget FROM club WHERE id = ?', [ME])).not.toBe(budget);
-    expect(one('SELECT MAX(fatigue) FROM player')).toBe(0);
+    // v0.20: solo llegan con algo de cansancio los que han jugado el torneo de selecciones del verano.
+    expect(one('SELECT MAX(fatigue) FROM player')).toBeLessThanOrEqual(0.15);
   }, 120_000);
 });
