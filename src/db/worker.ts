@@ -26,6 +26,10 @@ import * as EN from '../core/entities';
 import * as SP from '../core/sponsors';
 import * as TRN from '../core/training';
 import * as PAS from '../core/passports';
+import * as NT from '../core/nationals';
+import * as PEN from '../core/pending';
+import * as NBE from '../core/nbaeurope';
+import * as EU from '../core/europe';
 import * as FIN from '../core/finance';
 import { projection } from '../core/projection';
 import { COMP, loadTeam, seasonSetup, advanceDay, chooseClub, createUniverse, getUniverse, prepareLive, setLineup, startNewSeason, standings, type DayReport } from '../core/season';
@@ -453,6 +457,12 @@ const ops: Record<string, (a: any) => unknown> = {
     return Q.office(db, clubId);
   },
   upgrade: ({ clubId, what }: { clubId: number; what: 'facilities' | 'scouting' }) => W.upgradeClub(db, clubId, what),
+  euroChoice: ({ clubId }: { clubId: number }) => EU.euroChoiceInfo(db, clubId),
+  chooseEuro: ({ clubId, comp }: { clubId: number; comp: number }) => EU.chooseEuro(db, clubId, comp),
+  answerNbae: ({ clubId, accept }: { clubId: number; accept: boolean }) => NBE.answerNbae(db, clubId, accept),
+  pending: ({ clubId }: { clubId: number }) => PEN.pending(db, clubId),
+  nationalOverview: ({ clubId }: { clubId: number }) => NT.nationalOverview(db, clubId),
+  upgradeAcademy: ({ clubId }: { clubId: number }) => W.upgradeAcademy(db, clubId),
   promoteYouth: ({ clubId, id }: { clubId: number; id: number }) => W.promoteYouth(db, id, clubId),
   releaseYouth: ({ clubId, id }: { clubId: number; id: number }) => W.releaseYouth(db, id, clubId),
   competition: ({ comp }: { comp: number }) => Q.competitionView(db, getUniverse(db)!.game_season, comp),
