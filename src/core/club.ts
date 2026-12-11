@@ -8,15 +8,16 @@
  *  - cesiones.
  * Las fórmulas están en FORMULAS.md.
  */
+import { STYLE_ATTRS, type StyleKey } from './style';
 import { NCAA_MSG, isNcaaClub } from './leagues';
 import { reviewPromises, trackUnhappiness } from './promises';
-import { ATTRS, ATTR_KEYS, type AttrKey, type Attrs, POSITIONS, type Pos, overall, overallAt } from './attributes';
+import { ATTRS, ATTR_KEYS, type AttrKey, type Attrs, POSITIONS, type Pos, overall, overallSel } from './attributes';
 import { type ArchetypeKey, archetypeKeys } from './archetype';
 import { DEFAULT_TACTICS, DEF_C, DEF_SYS, OFF_C, OFF_SYS, type DefSystem, type EnginePlayer, type OffSystem, type Pace, type Tactics, defFitOf, offFitOf } from './engine';
 import { type Db, bumpRevision, transaction } from './schema';
 import { COMP, getUniverse, standings } from './season';
 import { addNews, payroll, type MarketResult } from './market';
-import { cupoAllowsIn } from './world';
+import { aiRefillNationals, cupoAllowsIn } from './world';
 import { windowState } from './transfers';
 import { leagueRoundPlayed } from './calendar';
 import { Rng, mixSeed } from './rng';
@@ -149,7 +150,7 @@ export function updateChemistry(db: Db, season: number) {
 function bestFive(ps: EnginePlayer[]): EnginePlayer[] {
   const out: EnginePlayer[] = [];
   for (const pos of POSITIONS) {
-    const b = ps.filter((p) => !out.includes(p)).sort((a, c) => overallAt(c.attrs, c, pos) - overallAt(a.attrs, a, pos))[0];
+    const b = ps.filter((p) => !out.includes(p)).sort((a, c) => overallSel(c.attrs, c, pos) - overallSel(a.attrs, a, pos))[0];
     if (b) out.push(b);
   }
   return out;
@@ -247,7 +248,7 @@ export function objectiveOf(db: Db, season: number, clubId: number) {
 
 /* ───────────── Entrenamiento individual ───────────── */
 
-export type IndividualPlan = `grupo:${'off' | 'def' | 'fis' | 'men'}` | `attr:${AttrKey}` | `arq:${ArchetypeKey}` | `pos:${Pos}`;
+export type IndividualPlan = `grupo:${'off' | 'def' | 'fis' | 'men'}` | `attr:${AttrKey}` | `arq:${ArchetypeKey}` | `pos:${Pos}` | `st:${StyleKey}`;
 /** Plazas de entrenamiento individual: 2 + nivel de instalaciones. */
 export const trainingSlots = (facilities: number) => 2 + facilities;
 
@@ -257,6 +258,7 @@ export function planAttrs(plan: string): AttrKey[] {
   if (kind === 'grupo') return ATTRS.filter((a) => a.group === v).map((a) => a.key);
   if (kind === 'arq') return archetypeKeys(v as ArchetypeKey);
   if (kind === 'pos') return POS_KEYS[v as Pos] ?? [];
+  if (kind === 'st') return STYLE_ATTRS[v as StyleKey] ?? [];
   return [];
 }
 const POS_KEYS: Record<Pos, AttrKey[]> = {
@@ -296,7 +298,7 @@ export function setIndividualPlan(db: Db, playerId: number, clubId: number, plan
     db.exec('INSERT OR REPLACE INTO player_training (player_id, plan, since) VALUES (?,?,?)', [playerId, plan, u.game_season]);
     bumpRevision(db);
   });
-  return { ok: true, message: `Plan individual de ${p.name} guardado. Se nota en la evolución de verano.` };
+  return { ok: true, message: `Plan individual de ${p.name} guardado. Se nota cada semana y en verano.` };
 }
 export function trainingOverview(db: Db, clubId: number) {
   const u = getUniverse(db)!;
@@ -379,6 +381,7 @@ export function loanIn(db: Db, playerId: number, share: number): MarketResult {
   transaction(db, () => {
     db.exec('INSERT INTO loan (player_id, owner_id, club_id, season, share, day) VALUES (?,?,?,?,?,?)', [playerId, p.club_id, u.user_club_id, u.game_season, share, u.game_day]);
     db.exec("INSERT INTO transfer (season, day, player_id, from_club, to_club, fee, salary, until, kind) VALUES (?,?,?,?,?,0,NULL,NULL,'cesion')", [u.game_season, u.game_day, playerId, p.club_id, u.user_club_id]);
+    aiRefillNationals(db, p.club_id!);
     db.exec('UPDATE player SET club_id = ? WHERE id = ?', [u.user_club_id, playerId]);
     db.exec('DELETE FROM lineup WHERE player_id = ?', [playerId]);
     addNews(db, 'cesion', `${p.name} llega cedido hasta final de temporada (pagas el ${Math.round(share * 100)} % de su sueldo).`, u.user_club_id, playerId, { type: 'player', id: playerId });

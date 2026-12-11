@@ -5,7 +5,7 @@ import { ATTR_KEYS } from './attributes';
  * Regla: nunca se edita una migración ya publicada; se añade otra al final.
  */
 
-export const APP_VERSION = '0.18.0';
+export const APP_VERSION = '0.19.0';
 export const FORMAT_VERSION = 1;
 /** Hasta la fase 3 no hay motor real: los partidos de prueba son sintéticos. */
 export const ENGINE_VERSION = '0.1';
@@ -445,6 +445,14 @@ MIGRATIONS.push({
   sql: `
     ALTER TABLE player ADD COLUMN retiring INTEGER;       -- temporada al final de la cual se retira (anunciado)
     ALTER TABLE contract ADD COLUMN until_date TEXT;      -- contrato temporal: fecha en que termina
+  `,
+});
+
+MIGRATIONS.push({
+  version: 16,
+  name: 'longevidad',
+  sql: `
+    ALTER TABLE player ADD COLUMN longevity INTEGER NOT NULL DEFAULT -1; -- años que tarda de más en notar la edad (-1: sin asignar)
   `,
 });
 

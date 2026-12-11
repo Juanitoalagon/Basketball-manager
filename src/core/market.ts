@@ -13,7 +13,7 @@ import { Rng, mixSeed } from './rng';
 import { dateOfDay } from './calendar';
 import { type Db, bumpRevision, getSetting, setSetting, transaction } from './schema';
 import { getUniverse, insertPlayer, freeNumber } from './season';
-import { cupoAllowsIn, cupoAllowsOut, cupoCounts } from './world';
+import { aiRefillNationals, cupoAllowsIn, cupoAllowsOut, cupoCounts } from './world';
 import { objectiveDelta } from './club';
 import { seasonIncome } from './finance';
 import { NBA, NCAA, NCAA_MSG, isNcaaClub } from './leagues';
@@ -104,6 +104,7 @@ export function addNews(db: Db, kind: string, text: string, clubId: number | nul
 function logTransfer(db: Db, playerId: number, from: number | null, to: number | null, fee: number, salary: number | null, until: number | null, kind: string) {
   const u = getUniverse(db)!;
   db.exec('INSERT INTO transfer (season, day, player_id, from_club, to_club, fee, salary, until, kind) VALUES (?,?,?,?,?,?,?,?,?)', [u.game_season, u.game_day, playerId, from, to, fee, salary, until, kind]);
+  if (from !== null) aiRefillNationals(db, from);
 }
 const clubName = (db: Db, id: number | null) => (id ? db.rows<{ name: string }>('SELECT name FROM club WHERE id = ?', [id])[0]?.name ?? '¿?' : 'agente libre');
 const eur = (x: number) => `${Math.round(x / 1000).toLocaleString('es-ES')}.000 €`;

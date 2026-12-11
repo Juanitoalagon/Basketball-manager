@@ -7,7 +7,7 @@
  * Las constantes están en TUNE, documentadas, y las ajusta el banco de calibración (tests/calibration).
  * Todo lo aleatorio sale de la semilla del partido: misma semilla y mismas plantillas = mismo partido.
  */
-import { type Attrs, type Pos, POSITIONS, naturalPenalty, overallAt, positionFit } from './attributes';
+import { type Attrs, type Pos, POSITIONS, naturalPenalty, overallAt, overallSel, positionFit } from './attributes';
 import { type Role, planRotation } from './rotation';
 import { ACTIONS, ACTION_CODE, ACT_PRIO, type ActionKey, actionFit, actionProfile, autoActions, resolveActions, staticW } from './actions';
 import { type ShotKind, sampleShot, zoneOf } from './court';
@@ -672,7 +672,7 @@ export function simulateGame(home: EngineTeam, away: EngineTeam, seed: number, o
   const oa = (l: Live, slot: Pos) => {
     let c = oaCache.get(l);
     // Para elegir quién juega se mantiene el ajuste por puesto natural de antes (la media mostrada ya no lo lleva).
-    if (!c) oaCache.set(l, (c = POSITIONS.map((p) => overallAt(l.p.attrs, l.p, p) + positionFit(l.p, p))));
+    if (!c) oaCache.set(l, (c = POSITIONS.map((p) => overallSel(l.p.attrs, l.p, p) + positionFit(l.p, p))));
     return c[POSITIONS.indexOf(slot)]!;
   };
   /** v0.12: últimos 4 minutos de un partido abierto (o prórroga): juegan los mejores y el cansancio pesa menos. */
@@ -1721,7 +1721,13 @@ export function simulateGame(home: EngineTeam, away: EngineTeam, seed: number, o
         const energy: Record<number, number> = {};
         const fouls: Record<number, number> = {};
         for (const s of sides) for (const l of s.all) { energy[l.p.id] = Math.round(l.energy * 100) / 100; fouls[l.p.id] = l.fouls; }
-        timeline.push({ i: possIdx, period, clock: Math.ceil(clock), score: [score[0], score[1]], court: [sides[0].court.map((l) => l.p.id), sides[1].court.map((l) => l.p.id)], energy, fouls, teamFouls: [sides[0].teamFouls, sides[1].teamFouls], run: [runPts[0], runPts[1]], tLeft: [tLeft[0], tLeft[1]], match: [matchObj(1), matchObj(0)] });
+        // v0.19: el emparejamiento que se enseña no debe tocar la caché del partido (si no, el resultado con y sin
+        // línea de tiempo podía ser distinto: el directo no coincidía con el guardado).
+        const mc: typeof matchCache = [matchCache[0], matchCache[1]];
+        const match: [Record<number, number>, Record<number, number>] = [matchObj(1), matchObj(0)];
+        matchCache[0] = mc[0]!;
+        matchCache[1] = mc[1]!;
+        timeline.push({ i: possIdx, period, clock: Math.ceil(clock), score: [score[0], score[1]], court: [sides[0].court.map((l) => l.p.id), sides[1].court.map((l) => l.p.id)], energy, fouls, teamFouls: [sides[0].teamFouls, sides[1].teamFouls], run: [runPts[0], runPts[1]], tLeft: [tLeft[0], tLeft[1]], match });
       }
       live = possession(o, live);
       possIdx++;

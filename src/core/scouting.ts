@@ -12,7 +12,7 @@
  */
 import { DEF_C, DEF_SYS, type DefFocus, type DefSystem, OFF_C, OFF_SYS, type OffSystem, type Pace, SPACINGS, type Spacing, type Tactics, VS, defFitOf, fitBonus, offFitOf } from './engine';
 import { POSITIONS, overallAt } from './attributes';
-import { type Db, bumpRevision, transaction } from './schema';
+import { type Db, bumpRevision, getSetting, setSetting, transaction } from './schema';
 import { getUniverse, loadTeam } from './season';
 import { compOfClub, playerLines, tactics } from './queries';
 import { archetype } from './archetype';
@@ -82,8 +82,8 @@ export function scoutRival(db: Db, gameId: number) {
     const focus: DefFocus = theirs > league ? 'perimetro' : 'pintura';
     advice.push({
       text: focus === 'perimetro'
-        ? `Tiran mucho de tres (${Math.round(theirs * 100)} % de sus tiros; la liga, ${Math.round(league * 100)} %)${theirsPct !== null ? ` y meten el ${Math.round(theirsPct * 100)} %` : ''}: sal a los tiradores.`
-        : `Apenas tiran de tres (${Math.round(theirs * 100)} %; la liga, ${Math.round(league * 100)} %): cierra la pintura.`,
+        ? `Tiran mucho de tres (${Math.round(theirs * 100)} % de sus tiros; la liga, ${Math.round(league * 100)} %)${theirsPct !== null ? ` y meten el ${Math.round(theirsPct * 100)} %${leaguePct !== null ? ` (la liga, ${Math.round(leaguePct * 100)} %)` : ''}` : ''}: sal a los tiradores.`
+        : `Apenas tiran de tres (${Math.round(theirs * 100)} % de sus tiros; la liga, ${Math.round(league * 100)} %)${theirsPct !== null ? ` y meten el ${Math.round(theirsPct * 100)} %${leaguePct !== null ? ` (la liga, ${Math.round(leaguePct * 100)} %)` : ''}` : ''}: cierra la pintura.`,
       advice: { kind: 'focus', focus },
     });
   }
@@ -169,6 +169,34 @@ function saveTactics(db: Db, clubId: number, t: Tactics) {
 }
 
 /** Aplica un consejo a las tácticas guardadas del club. */
+const ADVICE_PATHS: Record<Advice['kind'], string[]> = {
+  matchup: ['defense.matchups', 'defense.special'], focus: ['defense.focus'], system: ['defense.system'],
+  playfor: ['focus'], spacing: ['spacing'], offense: ['offense'], pace: ['pace'],
+};
+type OnceEntry = { path: string; old: unknown; now: unknown };
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const getPath = (t: any, path: string): unknown => path.split('.').reduce((o, k) => (o == null ? undefined : o[k]), t);
+function adviceOnce(db: Db, clubId: number): OnceEntry[] {
+  const v = getSetting(db, `adviceOnce.${clubId}`);
+  return v ? (JSON.parse(v) as OnceEntry[]) : [];
+}
+/** Después de tu partido: deshace lo aplicado desde el informe (si no lo has vuelto a cambiar tú a mano). */
+export function revertAdviceOnce(db: Db, clubId: number): void {
+  const once = adviceOnce(db, clubId);
+  if (!once.length) return;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const t = tactics(db, clubId) as any;
+  const out = { ...t, defense: { ...(t.defense ?? {}) } };
+  for (const e of once) {
+    if (JSON.stringify(getPath(out, e.path) ?? null) !== JSON.stringify(e.now ?? null)) continue;
+    const [a, b] = e.path.split('.') as [string, string | undefined];
+    if (b) out[a][b] = e.old ?? null;
+    else out[a] = e.old ?? null;
+  }
+  saveTactics(db, clubId, out as Tactics);
+  setSetting(db, `adviceOnce.${clubId}`, '[]');
+}
+
 export function applyAdvice(db: Db, clubId: number, a: Advice): Tactics {
   return transaction(db, () => {
     const t = tactics(db, clubId);
@@ -186,6 +214,15 @@ export function applyAdvice(db: Db, clubId: number, a: Advice): Tactics {
     else if (a.kind === 'spacing') out.spacing = a.spacing;
     else if (a.kind === 'offense') out.offense = a.offense;
     else if (a.kind === 'pace') out.pace = a.pace;
+    // v0.18.1: lo que aplicas desde el informe del ayudante vale solo para el próximo partido (luego vuelve lo de antes).
+    const once = adviceOnce(db, clubId);
+    for (const path of ADVICE_PATHS[a.kind]) {
+      const prev = once.find((x) => x.path === path);
+      const nv = getPath(out, path);
+      if (prev) prev.now = nv;
+      else once.push({ path, old: getPath(t, path), now: nv });
+    }
+    setSetting(db, `adviceOnce.${clubId}`, JSON.stringify(once));
     saveTactics(db, clubId, out);
     bumpRevision(db);
     return out;

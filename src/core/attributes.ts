@@ -113,7 +113,7 @@ export function overallFit(a: Attrs, pos: Pos, heightCm: number): number {
  * tiro exterior, defensa exterior y movilidad; ser mucho más alto que lo normal del puesto no suma (salvo de pívot);
  * pívot +2 para que los pívots no salgan mejores de ala-pívot que en su puesto.
  */
-export function overall(a: Attrs, pos: Pos, heightCm: number): number {
+export function overall(a: Attrs, pos: Pos, heightCm: number, natural = true): number {
   const w = OVR_W[pos];
   const prof = PROFILE[pos];
   let s = 0;
@@ -128,9 +128,11 @@ export function overall(a: Attrs, pos: Pos, heightCm: number): number {
     s += wk * (a[k] - pr * f);
     sw += wk;
   }
-  // v0.18: de ala-pívot, ser más alto que lo normal ayuda hasta 3 cm; más allá resta (es más lento para el puesto).
+  // v0.19: en un puesto que no es el suyo (salvo de pívot), ser más alto que lo normal ayuda hasta 4 cm (+1,4); de 4 a
+  // 7 cm, igual; desde 7 cm resta 0,5 por cm (un alero de 2,02 no es un base, ni un pívot de 2,20 un alero). En su
+  // puesto, como antes. De ala-pívot, desde 3 cm resta 0,8 por cm.
   const dh = heightCm - HEIGHT_MEAN[pos];
-  const heightBonus = pos === 'PF' && dh > 3 ? 0.35 * 3 - 0.8 * (dh - 3) : dh * 0.35;
+  const heightBonus = pos === 'C' || dh <= 0 ? dh * 0.35 : pos === 'PF' ? (dh <= 3 ? dh * 0.35 : 1.05 - 0.8 * (dh - 3)) : natural ? dh * 0.35 : Math.min(dh, 4) * 0.35 - (dh > 7 ? 0.5 * (dh - 7) : 0);
   return clamp(s / sw + heightBonus + (POS_OFFSET[pos] ?? 0));
 }
 
@@ -147,8 +149,12 @@ export function naturalPenalty(p: { pos1: Pos; pos2: Pos | null }, slot: Pos): n
 }
 
 /** v0.18: la media en un puesto es la de sus atributos en ese puesto (ponerle un puesto secundario no la cambia). */
+/** v0.19: la que usan el motor y la rotación para elegir (como en 0.18: la altura suma igual en cualquier puesto). */
+export function overallSel(a: Attrs, p: { height_cm: number }, slot: Pos): number {
+  return overall(a, slot, p.height_cm, true);
+}
 export function overallAt(a: Attrs, p: { pos1: Pos; pos2: Pos | null; height_cm: number }, slot: Pos): number {
-  return overall(a, slot, p.height_cm);
+  return overall(a, slot, p.height_cm, slot === p.pos1);
 }
 
 export interface NewPlayer {
@@ -217,13 +223,15 @@ export function generatePlayer(rng: Rng, opts: { pos: Pos; quality: number; age:
 }
 
 /** Evolución anual provisional (la fase 10 la sustituirá por entrenamiento, minutos e instalaciones). */
-export function developAttrs(rng: Rng, a: Attrs, age: number, ovr: number, potential: number): Attrs {
+export function developAttrs(rng: Rng, a: Attrs, age: number, ovr: number, potential: number, longevity = 0): Attrs {
   const room = Math.max(0, potential - ovr);
-  const base = age <= 21 ? room * 0.3 : age <= 24 ? room * 0.25 : age <= 27 ? room * 0.2 : age <= 29 ? 0 : age <= 32 ? -1.5 : -3.5;
+  // v0.19: los longevos notan la edad más tarde (edad para el declive = edad − longevidad, sin bajar de 29).
+  const ageD = age > 29 ? Math.max(29, age - Math.max(0, longevity)) : age;
+  const base = age <= 21 ? room * 0.3 : age <= 24 ? room * 0.25 : age <= 27 ? room * 0.2 : ageD <= 29 ? 0 : ageD <= 32 ? -1.5 : -3.5;
   const out = {} as Attrs;
   for (const d of ATTRS) {
     let delta = base + gauss(rng) * 1.5;
-    if (d.group === 'fis' && age >= 28) delta -= (age - 27) * 0.6;
+    if (d.group === 'fis' && ageD >= 28) delta -= (ageD - 27) * 0.6;
     if (d.key === 'exp') delta = 4 + rng.int(0, 3);
     if (d.key === 'iq' && age <= 30) delta = Math.max(delta, 1);
     out[d.key] = clamp(a[d.key] + delta);

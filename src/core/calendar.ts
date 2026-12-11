@@ -9,7 +9,7 @@
  */
 import { type Db, getSetting, setSetting } from './schema';
 
-export type SlotKind = 'liga' | 'euro' | 'copa' | 'euroko' | 'playoffs';
+export type SlotKind = 'liga' | 'euro' | 'copa' | 'euroko' | 'playoffs' | 'fiba';
 export interface Slot { day: number; date: string; kind: SlotKind; round: number }
 /** v0.17: días de cada competición europea con el formato real (ver europe.ts). */
 export interface EuroDays {
@@ -22,6 +22,8 @@ export interface EuroDays {
 }
 export interface SeasonCalendar {
   slots: Slot[];
+  /** v0.19: días de los parones de selecciones (vacío si no hay). */
+  fiba?: number[];
   /** v0.17: formato europeo real (null en temporadas con el formato antiguo). */
   v3: Record<number, EuroDays> | null;
   /** league[r] = día de la jornada r (1-34). */
@@ -40,9 +42,15 @@ const EURO_KO_WEEKS = [30, 32, 33];
 const COPA_AFTER = 17;
 
 const cache = new Map<string, SeasonCalendar>();
+/** v0.19: el primer parón de selecciones, tras la jornada 8 (finales de noviembre). */
+const FIBA_AFTER = 8;
 /** v0.17: primera temporada con el formato europeo real (las anteriores de una partida guardada siguen como estaban). */
 let V3_FROM = Infinity;
 export function setEuroV3From(season: number): void { V3_FROM = season; }
+/** v0.19: primera temporada con parones de selecciones (ventanas FIBA) en el calendario. */
+let FIBA_FROM = Infinity;
+export function setFibaFrom(season: number): void { FIBA_FROM = season; }
+export function fibaPauses(season: number): boolean { return season >= FIBA_FROM; }
 export function euroV3(season: number): boolean { return season >= V3_FROM; }
 
 function firstSaturdayOfOctober(year: number): Date {
@@ -55,7 +63,7 @@ const plus = (d: Date, n: number) => new Date(d.getTime() + n * 86_400_000);
 
 export function seasonCalendar(season: number): SeasonCalendar {
   const v3 = euroV3(season);
-  const ck = `${season}|${v3 ? 3 : 2}`;
+  const ck = `${season}|${v3 ? 3 : 2}|${fibaPauses(season) ? 'f' : ''}`;
   const hit = cache.get(ck);
   if (hit) return hit;
   if (v3) {
@@ -113,15 +121,20 @@ function calendarV3(season: number): SeasonCalendar {
   };
   const satOf: Date[] = [];
   let sat = firstSaturdayOfOctober(season);
+  // v0.19: parones de selecciones (ventanas FIBA de noviembre y de febrero, tras la Copa): una semana sin liga ni Europa.
+  const fiba = fibaPauses(season);
+  let fibaN = 0;
   for (let w = 1; w <= LEAGUE_ROUNDS; w++) {
     satOf[w] = sat;
     add(sat, 'liga', w);
     sat = plus(sat, 7);
+    if (fiba && w === FIBA_AFTER) { add(plus(sat, -2), 'fiba', ++fibaN); sat = plus(sat, 7); }
     if (w === COPA_AFTER) {
       add(plus(sat, -2), 'copa', 1);
       add(sat, 'copa', 2);
       add(plus(sat, 1), 'copa', 3);
       sat = plus(sat, 7);
+      if (fiba) { add(plus(sat, -2), 'fiba', ++fibaN); sat = plus(sat, 7); }
     }
   }
   const lastSat = plus(sat, -7);
@@ -160,7 +173,7 @@ function calendarV3(season: number): SeasonCalendar {
     });
     v3[comp] = e;
   }
-  return { slots, v3, league: [0, ...pick('liga')], euro: [0], copa: pick('copa'), euroKo: [], playoffs: pick('playoffs') };
+  return { slots, v3, league: [0, ...pick('liga')], euro: [0], copa: pick('copa'), euroKo: [], playoffs: pick('playoffs'), fiba: pick('fiba') };
 }
 
 export function dateOfDay(season: number, day: number): string | null {

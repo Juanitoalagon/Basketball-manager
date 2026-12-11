@@ -400,6 +400,8 @@ export function playerDetail(db: Db, id: number) {
     gameLog,
     /** v0.17: vínculos con clubes (leyenda o exjugador). */
     ties: tiesOf(db, id),
+    /** v0.19: longevo (solo se ve desde los 32 años). */
+    longevo: (db.rows<{ l: number; b: number }>('SELECT longevity AS l, birth_year AS b FROM player WHERE id = ?', [id])[0] ?? { l: 0, b: 0 }),
     /** v0.16: por qué está en esa forma. */
     formWhy: formReasons(gameLog as unknown as FormGame[], current.ovr, Number(p.form ?? 0), {
       fatigue: Number(p.fatigue ?? 0), morale: Number(p.morale ?? 60), pos1: String(p.pos1),

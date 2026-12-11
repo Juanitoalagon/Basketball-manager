@@ -16,7 +16,7 @@
  * resistencia: 28 + 0,2 · (resistencia − 60), menos 6 si llega reventado). Entrar en la rotación cuesta 10 puntos de una vez: los entrenadores juegan con 9 o 10, y el 11.º y
  * el 12.º solo salen si hace falta o en la basura.
  */
-import { type Attrs, type Pos, POSITIONS, naturalPenalty, overallAt, positionFit } from './attributes';
+import { type Attrs, type Pos, POSITIONS, naturalPenalty, overallAt, overallSel, positionFit } from './attributes';
 
 export type Role = 'rot' | 'estrella' | 'titular' | 'sexto' | 'rotacion' | 'espec' | 'poco' | 'fuera';
 export const ROLES: Record<Role, { label: string; min: number | null; hint: string }> = {
@@ -159,7 +159,7 @@ export function planRotation(players: RotPlayer[]): Map<number, RotPlan> {
 export function rotPlayerOf(p: { id: number; pos1: Pos; pos2: Pos | null; height_cm: number; attrs: Attrs; form?: number; impact?: number; fatigue?: number }, role?: Role): RotPlayer {
   return {
     id: p.id,
-    atPos: POSITIONS.map((s) => overallAt(p.attrs, p, s) + positionFit(p, s)),
+    atPos: POSITIONS.map((s) => overallSel(p.attrs, p, s) + positionFit(p, s)),
     nat: POSITIONS.map((s) => naturalPenalty(p, s)),
     form: p.form,
     impact: p.impact,

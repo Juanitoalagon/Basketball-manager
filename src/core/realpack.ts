@@ -11,6 +11,7 @@
  * 36 minutos) solo dan forma a los atributos: más tiro de tres a quien lo mete, más rebote a quien rebotea, etc.
  * v0.11: la media del paquete ya está en la escala del juego (antes se restaban 2 puntos).
  */
+import { assignLongevity } from './longevity';
 import { ATTRS, ATTR_KEYS, PROFILE, type AttrKey, type Attrs, type NewPlayer, type Pos, generatePlayer, makePotential, overall, overallFit } from './attributes';
 import { cupoOf } from './names';
 import { Rng } from './rng';
@@ -238,6 +239,10 @@ void Rng;
 export function applyDataFixes(db: Db): void {
   applyUserTweaks(db);
   recomputeOvrV018(db);
+  // v0.19: la altura deja de inflar la media fuera de su puesto (de nuevo, una vez).
+  recomputeOvrV018(db, 'datafix.v019ovr');
+  const uu = db.rows<{ s: number }>('SELECT game_season AS s FROM universe')[0];
+  if (uu) assignLongevity(db, uu.s);
   if (getSetting(db, 'datafix.v014')) return;
   const u = db.rows<{ s: number; seed: number }>('SELECT game_season AS s, seed FROM universe')[0];
   if (!u) return;
@@ -263,9 +268,9 @@ export const POTENTIAL_OVERRIDE: Record<string, number> = { 'Carlos Alocén': 66
  * v0.18: medias con la fórmula nueva en partidas ya empezadas (la media de cada puesto sale solo de los atributos).
  * Si a alguien le sube la media, su potencial sube lo mismo, para que no se quede sin margen por el cambio de fórmula.
  */
-export function recomputeOvrV018(db: Db): void {
-  if (getSetting(db, 'datafix.v018ovr')) return;
-  setSetting(db, 'datafix.v018ovr', '1');
+export function recomputeOvrV018(db: Db, key = 'datafix.v018ovr'): void {
+  if (getSetting(db, key)) return;
+  setSetting(db, key, '1');
   const u = db.rows<{ s: number }>('SELECT game_season AS s FROM universe')[0];
   if (!u) return;
   const rows = db.rows<Record<string, number | string>>(

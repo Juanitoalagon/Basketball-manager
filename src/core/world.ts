@@ -48,9 +48,22 @@ export function cupoAllowsIn(db: Db, clubId: number, nationality: string): strin
   if (cupoOf(nationality) === 'EXT' && clubId !== user && c.EXT >= CUPO_RULES.maxExt + 1) return 'Ya tiene suficientes extracomunitarios.';
   return null;
 }
-/** ¿Puede salir este jugador sin quedarse por debajo del mínimo de nacionales? */
+/**
+ * v0.19: un club de la IA que se queda por debajo del mínimo de nacionales (por vender o ceder a uno) ficha enseguida
+ * al mejor nacional libre que pueda pagar. Así puede vender nacionales como en la realidad (el mínimo es para jugar).
+ */
+export function aiRefillNationals(db: Db, clubId: number): string | null {
+  const u = getUniverse(db)!;
+  if (clubId === u.user_club_id || !isSpanishClub(db, clubId)) return null;
+  if (cupoCounts(db, clubId).NAC >= CUPO_RULES.minNac) return null;
+  const msg = aiSignFreeAgent(db, clubId, u.game_season, u.game_season + 1, new Rng(mixSeed(u.seed, clubId * 31 + u.game_day)), true);
+  if (msg) addNews(db, 'fichaje', msg, clubId);
+  return msg;
+}
+/** ¿Puede salir este jugador sin quedarse por debajo del mínimo de nacionales? (v0.19: solo se aplica a tu club.) */
 export function cupoAllowsOut(db: Db, clubId: number, nationality: string): string | null {
   if (!isSpanishClub(db, clubId)) return null;
+  if (clubId !== (db.rows<{ u: number | null }>('SELECT user_club_id AS u FROM universe')[0]?.u ?? null)) return null;
   const c = cupoCounts(db, clubId);
   if (cupoOf(nationality) === 'NAC' && c.NAC <= CUPO_RULES.minNac) return `Necesitas al menos ${CUPO_RULES.minNac} jugadores nacionales.`;
   return null;
@@ -270,12 +283,12 @@ function freeAgentsByOvr(db: Db, season: number) {
 }
 
 /** Fichajes de urgencia: un club con menos de 10 jugadores sanos ficha al mejor agente libre que pueda pagar y le quepa en el cupo. */
-export function aiSignFreeAgent(db: Db, clubId: number, season: number, until: number, rng: Rng): string | null {
+export function aiSignFreeAgent(db: Db, clubId: number, season: number, until: number, rng: Rng, onlyNac = false): string | null {
   const c = db.rows<{ name: string; budget: number }>('SELECT name, budget FROM club WHERE id = ?', [clubId])[0]!;
   const room = c.budget - payroll(db, clubId);
   const needs = positionNeeds(db, clubId);
   const ok = (f: ReturnType<typeof freeAgentsByOvr>[number]) =>
-    askSalary({ ovr: f.ovr, age: season - f.birth_year, potential_est: f.potential_est, morale: f.morale }) <= Math.max(room, MIN_SALARY) && !cupoAllowsIn(db, clubId, f.nationality);
+    askSalary({ ovr: f.ovr, age: season - f.birth_year, potential_est: f.potential_est, morale: f.morale }) <= Math.max(room, MIN_SALARY) && !cupoAllowsIn(db, clubId, f.nationality) && (!onlyNac || cupoOf(f.nationality) === 'NAC');
   const fas = freeAgentsByOvr(db, season);
   // Primero, alguien del puesto que falta.
   const fa = (needs.length ? fas.find((f) => ok(f) && needs.includes(f.pos1)) : undefined) ?? fas.find(ok);
@@ -445,9 +458,10 @@ export function focusAttrs(t: Training, tactics?: Tactics): { main: AttrKey[]; r
   if (t.focus.startsWith('st_')) return { main: STYLE_ATTRS[t.focus.slice(3) as StyleKey] ?? [], rest: 0.15 };
   return { main: FOCUS_ATTRS[t.focus as keyof typeof FOCUS_ATTRS] ?? [], rest: 0 };
 }
-export function trainingBonus(a: Attrs, age: number, t: Training, facilities: number, rng: Rng, staff = 1, tactics?: Tactics): Attrs {
+export function trainingBonus(a: Attrs, age: number, t: Training, facilities: number, rng: Rng, staff = 1, tactics?: Tactics, share = 1): Attrs {
   const base = age <= 24 ? 1.5 : age <= 29 ? 0.8 : 0.3;
-  const k = INTENSITY[t.intensity].dev * (1 + 0.15 * (facilities - 3)) * staff;
+  // v0.19: share = la parte del año que toca (verano 0,4; cada semana de temporada 0,6 / 32).
+  const k = INTENSITY[t.intensity].dev * (1 + 0.15 * (facilities - 3)) * staff * share;
   const out = { ...a };
   const f = focusAttrs(t, tactics);
   const amount = t.focus === 'equilibrado' ? 0.4 * (base / 1.5) * k : base * k;

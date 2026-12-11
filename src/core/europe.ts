@@ -16,7 +16,7 @@
  * Las partidas guardadas antes de la v0.17 siguen con el formato antiguo hasta acabar esa temporada.
  */
 import { type Db, getSetting, setSetting } from './schema';
-import { seasonCalendar, setEuroV3From, euroV3 } from './calendar';
+import { seasonCalendar, setEuroV3From, setFibaFrom, euroV3 } from './calendar';
 import { Rng, mixSeed } from './rng';
 import { COMP_INFO, EURO_FROM_LEAGUES, FOREIGN_CLUBS, hasNamePool, makeName } from './names';
 import { generateRoster } from './generate';
@@ -26,6 +26,7 @@ const KEY = 'euro.v3from';
 
 /** Carga (o fija, en partidas anteriores a la v0.17) la primera temporada con el formato nuevo. */
 export function initEuroFormat(db: Db): void {
+  initFiba(db);
   const v = getSetting(db, KEY);
   if (v) { setEuroV3From(Number(v)); return; }
   const u = db.rows<{ s: number }>('SELECT game_season AS s FROM universe')[0];
@@ -35,8 +36,21 @@ export function initEuroFormat(db: Db): void {
   setSetting(db, KEY, String(from));
   setEuroV3From(from);
 }
+/** v0.19: parones de selecciones desde la temporada siguiente en partidas ya empezadas (desde el principio en las nuevas). */
+function initFiba(db: Db): void {
+  const v = getSetting(db, 'cal.fibafrom');
+  if (v) { setFibaFrom(Number(v)); return; }
+  const u = db.rows<{ s: number; day: number }>('SELECT game_season AS s, game_day AS day FROM universe')[0];
+  if (!u) { setFibaFrom(Infinity); return; }
+  const started = db.rows("SELECT 1 FROM game WHERE season = ? LIMIT 1", [u.s]).length > 0;
+  const from = started ? u.s + 1 : u.s;
+  setSetting(db, 'cal.fibafrom', String(from));
+  setFibaFrom(from);
+}
 /** Partida nueva: el formato real desde su primera temporada. */
 export function newUniverseEuroFormat(db: Db, season: number): void {
+  if (!getSetting(db, 'cal.fibafrom')) setSetting(db, 'cal.fibafrom', String(season));
+  setFibaFrom(Number(getSetting(db, 'cal.fibafrom')));
   if (!getSetting(db, KEY)) setSetting(db, KEY, String(season));
   setEuroV3From(Number(getSetting(db, KEY)));
 }

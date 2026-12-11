@@ -8,7 +8,7 @@ import { leagueRoundPlayed } from './calendar';
 import { Rng, mixSeed } from './rng';
 import { type Db, bumpRevision, transaction } from './schema';
 import { getUniverse, freeNumber } from './season';
-import { cupoAllowsIn, cupoAllowsOut } from './world';
+import { aiRefillNationals, cupoAllowsIn, cupoAllowsOut, cupoCounts } from './world';
 import { cupoOf, CUPO_RULES } from './names';
 import { NBA, NCAA, NCAA_MSG, isNcaaClub } from './leagues';
 import { tieOf, tieSalaryF } from './legends';
@@ -220,7 +220,9 @@ export function sellerWants(db: Db, playerId: number): { wanted: number; clause:
   const clause = db.rows<{ clause: number | null }>('SELECT clause FROM contract WHERE player_id = ?', [playerId])[0]?.clause ?? null;
   const key = rank >= 0 && rank < 3;
   const recent = recentArrival(db, playerId).recent;
-  return { wanted: round(e.value * (key ? 1.3 : 1) * (e.yearsLeft >= 2 ? 1.05 : 1) * (recent ? 1.6 : 1), 5_000), clause, key, recent };
+  // v0.19: si le deja con el mínimo de nacionales (o por debajo), pide un 25 % más (tendrá que buscar otro).
+  const nacShort = e.club_id !== null && cupoOf(e.nationality) === 'NAC' && cupoCounts(db, e.club_id).NAC <= CUPO_RULES.minNac;
+  return { wanted: round(e.value * (key ? 1.3 : 1) * (e.yearsLeft >= 2 ? 1.05 : 1) * (recent ? 1.6 : 1) * (nacShort ? 1.25 : 1), 5_000), clause, key, recent };
 }
 export function clubDecision(db: Db, playerId: number, buyer: number, fee: number): MarketResult & { counter?: number; patience?: number; byClause?: boolean } {
   const e = econOf(db, playerId);
@@ -273,6 +275,7 @@ function movePlayer(db: Db, playerId: number, from: number, to: number, fee: num
   db.exec('UPDATE contract SET club_id = ? WHERE player_id = ?', [to, playerId]);
   const c = db.rows<{ salary: number; until: number }>('SELECT salary, until FROM contract WHERE player_id = ?', [playerId])[0];
   db.exec('INSERT INTO transfer (season, day, player_id, from_club, to_club, fee, salary, until, kind) VALUES (?,?,?,?,?,?,?,?,?)', [u.game_season, u.game_day, playerId, from, to, fee, c?.salary ?? null, c?.until ?? null, kind]);
+  aiRefillNationals(db, from);
 }
 
 /* ───────────── Ofertas de la IA por tus jugadores ───────────── */
