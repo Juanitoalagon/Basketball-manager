@@ -24,6 +24,8 @@ import { fixPorto, initEuroFormat } from '../core/europe';
 import * as M from '../core/market';
 import * as EN from '../core/entities';
 import * as SP from '../core/sponsors';
+import * as TRN from '../core/training';
+import * as PAS from '../core/passports';
 import * as FIN from '../core/finance';
 import { projection } from '../core/projection';
 import { COMP, loadTeam, seasonSetup, advanceDay, chooseClub, createUniverse, getUniverse, prepareLive, setLineup, startNewSeason, standings, type DayReport } from '../core/season';
@@ -510,6 +512,11 @@ const ops: Record<string, (a: any) => unknown> = {
   tradeSearch: ({ id }: { id: number }) => TR.tradeSearch(db, id),
   sponsors: ({ clubId }: { clubId: number }) => { const season = getUniverse(db)!.game_season; const c = db.rows<{ budget: number; budget_extra: number }>('SELECT budget, budget_extra FROM club WHERE id = ?', [clubId])[0]!; return { ...SP.sponsorState(db, clubId, season), base: c.budget - c.budget_extra, generic: FIN.seasonIncome(db, clubId, season, c.budget - c.budget_extra).sponsor }; },
   signSponsors: ({ clubId, ids }: { clubId: number; ids: string[] }) => transaction(db, () => { const r = SP.signSponsors(db, clubId, getUniverse(db)!.game_season, ids); bumpRevision(db); return r; }),
+  trainingIntensity: ({ clubId }: { clubId: number }) => { const u = getUniverse(db)!; return TRN.intensityOverview(db, clubId, u.game_season, u.game_day); },
+  setPlayerIntensity: ({ clubId, id, v }: { clubId: number; id: number; v: TRN.PIntensity }) => transaction(db, () => { TRN.setPlayerIntensity(db, clubId, id, v); bumpRevision(db); return { ok: true, message: 'Guardado.' }; }),
+  passportInfo: ({ id }: { id: number }) => PAS.passportInfo(db, id),
+  requestPassport: ({ clubId, id, code }: { clubId: number; id: number; code: string }) => transaction(db, () => { const r = PAS.requestPassport(db, clubId, id, code); bumpRevision(db); return r; }),
+  answerPassport: ({ clubId, id, code, accept }: { clubId: number; id: number; code: string; accept: boolean }) => transaction(db, () => { const r = PAS.answerOffer(db, clubId, id, code, accept); bumpRevision(db); return r; }),
   originalClubName: ({ clubId }: { clubId: number }) => ORG.originalClubName(db, clubId),
   restoreClubName: ({ clubId }: { clubId: number }) => transaction(db, () => { const n = ORG.restoreClubName(db, clubId); bumpRevision(db); return n; }),
   sell: ({ id, toClub }: { id: number; toClub: number }) => M.sellPlayer(db, id, toClub),
