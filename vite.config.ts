@@ -36,5 +36,5 @@ export default defineConfig({
       },
     }),
   ],
-  test: { environment: 'node', include: ['tests/**/*.test.ts'], exclude: ['tests/calib-run.test.ts'] },
+  test: { environment: 'node', include: ['tests/**/*.test.ts'], exclude: ['tests/calib-run.test.ts', 'tests/zz_*.test.ts'] },
 });

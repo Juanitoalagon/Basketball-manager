@@ -1,9 +1,32 @@
-Basketball Manager Advanced - actualización 0.18.0 -> 0.19.0
+Basketball Manager Advanced - actualización 0.19.0 -> 0.22.0 (incluye la 0.20, la 0.21 y la 0.22 juntas)
 
 Cómo aplicarla: descomprime este zip encima de la carpeta del proyecto (acepta reemplazar).
-Luego BORRA los archivos que se listan en "Borrar" (son de la versión anterior) y sube los cambios a GitHub.
+Luego BORRA los archivos que se listan en "Borrar" (son de la versión 0.19) y sube los cambios a GitHub.
+Si ya aplicaste el zip de la 0.20 o de la 0.21, no pasa nada: este los sustituye; borra también de docs/assets todo
+lo que no esté en la lista final de abajo.
 
-Archivos nuevos (11):
+Archivos nuevos (19):
+  docs/assets/build-CdNn046o.js
+  docs/assets/index-CKFNh10X.css
+  docs/assets/index-D68z9int.js
+  docs/assets/lib-DfvMMT_1.js
+  docs/assets/lib-cd4ths7l.js
+  docs/assets/lib-z4-L0zv5.js
+  docs/assets/worker-BXz2jVQe.js
+  src/core/academy.ts
+  src/core/bloom.ts
+  src/core/marketing.ts
+  src/core/nationals.ts
+  src/core/nbaeurope.ts
+  src/core/pending.ts
+  src/core/personality.ts
+  src/data/ligau2026.ts
+  src/data/youth2026.ts
+  src/ui/nationals.tsx
+  tests/v020.test.ts
+  tests/v021.test.ts
+
+Borrar (7):
   docs/assets/build-CFoR6XbY.js
   docs/assets/index-BZXyMHe_.css
   docs/assets/index-BxtwLnlN.js
@@ -11,34 +34,23 @@ Archivos nuevos (11):
   docs/assets/lib-BEWol4BI.js
   docs/assets/lib-CC7Ke5Z_.js
   docs/assets/worker-C6yIAV0o.js
-  src/core/longevity.ts
-  src/core/passports.ts
-  src/core/training.ts
-  tests/v019.test.ts
-
-Borrar (7):
-  docs/assets/build-CEKDidhX.js
-  docs/assets/index-D3kpAx7w.css
-  docs/assets/index-kmcByupj.js
-  docs/assets/lib-B5omdP8_.js
-  docs/assets/lib-D8qwGwcD.js
-  docs/assets/lib-NUWLMoNA.js
-  docs/assets/worker-CLjvcrTb.js
 
 Al final, docs/assets debe tener exactamente estos archivos:
-  build-CFoR6XbY.js
-  index-BZXyMHe_.css
-  index-BxtwLnlN.js
-  lib-1BvqOzSV.js
-  lib-BEWol4BI.js
-  lib-CC7Ke5Z_.js
+  build-CdNn046o.js
+  index-CKFNh10X.css
+  index-D68z9int.js
+  lib-DfvMMT_1.js
+  lib-cd4ths7l.js
+  lib-z4-L0zv5.js
   sqlite3-k2cTanUO.wasm
   sqlite3-opfs-async-proxy-DeAec6oc.js
   sqlite3-worker1-BnPkHvZV.js
   workbox-window.prod.es5-Bd17z0YL.js
-  worker-C6yIAV0o.js
+  worker-BXz2jVQe.js
 
 Notas:
-- En partidas ya empezadas, los parones de selecciones (y el formato europeo, si aún no lo tenían) empiezan la temporada que viene.
-- Al abrir una partida guardada se recalculan una vez las medias (nueva media fuera de puesto) y se asigna la longevidad a los veteranos.
-- Partidas guardadas: no se pierden; la base de datos se actualiza sola (migración 16).
+- Partidas guardadas: no se pierden; la base de datos se actualiza sola (migración 17).
+- Al abrir una partida ya empezada se asignan una vez la personalidad, el nivel de las canteras, las perlas reales de
+  la cantera y los jugadores de la Liga U (si la partida tiene plantillas reales y no ha pasado de 2027-28).
+- Las canteras nuevas se notan desde el próximo verano; los partidos de selecciones, desde el próximo parón.
+- NBA Europe: los candidatos deciden en el verano de 2029 y empieza en 2030-31.
