@@ -1,33 +1,44 @@
-Actualización 0.17.0 -> 0.18.0 (solo lo cambiado desde la 0.17.0)
+Basketball Manager Advanced - actualización 0.18.0 -> 0.19.0
 
-1) Copia el contenido de este zip encima de la carpeta del proyecto (mismas rutas, sustituyendo lo que haya).
-   Archivos nuevos:
-   - tests/v018.test.ts
+Cómo aplicarla: descomprime este zip encima de la carpeta del proyecto (acepta reemplazar).
+Luego BORRA los archivos que se listan en "Borrar" (son de la versión anterior) y sube los cambios a GitHub.
 
-2) Borra de docs/assets estos archivos de la 0.17.0, que ya no se usan:
-   - docs/assets/build-DHOXDgmk.js
-   - docs/assets/index-Dc-306Mb.js
-   - docs/assets/lib-CGEUc_Qs.js
-   - docs/assets/lib-FzxCbigD.js
-   - docs/assets/lib-USoxRyfq.js
-   - docs/assets/worker-CKSD4nLP.js
+Archivos nuevos (11):
+  docs/assets/build-CFoR6XbY.js
+  docs/assets/index-BZXyMHe_.css
+  docs/assets/index-BxtwLnlN.js
+  docs/assets/lib-1BvqOzSV.js
+  docs/assets/lib-BEWol4BI.js
+  docs/assets/lib-CC7Ke5Z_.js
+  docs/assets/worker-C6yIAV0o.js
+  src/core/longevity.ts
+  src/core/passports.ts
+  src/core/training.ts
+  tests/v019.test.ts
 
-   Al final en docs/assets deben quedar solo estos (si queda alguno más, bórralo también):
-   - build-CEKDidhX.js
-   - index-D3kpAx7w.css
-   - index-kmcByupj.js
-   - lib-B5omdP8_.js
-   - lib-D8qwGwcD.js
-   - lib-NUWLMoNA.js
-   - sqlite3-k2cTanUO.wasm
-   - sqlite3-opfs-async-proxy-DeAec6oc.js
-   - sqlite3-worker1-BnPkHvZV.js
-   - workbox-window.prod.es5-Bd17z0YL.js
-   - worker-CLjvcrTb.js
+Borrar (7):
+  docs/assets/build-CEKDidhX.js
+  docs/assets/index-D3kpAx7w.css
+  docs/assets/index-kmcByupj.js
+  docs/assets/lib-B5omdP8_.js
+  docs/assets/lib-D8qwGwcD.js
+  docs/assets/lib-NUWLMoNA.js
+  docs/assets/worker-CLjvcrTb.js
 
-3) Sube la carpeta docs a GitHub como siempre.
+Al final, docs/assets debe tener exactamente estos archivos:
+  build-CFoR6XbY.js
+  index-BZXyMHe_.css
+  index-BxtwLnlN.js
+  lib-1BvqOzSV.js
+  lib-BEWol4BI.js
+  lib-CC7Ke5Z_.js
+  sqlite3-k2cTanUO.wasm
+  sqlite3-opfs-async-proxy-DeAec6oc.js
+  sqlite3-worker1-BnPkHvZV.js
+  workbox-window.prod.es5-Bd17z0YL.js
+  worker-C6yIAV0o.js
 
-Las partidas guardadas siguen valiendo. Al abrirlas, una sola vez: se recalculan las medias con la fórmula nueva (si a
-alguien le sube, su potencial sube lo mismo), Alocén gana potencial y las ofertas de patrocinio sin firmar pasan a
-marcas reales. Si empezaste una partida con la 0.17, el FC Porto (que se llevaba por error la plantilla de los
-Portland Trail Blazers) pasa a tener una plantilla propia.
+Notas:
+- En partidas ya empezadas, los parones de selecciones (y el formato europeo, si aún no lo tenían) empiezan la temporada que viene.
+- Al abrir una partida guardada se recalculan una vez las medias (nueva media fuera de puesto) y se asigna la longevidad a los veteranos.
+- Partidas guardadas: no se pierden; la base de datos se actualiza sola (migración 16).
