@@ -139,6 +139,8 @@ export interface EnginePlayer {
   actions?: (ActionKey | null)[];
   /** v0.16: lo que suma por los quintetos en que juega (±/40 frente al equipo, suavizado). Solo para el titular automático. */
   unit?: number;
+  /** v0.20: carácter en los finales (+1 frío, −1 se encoge): ±24 a su «clutch» (≈ ±3 % de acierto en esos momentos). */
+  clutchTrait?: number;
 }
 
 /**
@@ -580,6 +582,7 @@ export function simulateGame(home: EngineTeam, away: EngineTeam, seed: number, o
     const all = t.players.map<Live>((p) => {
       const form = (rng.next() + rng.next() + rng.next() - 1.5) * T.formSd * 1.4 * (1 - p.attrs.cons / 150) + ((p.morale ?? 65) - 65) / 35 * T.moraleEffect + (p.form ?? 0) * T.formCarry;
       const r = ratings(p.attrs, p.height_cm, form, p.wingspan_cm);
+      if (p.clutchTrait) r.clutch += 24 * p.clutchTrait;
       const ex = (x: number) => Math.exp(T.kindK * (x - 50));
       const d = { uso: 0, tres: 0, media: 0, aro: 0, poste: 0, pase: 0, defensa: 0, robo: 0, tapon: 0, rebote: 0 } as Record<TendKey, number>;
       if (p.tend) {
@@ -1593,8 +1596,9 @@ export function simulateGame(home: EngineTeam, away: EngineTeam, seed: number, o
       }
       credit(made ? (three ? 3 : 2) : 0);
       if (made) {
-        autoSubs(O, D.idx);
-        autoSubs(D, D.idx);
+        // v0.20: regla FIBA (art. 19): una canasta en juego no es ocasión de cambio, salvo en los 2 últimos minutos del
+        // 4º cuarto o de la prórroga, y entonces solo para el equipo que la recibe.
+        if (period >= 4 && clock <= 120) autoSubs(D, D.idx);
         return false;
       }
       if (clock <= 0) return false;

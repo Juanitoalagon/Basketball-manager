@@ -1,8 +1,13 @@
 /** Consultas de lectura para las pantallas. Devuelven objetos simples listos para pintar. */
+import { knownTraits } from './personality';
+import { playerNational } from './nationals';
+import { playerAppeal } from './marketing';
+import { cupoOf } from './names';
+import { ACADEMY_LABEL, academyCost, ncaaOffers, youthCategory, YOUTH_LEAVE_AGE } from './academy';
 import { inflateSync, strFromU8 } from 'fflate';
 import { ATTR_KEYS, type Attrs, naturalPenalty, overallAt, type Pos, POSITIONS } from './attributes';
 import { BOX_FIELDS, DEFAULT_TACTICS, type Tactics, shotTendencies } from './engine';
-import { COMP, type StandingRow, getUniverse, impactOf, standings } from './season';
+import { COMP, type StandingRow, getUniverse, impactOf, loadTeam, matchTeams, standings } from './season';
 import { type Db } from './schema';
 import { askSalary, marketValue } from './market';
 import { COMP_INFO } from './names';
@@ -202,7 +207,7 @@ export function allPlayers(db: Db) {
   // Ligas extranjeras, NBA y NCAA (simulación rápida): su liga regular.
   for (const comp of FAST_COMPS) for (const l of playerLines(db, u.game_season, comp, 'regular')) if (!lines.has(l.id)) lines.set(l.id, l);
   // Jugadores de clubes extranjeros sin partidos de liga todavía: sus números en Europa.
-  for (const comp of [4, 5, 6]) for (const l of playerLines(db, u.game_season, comp, 'all')) if (!lines.has(l.id)) lines.set(l.id, l);
+  for (const comp of [4, 5, 6, 14]) for (const l of playerLines(db, u.game_season, comp, 'all')) if (!lines.has(l.id)) lines.set(l.id, l);
   const rows = db.rows<{ id: number; name: string; club_id: number | null; club: string | null; comp: number | null; country: string | null; pos1: string; pos2: string | null; birth_year: number; height_cm: number; nationality: string; potential_est: number; morale: number; injury_games: number; ovr: number; salary: number | null; until: number | null }>(
     `SELECT p.id, p.name, p.club_id, c.short AS club, c.competition_id AS comp, c.country, p.pos1, p.pos2, p.birth_year, p.height_cm, p.nationality, p.potential_est, p.morale, p.injury_games,
        k.salary, k.until, k.clause, (w.player_id IS NOT NULL) AS watched, a.*
@@ -401,6 +406,12 @@ export function playerDetail(db: Db, id: number) {
     /** v0.17: vínculos con clubes (leyenda o exjugador). */
     ties: tiesOf(db, id),
     /** v0.19: longevo (solo se ve desde los 32 años). */
+    national: playerNational(db, id),
+    marketing: playerAppeal(db, id, getUniverse(db)!.game_season),
+    character: (() => {
+      const t = db.rows<{ t: string | null; k: number }>('SELECT traits AS t, traits_known AS k FROM player WHERE id = ?', [id])[0];
+      return knownTraits(t?.t ?? null, t?.k ?? 0);
+    })(),
     longevo: (db.rows<{ l: number; b: number }>('SELECT longevity AS l, birth_year AS b FROM player WHERE id = ?', [id])[0] ?? { l: 0, b: 0 }),
     /** v0.16: por qué está en esa forma. */
     formWhy: formReasons(gameLog as unknown as FormGame[], current.ovr, Number(p.form ?? 0), {
@@ -550,16 +561,23 @@ export function clubCompetitions(db: Db, clubId: number, season: number): number
 /** Despacho del club: entrenamiento, instalaciones, ojeadores, cupos y cantera. */
 export function office(db: Db, clubId: number) {
   const u = getUniverse(db)!;
-  const c = db.rows<{ id: number; name: string; cash: number; facilities: number; scouting: number; colors: string | null }>(
-    'SELECT id, name, cash, facilities, scouting, colors FROM club WHERE id = ?',
+  const c = db.rows<{ id: number; name: string; cash: number; facilities: number; scouting: number; colors: string | null; academy: number }>(
+    'SELECT id, name, cash, facilities, scouting, colors, academy FROM club WHERE id = ?',
     [clubId],
   )[0]!;
-  const youth = db.rows<{ id: number; name: string; nationality: string; birth_year: number; height_cm: number; pos1: Pos; pos2: Pos | null; potential_est: number; ovr: number }>(
-    `SELECT p.id, p.name, p.nationality, p.birth_year, p.height_cm, p.pos1, p.pos2, p.potential_est, a.ovr
+  const ncaa = new Map(ncaaOffers(db).map((o) => [o.pid, o.school]));
+  const youth = db.rows<{ id: number; name: string; nationality: string; birth_year: number; height_cm: number; pos1: Pos; pos2: Pos | null; potential_est: number; ovr: number; youth_since: number | null }>(
+    `SELECT p.id, p.name, p.nationality, p.birth_year, p.height_cm, p.pos1, p.pos2, p.potential_est, a.ovr, p.youth_since
      FROM player p JOIN player_attributes a ON a.player_id = p.id AND a.season = ?
      WHERE p.youth = ? AND p.retired = 0 ORDER BY p.potential_est DESC`,
     [u.game_season, clubId],
-  ).map((y) => ({ ...y, age: u.game_season - y.birth_year }));
+  ).map((y) => {
+    const age = u.game_season - y.birth_year;
+    const cupo = cupoOf(y.nationality);
+    // Temporadas que le faltan para ser jugador de formación (solo comunitarios; null si no aplica).
+    const toLocal = cupo === 'COM' && y.youth_since !== null ? Math.max(0, 3 - (u.game_season - y.youth_since)) : null;
+    return { ...y, age, category: youthCategory(age), toLocal: toLocal !== null && age + toLocal <= 21 ? toLocal : null, ncaa: ncaa.get(y.id) ?? null, leaves: YOUTH_LEAVE_AGE - age };
+  });
   return {
     club: c,
     season: u.game_season,
@@ -569,7 +587,9 @@ export function office(db: Db, clubId: number) {
     upgrade: {
       facilities: c.facilities < 5 ? upgradeCost('facilities', c.facilities) : null,
       scouting: c.scouting < 5 ? upgradeCost('scouting', c.scouting) : null,
+      academy: (c.academy || 2) < 5 ? academyCost(c.academy || 2) : null,
     },
+    academy: { level: c.academy || 2, label: ACADEMY_LABEL[c.academy || 2] },
     scoutError: scoutNoise(c.scouting),
     youth,
   };
@@ -667,7 +687,23 @@ export function preview(db: Db, gameId?: number) {
     "SELECT id, home_id, home_pts, away_pts, day FROM game WHERE season = ? AND status = 'jugado' AND ((home_id = ? AND away_id = ?) OR (home_id = ? AND away_id = ?)) ORDER BY day",
     [u.game_season, g.home_id, g.away_id, g.away_id, g.home_id],
   );
-  return { game: g, compName: COMP_INFO[g.competition_id]?.name ?? '', userSide: g.home_id === u.user_club_id ? 0 : g.away_id === u.user_club_id ? 1 : null, home: team(g.home_id), away: team(g.away_id), h2h };
+  // v0.21: lo que va a hacer el rival contra ti (plan de partido de la IA, ver club.ts aiGamePlan).
+  const rivalPlan = (() => {
+    const side = g.home_id === u.user_club_id ? 0 : g.away_id === u.user_club_id ? 1 : null;
+    if (side === null) return [] as string[];
+    const opp = side === 0 ? g.away_id : g.home_id;
+    const [h, a] = matchTeams(db, g, u.game_season, u.user_club_id);
+    const plan = (side === 0 ? a : h).tactics;
+    const base = loadTeam(db, opp, u.game_season, g.competition_id).tactics;
+    const out: string[] = [];
+    const f = plan?.defense?.focus;
+    if (f && f !== base?.defense?.focus) out.push(f === 'pintura' ? 'cerrará la pintura' : f === 'perimetro' ? 'saldrá fuerte a tus tiradores' : 'defenderá equilibrado');
+    const sp = plan?.defense?.special;
+    if (sp && sp.id !== base?.defense?.special?.id) out.push(`le negará el balón a ${db.rows<{ name: string }>('SELECT name FROM player WHERE id = ?', [sp.id])[0]?.name ?? 'tu estrella'}`);
+    if (plan?.pace && plan.pace !== base?.pace && plan.pace === 'lento') out.push('bajará el ritmo para jugar menos posesiones');
+    return out;
+  })();
+  return { game: g, compName: COMP_INFO[g.competition_id]?.name ?? '', userSide: g.home_id === u.user_club_id ? 0 : g.away_id === u.user_club_id ? 1 : null, home: team(g.home_id), away: team(g.away_id), h2h, rivalPlan };
 }
 
 /** Análisis ofensivo y defensivo de un jugador en una temporada (todas las competiciones). */

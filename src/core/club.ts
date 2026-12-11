@@ -11,9 +11,10 @@
 import { STYLE_ATTRS, type StyleKey } from './style';
 import { NCAA_MSG, isNcaaClub } from './leagues';
 import { reviewPromises, trackUnhappiness } from './promises';
+import { chemistryTraits, moraleDelta } from './personality';
 import { ATTRS, ATTR_KEYS, type AttrKey, type Attrs, POSITIONS, type Pos, overall, overallSel } from './attributes';
 import { type ArchetypeKey, archetypeKeys } from './archetype';
-import { DEFAULT_TACTICS, DEF_C, DEF_SYS, OFF_C, OFF_SYS, type DefSystem, type EnginePlayer, type OffSystem, type Pace, type Tactics, defFitOf, offFitOf } from './engine';
+import { DEFAULT_TACTICS, DEF_C, DEF_SYS, OFF_C, OFF_SYS, type DefSystem, type EnginePlayer, type EngineTeam, type OffSystem, type Pace, type Tactics, defFitOf, offFitOf } from './engine';
 import { type Db, bumpRevision, transaction } from './schema';
 import { COMP, getUniverse, standings } from './season';
 import { addNews, payroll, type MarketResult } from './market';
@@ -47,7 +48,7 @@ export function expectedRole(rank: number, age: number): RoleKey {
  */
 function recentMinutes(db: Db, clubId: number): Map<number, number> {
   const games = db.rows<{ id: number }>(
-    "SELECT id FROM game WHERE (home_id = ? OR away_id = ?) AND status = 'jugado' AND competition_id <= 6 AND ABS(home_pts - away_pts) < 20 ORDER BY season DESC, day DESC LIMIT 5",
+    "SELECT id FROM game WHERE (home_id = ? OR away_id = ?) AND status = 'jugado' AND (competition_id <= 6 OR competition_id = 14) AND ABS(home_pts - away_pts) < 20 ORDER BY season DESC, day DESC LIMIT 5",
     [clubId, clubId],
   ).map((g) => g.id);
   const out = new Map<number, number>();
@@ -64,8 +65,8 @@ function recentMinutes(db: Db, clubId: number): Map<number, number> {
  */
 export function updateMorale(db: Db, clubId: number, won: boolean, intensityMorale: number, userClub: number | null) {
   const u = getUniverse(db)!;
-  const roster = db.rows<{ id: number; name: string; morale: number; ovr: number; birth_year: number; salary: number | null; form: number; accept_min: number | null; accept_left: number }>(
-    `SELECT p.id, p.name, p.morale, a.ovr, p.birth_year, c.salary, p.form, p.accept_min, p.accept_left FROM player p JOIN player_attributes a ON a.player_id = p.id AND a.season = ?
+  const roster = db.rows<{ id: number; name: string; morale: number; ovr: number; birth_year: number; salary: number | null; form: number; accept_min: number | null; accept_left: number; traits: string | null }>(
+    `SELECT p.id, p.name, p.morale, p.traits, a.ovr, p.birth_year, c.salary, p.form, p.accept_min, p.accept_left FROM player p JOIN player_attributes a ON a.player_id = p.id AND a.season = ?
      LEFT JOIN contract c ON c.player_id = p.id WHERE p.club_id = ? AND p.retired = 0 ORDER BY a.ovr DESC`,
     [u.game_season, clubId],
   );
@@ -86,7 +87,8 @@ export function updateMorale(db: Db, clubId: number, won: boolean, intensityMora
     const minPart = Math.max(-2.2, Math.min(1.2, (got - exp) / 5));
     const result = (won ? 2.5 : -2.5) * (rank < 8 ? 1 : 0.5);
     const pr = promised.get(p.id);
-    let m = p.morale + result + minPart + intensityMorale + (chem - 50) / 50 + (pr?.delta ?? 0);
+    // v0.20: el carácter cambia cómo le afectan las cosas (ver personality.ts).
+    let m = p.morale + moraleDelta(p.traits, result + minPart + intensityMorale + (chem - 50) / 50 + (pr?.delta ?? 0), result);
     m += (68 - m) * 0.05; // vuelve poco a poco a lo normal
     m = Math.round(Math.max(0, Math.min(100, m)));
     const note = pr?.note ?? (got < exp - 6
@@ -129,8 +131,8 @@ export function recoverFatigue(db: Db, days: number) {
  */
 export function updateChemistry(db: Db, season: number) {
   for (const c of db.rows<{ id: number }>('SELECT id FROM club')) {
-    const top = db.rows<{ id: number; morale: number }>(
-      `SELECT p.id, p.morale FROM player p JOIN player_attributes a ON a.player_id = p.id AND a.season = ?
+    const top = db.rows<{ id: number; morale: number; traits: string | null }>(
+      `SELECT p.id, p.morale, p.traits FROM player p JOIN player_attributes a ON a.player_id = p.id AND a.season = ?
        WHERE p.club_id = ? AND p.retired = 0 ORDER BY a.ovr DESC LIMIT 8`,
       [season, c.id],
     );
@@ -139,7 +141,7 @@ export function updateChemistry(db: Db, season: number) {
     const stayed = db.rows<{ n: number }>(`SELECT COUNT(DISTINCT player_id) AS n FROM player_season_stats WHERE season = ? AND club_id = ? AND player_id IN (${ids})`, [season - 1, c.id])[0]!.n;
     const gp = db.rows<{ n: number }>("SELECT COUNT(*) AS n FROM game WHERE season = ? AND status = 'jugado' AND (home_id = ? OR away_id = ?)", [season, c.id, c.id])[0]!.n;
     const morale = top.reduce((a, t) => a + t.morale, 0) / top.length;
-    const chem = 50 + 30 * (stayed / top.length - 0.5) + 0.35 * (morale - 65) + Math.min(10, gp / 3);
+    const chem = 50 + 30 * (stayed / top.length - 0.5) + 0.35 * (morale - 65) + Math.min(10, gp / 3) + chemistryTraits(top.map((t) => t.traits));
     db.exec('UPDATE club SET chemistry = ? WHERE id = ?', [Math.round(Math.max(15, Math.min(95, chem))), c.id]);
   }
 }
@@ -178,6 +180,31 @@ export function aiTactics(players: EnginePlayer[], rng: Rng): Tactics {
   const rel = speed - level;
   const pace: Pace = offense === 'transicion' || rel > 6 ? 'rapido' : offense === 'poste' || rel < -9 ? 'lento' : 'normal';
   return { ...DEFAULT_TACTICS, offense, pace, defense: { ...DEFAULT_TACTICS.defense!, system } };
+}
+
+/**
+ * v0.20: plan de partido de la IA según el rival (antes jugaba igual contra todos):
+ *  - defensa: cierra la pintura si el rival vive dentro (finalización y poste de sus 8 mejores, 6 puntos más que su
+ *    tiro de tres) o sale a los tiradores si es al revés;
+ *  - si el rival tiene una estrella clara (70 o más de media y 6 más que su segundo), le niega el balón;
+ *  - si el rival es claramente mejor (5 puntos de media o más en sus 8 mejores), baja el ritmo.
+ */
+export function aiGamePlan(self: EngineTeam, opp: EngineTeam): EngineTeam {
+  const top = (t: EngineTeam) => [...t.players].map((p) => ({ p, o: overall(p.attrs, p.pos1, p.height_cm) })).sort((a, b) => b.o - a.o).slice(0, 8);
+  const o = top(opp);
+  const m = top(self);
+  if (!o.length || !m.length) return self;
+  const avg = (xs: { p: EnginePlayer }[], f: (p: EnginePlayer) => number) => xs.reduce((s, x) => s + f(x.p), 0) / xs.length;
+  const three = avg(o, (p) => p.attrs.sht3);
+  const inside = avg(o, (p) => (p.attrs.fin + p.attrs.post) / 2);
+  const base = self.tactics ?? DEFAULT_TACTICS;
+  const def = { ...DEFAULT_TACTICS.defense!, ...base.defense };
+  const focus = inside - three > 6 ? 'pintura' : three - inside > 6 ? 'perimetro' : def.focus;
+  const star = o[0]!;
+  const special = star.o >= 70 && star.o - (o[1]?.o ?? 0) >= 6 && !def.special ? { id: star.p.id, mode: 'negar' as const } : def.special ?? null;
+  const gap = o.reduce((s, x) => s + x.o, 0) / o.length - m.reduce((s, x) => s + x.o, 0) / m.length;
+  const pace = gap >= 5 ? 'lento' : base.pace;
+  return { ...self, tactics: { ...base, pace, defense: { ...def, focus, special } } };
 }
 
 /* ───────────── Objetivos de la directiva ───────────── */

@@ -20,7 +20,8 @@ import { seasonCalendar, setEuroV3From, setFibaFrom, euroV3 } from './calendar';
 import { Rng, mixSeed } from './rng';
 import { COMP_INFO, EURO_FROM_LEAGUES, FOREIGN_CLUBS, hasNamePool, makeName } from './names';
 import { generateRoster } from './generate';
-import { freeNumber, insertPlayer, roundRobin, type StandingRow } from './season';
+import { freeNumber, insertPlayer, roundRobin, standings, type StandingRow } from './season';
+import { NBAE, NBAE_START, isPermanent, nbaeMembers, nbaeOffer } from './nbaeurope';
 
 const KEY = 'euro.v3from';
 
@@ -130,7 +131,68 @@ function members(db: Db, season: number, prevAcb: number[]): Record<number, numb
     const def = FOREIGN_CLUBS.find((x) => x.short === f.short && x.country === f.country) ?? EURO_FROM_LEAGUES.find((x) => x.name === f.name && x.country === f.country);
     if (def && !out[def.comp]!.includes(f.id)) out[def.comp]!.push(f.id);
   }
+  const move = (id: number, to: number | null) => {
+    for (const k of [4, 5, 6]) out[k] = out[k]!.filter((x) => x !== id);
+    if (to) out[to]!.push(id);
+  };
+  // v0.21: el campeón de la EuroCup juega la EuroLeague la temporada siguiente.
+  const ec = db.rows<{ c: number | null }>('SELECT champion_id AS c FROM season_result WHERE season = ? AND competition_id = 5', [season - 1])[0]?.c;
+  if (ec) move(ec, 4);
+  // v0.21: los clubes de NBA Europe dejan las competiciones de la EuroLeague y de la FIBA.
+  for (const id of nbaeMembers(db, season)) move(id, null);
+  // v0.21: tu elección al acabar la temporada (entre las que te correspondían).
+  const u = db.rows<{ u: number | null }>('SELECT user_club_id AS u FROM universe')[0]?.u ?? null;
+  const ch = getSetting(db, `euro.choice.${season}`);
+  if (u && ch !== null && !nbaeMembers(db, season).includes(u)) move(u, Number(ch) || null);
   return out;
+}
+
+/** Plazas protegidas de la EuroLeague (licencias, campeón de la EuroCup y tu club si la eligió). */
+function elKeep(db: Db, season: number, ids: number[]): Set<number> {
+  const lic = new Set(db.rows<{ id: number }>(`SELECT id FROM club WHERE short IN (${LICENSES.map(() => '?').join(',')}) AND competition_id = 1`, LICENSES).map((r) => r.id));
+  const ec = db.rows<{ c: number | null }>('SELECT champion_id AS c FROM season_result WHERE season = ? AND competition_id = 5', [season - 1])[0]?.c;
+  const u = db.rows<{ u: number | null }>('SELECT user_club_id AS u FROM universe')[0]?.u ?? null;
+  return new Set(ids.filter((id) => lic.has(id) || id === ec || id === u));
+}
+
+/**
+ * v0.21: competiciones europeas que puede jugar tu club la temporada que viene, según sus resultados:
+ *  - EuroLeague: licencia, campeón de la EuroCup o invitación (2 primeros de la liga regular de la ACB).
+ *  - EuroCup: hasta el 10º de la ACB o campeón de la Champions.
+ *  - Champions (FIBA): hasta el 14º de la ACB.
+ *  - Ninguna: siempre.
+ */
+export function euroOptions(db: Db, clubId: number, season: number): { comp: number; name: string; why: string }[] {
+  const acb = standings(db, season, 1).map((r) => r.club_id);
+  const pos = acb.indexOf(clubId) + 1;
+  const short = db.rows<{ s: string; c: number | null }>('SELECT short AS s, competition_id AS c FROM club WHERE id = ?', [clubId])[0];
+  if (!short || short.c !== 1 || pos === 0) return [];
+  const champ = (comp: number) => db.rows<{ c: number | null }>('SELECT champion_id AS c FROM season_result WHERE season = ? AND competition_id = ?', [season, comp])[0]?.c === clubId;
+  const out: { comp: number; name: string; why: string }[] = [];
+  if (LICENSES.includes(short.s)) out.push({ comp: 4, name: 'EuroLeague', why: 'tienes licencia' });
+  else if (champ(5)) out.push({ comp: 4, name: 'EuroLeague', why: 'campeón de la EuroCup' });
+  else if (pos <= 2) out.push({ comp: 4, name: 'EuroLeague', why: `invitación por acabar ${pos}º en la ACB` });
+  if (pos <= 10 || champ(6)) out.push({ comp: 5, name: 'EuroCup', why: champ(6) ? 'campeón de la Champions' : `${pos}º en la ACB` });
+  if (pos <= 14) out.push({ comp: 6, name: 'Basketball Champions League (FIBA)', why: `${pos}º en la ACB; la vía de la FIBA (y de NBA Europe)` });
+  out.push({ comp: 0, name: 'Ninguna', why: 'solo Liga y Copa' });
+  return out;
+}
+/** Para la portada al acabar la temporada: lo que puedes elegir y lo ya elegido. */
+export function euroChoiceInfo(db: Db, clubId: number) {
+  const u = db.rows<{ s: number; phase: string }>('SELECT game_season AS s, phase FROM universe')[0]!;
+  if (u.phase !== 'fin') return null;
+  const ch = getSetting(db, `euro.choice.${u.s + 1}`);
+  const offer = nbaeOffer(db, clubId, u.s);
+  const acc = getSetting(db, `nbae.accept.${u.s + 1}`);
+  return { options: euroOptions(db, clubId, u.s), chosen: ch === null ? null : Number(ch), nbae: offer, nbaeAnswer: acc === null ? null : acc === '1', permanent: isPermanent(db, clubId) && u.s + 1 >= NBAE_START };
+}
+export function chooseEuro(db: Db, clubId: number, comp: number): { ok: boolean; message: string } {
+  const u = db.rows<{ s: number; phase: string }>('SELECT game_season AS s, phase FROM universe')[0]!;
+  if (u.phase !== 'fin') return { ok: false, message: 'Se elige al acabar la temporada.' };
+  const opt = euroOptions(db, clubId, u.s).find((o) => o.comp === comp);
+  if (!opt) return { ok: false, message: 'Esa competición no te corresponde por resultados.' };
+  setSetting(db, `euro.choice.${u.s + 1}`, String(comp));
+  return { ok: true, message: comp ? `La temporada que viene jugarás la ${opt.name}.` : 'La temporada que viene no jugarás en Europa.' };
 }
 
 export function clubLevel(db: Db, clubId: number, season: number): number {
@@ -167,9 +229,33 @@ export function scheduleEuropeV3(db: Db, season: number, seed: number, prevAcb: 
   const rng = new Rng(mixSeed(seed, season * 13 + 5));
   const m = members(db, season, prevAcb);
   const spec: Record<number, { groups: string[]; size: number }> = { 4: { groups: ['A'], size: 20 }, 5: { groups: ['A', 'B', 'C', 'D'], size: 32 }, 6: { groups: ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'], size: 32 } };
+  // v0.21: si sobran equipos en la EuroLeague, bajan a la EuroCup los de menos nivel (sin tocar las plazas protegidas).
+  if (m[4]!.length > spec[4]!.size) {
+    const keep = elKeep(db, season, m[4]!);
+    const rest = m[4]!.filter((x) => !keep.has(x)).sort((a, b) => clubLevel(db, b, season) - clubLevel(db, a, season));
+    const room = spec[4]!.size - keep.size;
+    m[5] = [...rest.slice(room), ...m[5]!];
+    m[4] = [...keep, ...rest.slice(0, room)];
+  }
+  const me = db.rows<{ u: number | null }>('SELECT user_club_id AS u FROM universe')[0]?.u ?? null;
+  // v0.21: si faltan equipos en la EuroLeague (se han ido a NBA Europe), entran los mejores de la EuroCup (tu club no,
+  // salvo que la hayas elegido).
+  if (m[4]!.length < spec[4]!.size) {
+    const up = m[5]!.filter((x) => x !== me).sort((a, b) => clubLevel(db, b, season) - clubLevel(db, a, season)).slice(0, spec[4]!.size - m[4]!.length);
+    m[4] = [...m[4]!, ...up];
+    m[5] = m[5]!.filter((x) => !up.includes(x));
+  }
+  // v0.21: NBA Europe.
+  const nb = nbaeMembers(db, season);
+  if (nb.length >= 4 && cal[NBAE]) {
+    for (const id of nb) db.exec('INSERT INTO comp_group VALUES (?,?,?,?)', [season, NBAE, id, 'A']);
+    insertGroupGames(db, season, NBAE, nb, cal[NBAE]!.groups, 0, rng);
+  }
   for (const comp of [4, 5, 6]) {
     const sp = spec[comp]!;
-    const teams = rng.shuffle([...m[comp]!]).slice(0, sp.size);
+    // Tu club nunca se queda fuera por sorteo.
+    const pool = m[comp]!;
+    const teams = [...pool.filter((x) => x === me), ...rng.shuffle(pool.filter((x) => x !== me))].slice(0, sp.size);
     if (teams.length < sp.groups.length * 2) continue;
     const groups = draw(db, season, teams, sp.groups);
     for (const [g, ids] of Object.entries(groups)) {
@@ -210,15 +296,16 @@ export function tableOf(db: Db, season: number, comp: number, ids: number[], min
 /* ───────────── Eliminatorias ───────────── */
 
 type S = { id: number; round: number; slot: number; high_id: number; low_id: number; high_seed: number; low_seed: number; best_of: number; high_wins: number; low_wins: number; winner_id: number | null };
-const BEST_OF: Record<number, number[]> = { 4: [1, 1, 5, 1, 1], 5: [3, 3, 3, 3], 6: [3, 3, 1, 1] };
+const BEST_OF: Record<number, number[]> = { 4: [1, 1, 5, 1, 1], 5: [3, 3, 3, 3], 6: [3, 3, 1, 1], 14: [5, 1, 1] };
 
 /** Nombre de cada ronda con el formato real. */
 export function roundNameV3(comp: number, round: number): string {
   if (comp === 4) return ['Play-in', 'Play-in (2º partido)', 'Cuartos', 'Semifinales', 'Final'][round - 1] ?? `Ronda ${round}`;
   if (comp === 5) return ['Octavos', 'Cuartos', 'Semifinales', 'Final'][round - 1] ?? `Ronda ${round}`;
+  if (comp === 14) return ['Cuartos', 'Semifinales', 'Final'][round - 1] ?? `Ronda ${round}`;
   return ['Play-in', 'Cuartos', 'Semifinales', 'Final'][round - 1] ?? `Ronda ${round}`;
 }
-export const ROUNDS_V3: Record<number, number> = { 4: 5, 5: 4, 6: 4 };
+export const ROUNDS_V3: Record<number, number> = { 4: 5, 5: 4, 6: 4, 14: 3 };
 
 function addSeries(db: Db, season: number, comp: number, round: number, pairs: [number, number, number, number][]) {
   pairs.forEach(([hi, hs, lo, ls], slot) => {
@@ -249,7 +336,7 @@ const pending = (db: Db, season: number, comp: number, where: string) => db.rows
 export function afterDayEuroV3(db: Db, season: number, day: number, seed: number): string[] {
   const ev: string[] = [];
   const names = new Map(db.rows<{ id: number; name: string }>("SELECT id, name FROM club WHERE country <> 'ES' OR competition_id IN (1, 2)").map((c) => [c.id, c.name]));
-  for (const comp of [4, 5, 6]) {
+  for (const comp of [4, 5, 6, 14]) {
     const anyGroup = db.rows("SELECT 1 FROM game WHERE season = ? AND competition_id = ? AND stage = 'grupos' LIMIT 1", [season, comp]).length > 0;
     if (!anyGroup) continue;
     if (db.rows('SELECT 1 FROM season_result WHERE season = ? AND competition_id = ? AND champion_id IS NOT NULL', [season, comp]).length) continue;
@@ -262,7 +349,13 @@ export function afterDayEuroV3(db: Db, season: number, day: number, seed: number
         const ids = db.rows<{ club_id: number }>('SELECT club_id FROM comp_group WHERE season = ? AND competition_id = ? AND grp = ?', [season, comp, g]).map((r) => r.club_id);
         return tableOf(db, season, comp, ids, 0, comp === 6 ? BCL_P1_ROUNDS : 99).map((r) => r.club_id);
       };
-      if (comp === 4) {
+      if (comp === 14) {
+        const t = grp('A');
+        if (t.length < 8) continue;
+        db.exec('INSERT OR REPLACE INTO season_result (season, competition_id, regular_first_id) VALUES (?,?,?)', [season, comp, t[0]!]);
+        addSeries(db, season, comp, 1, [[t[0]!, 1, t[7]!, 8], [t[3]!, 4, t[4]!, 5], [t[1]!, 2, t[6]!, 7], [t[2]!, 3, t[5]!, 6]]);
+        ev.push(`${cname}: termina la liga regular; ${names.get(t[0]!)} acaba primero y los 8 primeros juegan los cuartos.`);
+      } else if (comp === 4) {
         const t = grp('A');
         if (t.length < 10) continue;
         db.exec('INSERT OR REPLACE INTO season_result (season, competition_id, regular_first_id) VALUES (?,?,?)', [season, comp, t[0]!]);

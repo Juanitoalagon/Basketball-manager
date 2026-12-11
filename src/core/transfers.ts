@@ -4,6 +4,7 @@
  *
  * Todo es determinista a partir de la semilla del universo y del día.
  */
+import { traitSalaryF } from './personality';
 import { leagueRoundPlayed } from './calendar';
 import { Rng, mixSeed } from './rng';
 import { type Db, bumpRevision, transaction } from './schema';
@@ -49,7 +50,8 @@ export function attractiveness(db: Db, clubId: number | null): number {
   const u = getUniverse(db)!;
   const c = db.rows<{ reputation: number }>('SELECT reputation FROM club WHERE id = ?', [clubId])[0];
   const euro = db.rows<{ c: number }>('SELECT competition_id AS c FROM comp_group WHERE club_id = ? AND season = ?', [clubId, u.game_season])[0]?.c;
-  return 1 + ((c?.reputation ?? 60) - 70) / 200 + (euro === 4 ? 0.06 : euro === 5 ? 0.03 : euro === 6 ? 0.02 : 0);
+  const nbae = db.rows('SELECT 1 FROM comp_group WHERE club_id = ? AND season = ? AND competition_id = 14', [clubId, u.game_season]).length > 0;
+  return 1 + ((c?.reputation ?? 60) - 70) / 200 + (nbae ? 0.1 : euro === 4 ? 0.06 : euro === 5 ? 0.03 : euro === 6 ? 0.02 : 0);
 }
 /**
  * v0.16: nivel de un club para un jugador = reputación + competición europea de esta temporada
@@ -151,7 +153,9 @@ export function requiredSalary(db: Db, playerId: number, clubId: number, years: 
   const tie = renewal ? null : tieOf(db, playerId, clubId);
   const stepF = renewal || factor !== undefined || tie ? 1 : playerStepDown(db, playerId, clubId, promise);
   const tieF = tieSalaryF(tie);
-  return round((ask * moodF * clauseF * nbaF * promiseF * stepF * tieF) / (att * fit), 5_000);
+  // v0.20: carácter (leal pide menos al renovar; mercenario, más siempre).
+  const traitF = traitSalaryF(e.traits, renewal);
+  return round((ask * moodF * clauseF * nbaF * promiseF * stepF * tieF * traitF) / (att * fit), 5_000);
 }
 
 /** Cuánto puede llegar a ceder un jugador: los veteranos y los contentos, más; en una renovación, un poco más. */

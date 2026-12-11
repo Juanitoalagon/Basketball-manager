@@ -2,6 +2,7 @@
  * Premios de temporada, récords, historia de los clubes e informe de jóvenes.
  * Todo sale de las estadísticas simuladas; las fórmulas están en FORMULAS.md.
  */
+import { TRAIT_INFO, parseTraits } from './personality';
 import { type Db, bumpRevision, transaction } from './schema';
 import { COMP, getUniverse } from './season';
 import { playerLines, type PlayerLine } from './queries';
@@ -135,7 +136,7 @@ export function records(db: Db) {
   const career = (expr: string) => db.rows<{ v: number; player_id: number; name: string; gp: number; seasons: number; retired: number }>(
     `SELECT ${expr} AS v, s.player_id, p.name, SUM(s.gp) AS gp, COUNT(DISTINCT s.season) AS seasons, p.retired
      FROM player_season_stats s JOIN player p ON p.id = s.player_id
-     WHERE s.source = 'sim' AND s.competition_id <= 6 GROUP BY s.player_id ORDER BY v DESC LIMIT 10`,
+     WHERE s.source = 'sim' AND (s.competition_id <= 6 OR s.competition_id = 14) GROUP BY s.player_id ORDER BY v DESC LIMIT 10`,
   );
   return {
     game: {
@@ -232,12 +233,14 @@ export function scoutPlayer(db: Db, playerId: number, clubId: number): MarketRes
   const est = Math.max(p.ovr, Math.round(p.potential + (rng.next() + rng.next() - 1) * noise));
   transaction(db, () => {
     db.exec('UPDATE club SET cash = cash - ? WHERE id = ?', [SCOUT_COST, clubId]);
-    db.exec('UPDATE player SET potential_est = ? WHERE id = ?', [est, playerId]);
+    db.exec('UPDATE player SET potential_est = ?, traits_known = MAX(traits_known, 1) WHERE id = ?', [est, playerId]);
     db.exec('INSERT OR REPLACE INTO scouted (player_id, season, potential) VALUES (?,?,?)', [playerId, u.game_season, est]);
     db.exec('INSERT OR IGNORE INTO watch (player_id, added_season) VALUES (?,?)', [playerId, u.game_season]);
     bumpRevision(db);
   });
-  return { ok: true, message: `Informe de los ojeadores: ${p.name} tiene un potencial de ${est} (margen ±${Math.ceil(noise)}).` };
+  // v0.20: el informe también cuenta un rasgo de su carácter (si tiene).
+  const tr = parseTraits(db.rows<{ t: string | null }>('SELECT traits AS t FROM player WHERE id = ?', [playerId])[0]?.t)[0];
+  return { ok: true, message: `Informe de los ojeadores: ${p.name} tiene un potencial de ${est} (margen ±${Math.ceil(noise)}).${tr ? ` Carácter: ${TRAIT_INFO[tr].label.toLowerCase()}.` : ' No le ven nada especial en el carácter.'}` };
 }
 
 /** Llevarse a un juvenil de la cantera de otro club pagando la compensación por formación. */

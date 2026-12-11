@@ -141,8 +141,8 @@ export function evolveWorld(db: Db, oldSeason: number, newSeason: number, seed: 
   const po = new Set(db.rows<{ high_id: number; low_id: number }>('SELECT high_id, low_id FROM playoff_series WHERE season = ? AND competition_id = 1 AND round = 1', [oldSeason]).flatMap((s) => [s.high_id, s.low_id]));
   for (const c of db.rows<{ id: number; reputation: number; competition_id: number | null; short: string; name: string; base_name: string | null; fans: number; country: string }>('SELECT id, reputation, competition_id, short, name, base_name, fans, country FROM club')) {
     let d = (60 - c.reputation) * 0.03;
-    if (champs.some((x) => x.champion_id === c.id && x.competition_id <= 6)) d += 3;
-    else if (champs.some((x) => x.runner_up_id === c.id && x.competition_id <= 6)) d += 2;
+    if (champs.some((x) => x.champion_id === c.id && (x.competition_id <= 6 || x.competition_id === 14))) d += 3;
+    else if (champs.some((x) => x.runner_up_id === c.id && (x.competition_id <= 6 || x.competition_id === 14))) d += 2;
     if (po.has(c.id)) d += 1;
     const rep = Math.max(20, Math.min(99, Math.round(c.reputation + d)));
     // Afición: vuelve un 20 % hacia la reputación.

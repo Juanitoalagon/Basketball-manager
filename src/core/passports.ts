@@ -17,6 +17,7 @@
  */
 import { type Db, getSetting, setSetting } from './schema';
 import { cupoOf } from './names';
+import { qualifierWindow, summerTournament } from './nationals';
 import { addNews } from './market';
 import { Rng, mixSeed } from './rng';
 
@@ -58,11 +59,16 @@ function spanishSeasons(db: Db, pid: number): number {
     [pid],
   )[0]!.n;
 }
-function eligible(db: Db, p: P, n: Nation, season: number): string | null {
+/**
+ * v0.20: con menos de 22 años no se puede pedir; una selección sí puede ofrecérselo desde los 20 si ya tiene 3 puntos
+ * más de la media que pide (las federaciones se adelantan con los jóvenes que destacan).
+ */
+function eligible(db: Db, p: P, n: Nation, season: number, viaOffer = false): string | null {
   if (cupoOf(p.nationality) !== 'EXT') return 'Ya no es extracomunitario.';
   if (reg(db)[p.id]) return 'Ya tiene un pasaporte conseguido en la partida.';
   const age = season - p.birth_year;
-  if (age < 22 || age > 32) return 'Solo se nacionaliza a jugadores de 22 a 32 años.';
+  const young = viaOffer && age >= 20 && age < 22 && p.ovr >= n.min + 3;
+  if ((age < 22 && !young) || age > 32) return age < 22 ? 'Con menos de 22 años no se puede pedir.' : 'Solo se nacionaliza a jugadores de 22 a 32 años.';
   if (taken(db).has(n.code)) return `${n.name} ya tiene a su nacionalizado.`;
   if (p.ovr < n.min) return `${n.name} solo nacionaliza a jugadores de ${n.min} o más de media.`;
   if (n.residence && spanishSeasons(db, p.id) < 2) return 'España pide haber jugado al menos 2 temporadas en clubes españoles.';
@@ -83,8 +89,9 @@ export function passportInfo(db: Db, pid: number) {
   const pending = reqs(db).find((r) => r.pid === pid) ?? null;
   const offer = offers(db).filter((o) => o.pid === pid).map((o) => ({ code: o.code, name: NATIONS.find((n) => n.code === o.code)?.name ?? o.code }));
   const ext = cupoOf(p.nationality) === 'EXT';
-  const options = ext && !has ? NATIONS.map((n) => ({ code: n.code, name: n.name, why: eligible(db, p, n, u.s), chance: chanceOf(p.ovr, n) })) : [];
-  return { has, ext, pending: pending ? NATIONS.find((n) => n.code === pending.code)?.name ?? pending.code : null, offers: offer, options, cost: PASSPORT_COST };
+  const young = u.s - p.birth_year < 22;
+  const options = ext && !has && !young ? NATIONS.map((n) => ({ code: n.code, name: n.name, why: eligible(db, p, n, u.s), chance: chanceOf(p.ovr, n) })) : [];
+  return { has, ext, young, pending: pending ? NATIONS.find((n) => n.code === pending.code)?.name ?? pending.code : null, offers: offer, options, cost: PASSPORT_COST };
 }
 
 export function requestPassport(db: Db, clubId: number, pid: number, code: string): { ok: boolean; message: string } {
@@ -151,6 +158,8 @@ export function fibaWindow(db: Db, season: number, tag: string, seed: number, us
     }
     if (mine.length && userClub) addNews(db, 'club', `Parón de selecciones (${label}): ${mine.join(', ')} ${mine.length === 1 ? 'se va' : 'se van'} con su selección.`, userClub);
   }
+  // v0.20: partidos de las selecciones (clasificación en los parones; torneo en verano si toca).
+  ev.push(...(tag === 'verano' ? summerTournament(db, season, seed, userClub) : qualifierWindow(db, season, tag, seed, userClub)));
   // Solicitudes pendientes.
   for (const q of reqs(db)) {
     const p = playerRow(db, q.pid, season);
@@ -172,7 +181,7 @@ export function fibaWindow(db: Db, season: number, tag: string, seed: number, us
       'SELECT p.id, p.name, p.nationality, p.birth_year, p.club_id, a.ovr FROM player p JOIN player_attributes a ON a.player_id = p.id AND a.season = ? WHERE p.retired = 0 AND p.club_id IS NOT NULL AND a.ovr >= ? ORDER BY a.ovr DESC LIMIT 60',
       [season, n.min],
     );
-    const best = pool.find((p) => !eligible(db, p, n, season) && !off.some((o) => o.pid === p.id));
+    const best = pool.find((p) => !eligible(db, p, n, season, true) && !off.some((o) => o.pid === p.id));
     if (!best) continue;
     if (best.club_id === userClub) {
       off.push({ pid: best.id, code: n.code, season });

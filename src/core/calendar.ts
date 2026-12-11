@@ -8,6 +8,7 @@
  *  - Playoffs ACB: desde el martes siguiente a la última jornada, un partido cada dos días.
  */
 import { type Db, getSetting, setSetting } from './schema';
+import { NBAE, NBAE_START } from './nbaeurope';
 
 export type SlotKind = 'liga' | 'euro' | 'copa' | 'euroko' | 'playoffs' | 'fiba';
 export interface Slot { day: number; date: string; kind: SlotKind; round: number }
@@ -156,12 +157,17 @@ function calendarV3(season: number): SeasonCalendar {
   [15, 16, 18, 19, 21, 22].forEach((w, i) => add(D(w, TUE), 'euro', i + 7, { comp: 6, part: 'g2', round: i + 7, game: 0 }));
   const bclKo: Date[][] = [[D(12, TUE), D(13, TUE), D(14, TUE)], [D(24, TUE), D(25, TUE), D(26, TUE)], [D(32, -1)], [D(32, SUN)]];
   const ko: Record<number, Date[][]> = { 4: elKo, 5: ecKo, 6: bclKo };
+  // v0.21: NBA Europe (desde 2030): 30 jornadas en los días de la EuroLeague, cuartos al mejor de 5 y Final Four.
+  if (season >= NBAE_START) {
+    elDays.slice(0, 30).forEach((d, i) => add(d, 'euro', i + 1, { comp: NBAE, part: 'g', round: i + 1, game: 0 }));
+    ko[NBAE] = [elKo[2]!, elKo[3]!, elKo[4]!];
+  }
   for (const [comp, rounds] of Object.entries(ko)) rounds.forEach((days, k) => days.forEach((d, g) => add(d, 'euroko', k + 1, { comp: Number(comp), part: 'ko', round: k + 1, game: g })));
   const raw = [...byDate.values()].sort((a, b) => a.date.getTime() - b.date.getTime());
   const slots = raw.map((s, i) => ({ day: i + 1, date: iso(s.date), kind: s.kind, round: s.round }));
   const pick = (k: SlotKind) => slots.filter((s) => s.kind === k).sort((a, b) => a.round - b.round).map((s) => s.day);
   const v3: Record<number, EuroDays> = {};
-  for (const comp of [4, 5, 6]) {
+  for (const comp of season >= NBAE_START ? [4, 5, 6, NBAE] : [4, 5, 6]) {
     const e: EuroDays = { groups: [0], groups2: [], ko: [] };
     raw.forEach((s, i) => {
       for (const t of s.tags) {

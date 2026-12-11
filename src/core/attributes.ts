@@ -223,15 +223,60 @@ export function generatePlayer(rng: Rng, opts: { pos: Pos; quality: number; age:
 }
 
 /** Evolución anual provisional (la fase 10 la sustituirá por entrenamiento, minutos e instalaciones). */
-export function developAttrs(rng: Rng, a: Attrs, age: number, ovr: number, potential: number, longevity = 0): Attrs {
+/**
+ * v0.20: evolución anual más realista (curvas de edad de la NBA: pico medio hacia los 26-27 años, mejora más rápida a
+ * los 19-20 y otro salto a los 23-25; caída más rápida a los 29-31 y de nuevo a los 36-38; más minutos, más mejora).
+ * Cada grupo de atributos madura y envejece a su ritmo: lo atlético llega antes y es lo primero que se va; el tiro y la
+ * lectura de juego siguen mejorando más tarde y aguantan mucho más.
+ *   mejora = margen hasta el potencial × ritmo(edad) × forma del año × minutos × profesionalidad
+ *   forma del año = 1 + 0,45·N(0,1) (entre 0 y 2,2), y un 4 % de «saltos» (+1) hasta los 24 años
+ *   minutos (hasta 25 años) = 0,7 + 0,6 · min(1, minutos por partido / 26)
+ */
+type AgeGroup = 'atl' | 'fue' | 'hab' | 'tir' | 'cer' | 'def';
+const AGE_GROUP: Record<AttrKey, AgeGroup> = {
+  spd: 'atl', agi: 'atl', jmp: 'atl', str: 'fue', sta: 'fue',
+  drive: 'hab', fin: 'hab', hdl: 'hab', cre: 'hab', post: 'hab', oreb: 'hab',
+  sht2: 'tir', sht3: 'tir', ft: 'tir', offb: 'tir',
+  vis: 'cer', pas: 'cer', iq: 'cer', lead: 'cer', cons: 'cer', hlpd: 'cer', ant: 'cer', exp: 'cer', clutch: 'cer', disc: 'cer',
+  perd: 'def', intd: 'def', stl: 'def', blk: 'def', dreb: 'def', pnr: 'def', intim: 'def',
+};
+/** Hasta qué edad mejora cada grupo y desde qué edad baja (y cuánto por año de más, con tope). */
+export const AGE_CURVE: Record<AgeGroup, { peak: number; from: number; rate: number; cap: number }> = {
+  atl: { peak: 24, from: 28, rate: 0.7, cap: 4.5 },
+  fue: { peak: 27, from: 31, rate: 0.5, cap: 3 },
+  hab: { peak: 27, from: 30, rate: 0.4, cap: 3 },
+  def: { peak: 27, from: 30, rate: 0.5, cap: 3.5 },
+  tir: { peak: 29, from: 33, rate: 0.3, cap: 2 },
+  cer: { peak: 31, from: 34, rate: 0.3, cap: 2 },
+};
+export const growthRate = (age: number) => (age <= 18 ? 0.3 : age <= 20 ? 0.34 : age <= 22 ? 0.26 : age <= 25 ? 0.3 : age <= 26 ? 0.25 : age <= 27 ? 0.2 : 0);
+
+export function developAttrs(rng: Rng, a: Attrs, age: number, ovr: number, potential: number, longevity = 0, opts: { mpg?: number | null; work?: number; bloom?: boolean } = {}): Attrs {
   const room = Math.max(0, potential - ovr);
   // v0.19: los longevos notan la edad más tarde (edad para el declive = edad − longevidad, sin bajar de 29).
   const ageD = age > 29 ? Math.max(29, age - Math.max(0, longevity)) : age;
-  const base = age <= 21 ? room * 0.3 : age <= 24 ? room * 0.25 : age <= 27 ? room * 0.2 : ageD <= 29 ? 0 : ageD <= 32 ? -1.5 : -3.5;
+  let form = Math.max(0, Math.min(2.2, 1 + 0.45 * gauss(rng)));
+  if (age <= 24 && rng.chance(0.04)) form += 1;
+  const mins = age > 25 ? 1 : opts.mpg === undefined || opts.mpg === null ? 0.85 : 0.7 + 0.6 * Math.min(1, opts.mpg / 26);
+  // v0.20: en una explosión tardía mejora el 60 % de su margen nuevo (con una forma del año de al menos 0,8).
+  const grow = opts.bloom ? room * 0.6 * Math.max(0.8, form) : room * growthRate(age) * form * mins * (opts.work ?? 1);
+  // Reparto de la mejora: los grupos que aún no han llegado a su pico se llevan más (lo atlético, de joven).
+  const w = {} as Record<AttrKey, number>;
+  let sw = 0;
+  for (const d of ATTRS) {
+    const g = AGE_CURVE[AGE_GROUP[d.key]];
+    const v = age <= g.peak ? (AGE_GROUP[d.key] === 'atl' && age <= 21 ? 1.3 : 1) : 0.25;
+    w[d.key] = v;
+    sw += v;
+  }
+  const norm = ATTRS.length / sw;
+  // Los que fueron muy buenos envejecen algo más despacio (estudio de Vaci y otros, 2019).
+  const slow = ovr >= 72 ? 0.85 : 1;
   const out = {} as Attrs;
   for (const d of ATTRS) {
-    let delta = base + gauss(rng) * 1.5;
-    if (d.group === 'fis' && ageD >= 28) delta -= (ageD - 27) * 0.6;
+    const g = AGE_CURVE[AGE_GROUP[d.key]];
+    let delta = grow * w[d.key] * norm + gauss(rng) * 1.2;
+    if (ageD >= g.from) delta -= Math.min(g.cap, g.rate * (ageD - g.from + 1)) * slow;
     if (d.key === 'exp') delta = 4 + rng.int(0, 3);
     if (d.key === 'iq' && age <= 30) delta = Math.max(delta, 1);
     out[d.key] = clamp(a[d.key] + delta);

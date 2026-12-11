@@ -8,6 +8,7 @@
  *  - Copa del Rey: los 8 primeros de la ACB al acabar la jornada 17; cuartos el día 18, semifinales el 19 y final el 20.
  *  - Playoffs ACB: desde el día 35.
  */
+import { ACADEMY_LABEL, academyCost, applyLocalFormation, assignAcademies, ncaaOffers, ncaaSchools, newYouth, saveNcaaOffers, sendToNcaa, YOUTH_LEAVE_AGE } from './academy';
 import { type StyleKey, STYLE_ATTRS, clubStyleAttrs } from './style';
 import type { Tactics } from './engine';
 import { ATTRS, type AttrKey, type Attrs, POSITIONS, generatePlayer, overall, type Pos } from './attributes';
@@ -45,7 +46,10 @@ export function cupoAllowsIn(db: Db, clubId: number, nationality: string): strin
   if (!isSpanishClub(db, clubId)) return null;
   const c = cupoCounts(db, clubId);
   const user = db.rows<{ u: number | null }>('SELECT user_club_id AS u FROM universe')[0]?.u ?? null;
-  if (cupoOf(nationality) === 'EXT' && clubId !== user && c.EXT >= CUPO_RULES.maxExt + 1) return 'Ya tiene suficientes extracomunitarios.';
+  // v0.21: en la ACB solo se convocan 2, pero quien juega la EuroLeague o NBA Europe (sin límite allí) tiene más en la
+  // plantilla, como en la realidad: la IA llega a 5; el resto de clubes, a 3. Tu club decide sin tope.
+  const big = db.rows("SELECT 1 FROM comp_group WHERE club_id = ? AND competition_id IN (4, 14) AND season = (SELECT game_season FROM universe)", [clubId]).length > 0;
+  if (cupoOf(nationality) === 'EXT' && clubId !== user && c.EXT >= CUPO_RULES.maxExt + (big ? 3 : 1)) return 'Ya tiene suficientes extracomunitarios.';
   return null;
 }
 /**
@@ -135,11 +139,13 @@ export function setupWorld(db: Db): void {
   }
   // Ligas extranjeras, NBA y NCAA (simulación rápida).
   setupLeagues(db);
-  // Cantera inicial de los clubes españoles.
+  // Cantera inicial de los clubes españoles (v0.20: de 15 a 19 años, según el nivel de su cantera).
+  assignAcademies(db);
   if (!db.rows<{ n: number }>('SELECT COUNT(*) AS n FROM player WHERE youth > 0')[0]!.n) {
     const rng = new Rng(mixSeed(u.seed, 991));
-    for (const c of db.rows<{ id: number; scouting: number; competition_id: number }>("SELECT id, scouting, competition_id FROM club WHERE country = 'ES'")) {
-      for (let k = 0; k < 3; k++) addYouth(db, rng, c.id, c.competition_id ?? 2, c.scouting, u.game_season);
+    for (const c of db.rows<{ id: number; scouting: number; competition_id: number; academy: number }>("SELECT id, scouting, competition_id, academy FROM club WHERE country = 'ES'")) {
+      const n = 2 + Math.ceil((c.academy || 2) / 2);
+      for (let k = 0; k < n; k++) addYouth(db, rng, c.id, c.competition_id ?? 2, c.scouting, u.game_season, rng.int(15, 19));
     }
   }
 }
@@ -339,18 +345,14 @@ export function aiFillNeeds(db: Db, season: number, userClub: number | null, rng
 /** Ruido del potencial estimado según el nivel de los ojeadores (1-5): de ±8 a ±2 puntos. */
 export const scoutNoise = (level: number) => 9.5 - level * 1.5;
 
-export function addYouth(db: Db, rng: Rng, clubId: number, tier: number, scouting: number, season: number): number {
+export function addYouth(db: Db, rng: Rng, clubId: number, tier: number, scouting: number, season: number, age?: number): number {
   const used = new Set<string>();
-  const nat = rng.chance(0.85) ? 'ES' : pickNationality(rng);
-  const age = rng.int(16, 17);
-  const p = generatePlayer(rng, { pos: rng.pick(POSITIONS), quality: (tier === 1 ? 40 : 36) + rng.next() * 8, age, season, nationality: nat, name: makeName(rng, nat, used) });
-  // v0.10: la mayoría llegan a jugador de Primera FEB o de banquillo ACB (potencial ~57); un 6 % son joyas (+13).
-  const g = rng.next() + rng.next() + rng.next() - 1.5;
-  const gem = rng.chance(0.06) ? 13 : 0;
-  p.potential = Math.max(p.ovr + 6, Math.min(88, Math.round(55 + (tier === 1 ? 3 : 0) + g * 12 + gem)));
+  // v0.20: según el nivel de la cantera del club (ver academy.ts).
+  const level = db.rows<{ a: number }>('SELECT academy AS a FROM club WHERE id = ?', [clubId])[0]?.a ?? 2;
+  const p = newYouth(rng, { level, tier, season, age, nameOf: (nat) => makeName(rng, nat, used) });
   p.potentialEst = Math.max(p.ovr, Math.round(p.potential + (rng.next() + rng.next() - 1) * scoutNoise(scouting)));
   const id = insertPlayer(db, p, null, null, season);
-  db.exec('UPDATE player SET youth = ? WHERE id = ?', [clubId, id]);
+  db.exec('UPDATE player SET youth = ?, youth_since = ? WHERE id = ?', [clubId, season - (age !== undefined ? Math.max(0, age - 15) : 0), id]);
   return id;
 }
 
@@ -382,22 +384,77 @@ export function releaseYouth(db: Db, playerId: number, clubId: number): MarketRe
   return { ok: true, message: `${p.name} deja la cantera y queda libre.` };
 }
 
-/** En cada pretemporada: nuevos juveniles y decisión sobre los que cumplen 19. */
+/**
+ * En cada pretemporada (v0.20): nuevos juveniles según el nivel de la cantera, becas NCAA, jugadores de formación local
+ * y decisión sobre los que cumplen 20 (ver academy.ts).
+ */
 export function youthOffseason(db: Db, season: number, userClub: number | null, rng: Rng, events: string[]) {
-  for (const c of db.rows<{ id: number; scouting: number; competition_id: number | null }>("SELECT id, scouting, competition_id FROM club WHERE country = 'ES'")) {
-    for (let k = 0; k < (c.id === userClub ? 3 : rng.int(1, 2)); k++) addYouth(db, rng, c.id, c.competition_id ?? 2, c.scouting, season);
-    for (const y of db.rows<{ id: number; name: string; birth_year: number; potential_est: number }>('SELECT id, name, birth_year, potential_est FROM player WHERE youth = ? AND retired = 0', [c.id])) {
-      if (season - y.birth_year < 19) continue;
-      if (c.id === userClub) {
-        db.exec('UPDATE player SET youth = 0 WHERE id = ?', [y.id]);
-        events.push(`${y.name} cumple 19 años sin subir al primer equipo y deja tu cantera.`);
-      } else if (y.potential_est >= 66 && db.rows<{ n: number }>('SELECT COUNT(*) AS n FROM player WHERE club_id = ? AND retired = 0', [c.id])[0]!.n < 14) {
-        // La IA solo sube a los que prometen de verdad (potencial estimado 66 o más) y si tiene sitio.
-        db.exec('UPDATE player SET youth = 0, club_id = ? WHERE id = ?', [c.id, y.id]);
-        db.exec('INSERT OR REPLACE INTO contract (player_id, club_id, salary, until) VALUES (?,?,?,?)', [y.id, c.id, rookieSalaryOf(db, y.id, season), season + 2]);
-      } else db.exec('UPDATE player SET youth = 0 WHERE id = ?', [y.id]);
+  const schools = ncaaSchools(db);
+  // Becas ofrecidas el verano pasado a los tuyos: si siguen en la cantera, se van.
+  const pending = ncaaOffers(db);
+  for (const o of pending) {
+    const y = db.rows<{ name: string; youth: number }>('SELECT name, youth FROM player WHERE id = ? AND retired = 0', [o.pid])[0];
+    const sc = schools.find((x) => x.name === o.school) ?? schools[0];
+    if (y && y.youth > 0 && sc) {
+      sendToNcaa(db, o.pid, sc.id);
+      events.push(`${y.name} deja tu cantera y se marcha a la NCAA (${sc.name}).`);
     }
   }
+  const offers: { pid: number; season: number; school: string }[] = [];
+  for (const c of db.rows<{ id: number; scouting: number; competition_id: number | null; academy: number }>("SELECT id, scouting, competition_id, academy FROM club WHERE country = 'ES'")) {
+    const lv = c.academy || 2;
+    const n = c.id === userClub ? 1 + Math.ceil(lv / 2) : rng.int(1, 1 + Math.floor(lv / 2));
+    for (let k = 0; k < n; k++) addYouth(db, rng, c.id, c.competition_id ?? 2, c.scouting, season);
+    for (const y of db.rows<{ id: number; name: string; birth_year: number; potential_est: number; potential: number; nationality: string }>('SELECT id, name, birth_year, potential_est, potential, nationality FROM player WHERE youth = ? AND retired = 0', [c.id])) {
+      const age = season - y.birth_year;
+      // Becas NCAA a los 18.
+      if (age === 18 && schools.length && cupoOf(y.nationality) === 'NAC') {
+        const school = rng.pick(schools);
+        if (c.id === userClub) {
+          if (y.potential_est >= 60 && rng.chance(0.3)) {
+            offers.push({ pid: y.id, season, school: school.name });
+            events.push(`${y.name} tiene una beca de ${school.name} (NCAA). Si no lo subes al primer equipo antes del verano, se irá.`);
+            addNews(db, 'cantera', `🎓 ${y.name} recibe una beca de ${school.name} (NCAA): se irá el verano que viene si no lo subes al primer equipo.`, userClub, y.id, { type: 'player', id: y.id });
+          }
+        } else if (y.potential >= 58 && rng.chance(0.12)) {
+          sendToNcaa(db, y.id, school.id);
+          continue;
+        }
+      }
+      if (age < YOUTH_LEAVE_AGE) continue;
+      if (c.id === userClub) {
+        db.exec('UPDATE player SET youth = 0 WHERE id = ?', [y.id]);
+        events.push(`${y.name} cumple ${YOUTH_LEAVE_AGE} años sin subir al primer equipo y deja tu cantera.`);
+      } else if (y.potential_est >= 64 && db.rows<{ n: number }>('SELECT COUNT(*) AS n FROM player WHERE club_id = ? AND retired = 0', [c.id])[0]!.n < 14) {
+        // La IA solo sube a los que prometen de verdad (potencial estimado 64 o más) y si tiene sitio.
+        db.exec('UPDATE player SET youth = 0, club_id = ? WHERE id = ?', [c.id, y.id]);
+        db.exec('INSERT OR REPLACE INTO contract (player_id, club_id, salary, until) VALUES (?,?,?,?)', [y.id, c.id, rookieSalaryOf(db, y.id, season), season + 2]);
+      } else if (y.potential >= 58) db.exec('UPDATE player SET youth = 0 WHERE id = ?', [y.id]);
+      // Los que no llegan se van a categorías que no simulamos (EBA, Liga U, ligas autonómicas).
+      else {
+        db.exec('UPDATE player SET youth = 0, retired = 1 WHERE id = ?', [y.id]);
+        db.exec('DELETE FROM player_attributes WHERE player_id = ? AND season = ?', [y.id, season]);
+      }
+    }
+  }
+  saveNcaaOffers(db, offers);
+  const formed = applyLocalFormation(db, season);
+  const mine = userClub ? new Set(db.rows<{ name: string }>('SELECT name FROM player WHERE (club_id = ? OR youth = ?) AND retired = 0', [userClub, userClub]).map((r) => r.name)) : new Set<string>();
+  for (const f of formed) if (mine.has(f)) events.push(`${f} ya cuenta como jugador de formación local (3 temporadas formándose en España).`);
+}
+
+/** Mejorar la cantera (más y mejores juveniles, más captación internacional). */
+export function upgradeAcademy(db: Db, clubId: number): MarketResult {
+  const c = db.rows<{ cash: number; academy: number }>('SELECT cash, academy FROM club WHERE id = ?', [clubId])[0]!;
+  const lv = c.academy || 2;
+  if (lv >= 5) return { ok: false, message: 'La cantera ya es de élite.' };
+  const cost = academyCost(lv);
+  if (c.cash < cost) return { ok: false, message: `Hace falta ${Math.round(cost / 1000)} mil € de caja.` };
+  transaction(db, () => {
+    db.exec('UPDATE club SET cash = cash - ?, academy = ? WHERE id = ?', [cost, lv + 1, clubId]);
+    bumpRevision(db);
+  });
+  return { ok: true, message: `Cantera mejorada: ${ACADEMY_LABEL[lv + 1]!.toLowerCase()} (nivel ${lv + 1}).` };
 }
 
 /** Mejorar instalaciones (más desarrollo) u ojeadores (mejor estimación del potencial). */

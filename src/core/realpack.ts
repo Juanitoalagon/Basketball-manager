@@ -12,9 +12,13 @@
  * v0.11: la media del paquete ya está en la escala del juego (antes se restaban 2 puntos).
  */
 import { assignLongevity } from './longevity';
+import { assignTraits } from './personality';
+import { REAL_YOUTH } from '../data/youth2026';
+import { LIGAU, LIGAU_KNOWN, LIGAU_SOURCE } from '../data/ligau2026';
+import { assignAcademies } from './academy';
 import { ATTRS, ATTR_KEYS, PROFILE, type AttrKey, type Attrs, type NewPlayer, type Pos, generatePlayer, makePotential, overall, overallFit } from './attributes';
 import { cupoOf } from './names';
-import { Rng } from './rng';
+import { Rng, mixSeed } from './rng';
 import { type Db, getSetting, setSetting } from './schema';
 import { insertPlayer, freeNumber } from './season';
 import { ACB_ROSTERS, ACB_ROW_SOURCES, ACB_SOURCE, USER_TWEAKS, USER_TWEAKS_V016, type RealProf, type RealRow } from '../data/acb2026';
@@ -236,6 +240,99 @@ void Rng;
  * añade los agentes libres reales nuevos que falten (los gemelos Díaz Graham) y pone la nacionalidad española,
  * con su fuente, a Aday Mara y Baba Miller (estaba estimada).
  */
+/**
+ * v0.21: perlas reales de las canteras (ver data/youth2026.ts). Se añaden una vez, como juveniles de su club, si la
+ * partida tiene las plantillas reales y aún no ha pasado la temporada 2027-28.
+ */
+export function addRealYouth(db: Db): void {
+  if (getSetting(db, 'datafix.v021youth')) return;
+  const u = db.rows<{ s: number; seed: number }>('SELECT game_season AS s, seed FROM universe')[0];
+  if (!u) return;
+  setSetting(db, 'datafix.v021youth', '1');
+  if (u.s > 2027 || !db.rows("SELECT 1 FROM player WHERE origin = 'real' LIMIT 1").length) return;
+  const rng = new Rng(mixSeed(u.seed, 21021));
+  for (const [name, short, pos, by, h, nat, since, src] of REAL_YOUTH) {
+    if (db.rows('SELECT 1 FROM player WHERE name = ?', [name]).length) continue;
+    const club = db.rows<{ id: number; academy: number }>("SELECT id, academy FROM club WHERE short = ? AND country = 'ES'", [short])[0];
+    if (!club) continue;
+    const age = u.s - by;
+    // Perlas: nivel algo por encima de su edad y potencial alto (estimado).
+    const np = generatePlayer(rng, { pos, quality: 36 + 3.2 * (age - 15) + 6, age, season: u.s, nationality: nat, name });
+    if (h > 0) np.heightCm = h;
+    np.birthYear = by;
+    np.ovr = overall(np.attrs, pos, np.heightCm);
+    np.potential = Math.min(92, Math.max(np.ovr + 12, 78 + rng.int(0, 8)));
+    np.potentialEst = np.potential + rng.int(-3, 3);
+    const pid = insertPlayer(db, np, null, null, u.s);
+    db.exec("UPDATE player SET youth = ?, youth_since = ?, origin = 'real', ext_ids = ?, estimated = ? WHERE id = ?", [
+      club.id, since, JSON.stringify({ fuente: src, cupo: cupoOf(nat), stats: 0 }), JSON.stringify(['media', 'atributos', 'potencial', 'peso', 'envergadura', 'mano', ...(h > 0 ? [] : ['altura']), 'dorsal']), pid,
+    ]);
+  }
+}
+
+const norm = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+/** Puesto estimado por sus números (si la fuente no lo da). */
+function posFromStats(reb: number, ast: number, blk: number): Pos {
+  if (blk >= 1.2 || reb >= 7.5) return 'C';
+  if (reb >= 5.5) return 'PF';
+  if (ast >= 4.5) return 'PG';
+  if (ast >= 2.8) return 'SG';
+  return 'SF';
+}
+/**
+ * v0.22: los jugadores de la Liga U (ver data/ligau2026.ts) como juveniles de su club. Los que ya están en el juego
+ * (por ejemplo Matija Lukic, Pau Torrens o Pablo Mera) no se duplican. Media ≈ 44 + 0,55 × valoración en la Liga U;
+ * potencial = media + 2,5 por año por debajo de 21 (mínimo 6) + 0,25 × valoración, como mucho 90. Los atributos siguen
+ * sus números (triples, rebotes, asistencias, robos y tapones). Todo lo que no da la fuente queda marcado como estimado.
+ */
+export function addLigaU(db: Db): void {
+  if (getSetting(db, 'datafix.v022ligau')) return;
+  const u = db.rows<{ s: number; seed: number }>('SELECT game_season AS s, seed FROM universe')[0];
+  if (!u) return;
+  setSetting(db, 'datafix.v022ligau', '1');
+  if (u.s > 2027 || !db.rows("SELECT 1 FROM player WHERE origin = 'real' LIMIT 1").length) return;
+  const have = new Set(db.rows<{ name: string }>("SELECT name FROM player WHERE origin = 'real'").map((r) => norm(r.name)));
+  const rng = new Rng(mixSeed(u.seed, 22022));
+  for (const [name, short, gp, pts, reb, ast, stl, blk, tov, val, t3] of LIGAU) {
+    const t = norm(name).split(/\s+/);
+    if (have.has(norm(name)) || have.has(`${t[0]} ${t[1]}`) || have.has(`${t[0]} ${t[t.length - 1]}`)) continue;
+    const club = db.rows<{ id: number }>("SELECT id FROM club WHERE short = ? AND country = 'ES'", [short])[0];
+    if (!club) continue;
+    const k = LIGAU_KNOWN[name];
+    const by = k?.by ?? u.s - 18;
+    const age = u.s - by;
+    const pos = k?.pos ?? posFromStats(reb, ast, blk);
+    // Nacionalidad estimada (sin fuente): dos apellidos al estilo español → España; si no, comunitario genérico.
+    const nat = k?.nat ?? (t.length >= 3 && !t.some((w) => /(ou|kh|dj|kp|gb|yi|sz|ws)/.test(w)) ? 'ES' : 'UE');
+    const ovr0 = Math.round(44 + 0.55 * val);
+    const np = generatePlayer(rng, { pos, quality: ovr0, age, season: u.s, nationality: nat, name });
+    if (k?.h) np.heightCm = k.h;
+    np.birthYear = by;
+    const a = np.attrs;
+    const bump = (key: AttrKey, d: number) => { a[key] = Math.max(1, Math.min(99, Math.round(a[key] + d))); };
+    if (t3 > 0) bump('sht3', Math.max(-8, Math.min(8, (t3 - 32) * 0.4)));
+    bump('pas', (ast - 2) * 2); bump('vis', (ast - 2) * 1.5);
+    bump('dreb', (reb - 4) * 1.5); bump('oreb', (reb - 4) * 1);
+    bump('stl', (stl - 1) * 4); bump('blk', (blk - 0.4) * 5); bump('hdl', -(tov - 2) * 1.5);
+    // La media sigue a su rendimiento: se ajustan todos los atributos (salvo la experiencia) hasta acercarla al objetivo.
+    for (let it = 0; it < 4; it++) {
+      const d = ovr0 - overall(a, pos, np.heightCm);
+      if (Math.abs(d) < 0.5) break;
+      for (const key of ATTR_KEYS) if (key !== 'exp') a[key] = Math.max(1, Math.min(99, Math.round(a[key] + d)));
+    }
+    np.ovr = overall(a, pos, np.heightCm);
+    np.potential = Math.min(90, Math.round(np.ovr + Math.max(6, (21 - age) * 2.5) + 0.25 * val));
+    np.potentialEst = Math.max(np.ovr, np.potential + rng.int(-3, 3));
+    const pid = insertPlayer(db, np, null, null, u.s);
+    const est = ['media', 'atributos', 'potencial', 'peso', 'envergadura', 'mano', 'dorsal', ...(k?.by ? [] : ['edad']), ...(k?.pos ? [] : ['puesto']), ...(k?.h ? [] : ['altura']), ...(k?.nat ? [] : ['nacionalidad'])];
+    const line = `${gp} partidos: ${pts} pts, ${reb} reb, ${ast} ast, ${val} de valoración`;
+    db.exec("UPDATE player SET youth = ?, youth_since = ?, origin = 'real', ext_ids = ?, estimated = ? WHERE id = ?", [
+      club.id, u.s - 2, JSON.stringify({ fuente: `${LIGAU_SOURCE}: ${line}${k ? `; ${k.src}` : ''}`, cupo: cupoOf(nat), stats: 0 }), JSON.stringify(est), pid,
+    ]);
+    have.add(norm(name));
+  }
+}
+
 export function applyDataFixes(db: Db): void {
   applyUserTweaks(db);
   recomputeOvrV018(db);
@@ -243,6 +340,11 @@ export function applyDataFixes(db: Db): void {
   recomputeOvrV018(db, 'datafix.v019ovr');
   const uu = db.rows<{ s: number }>('SELECT game_season AS s FROM universe')[0];
   if (uu) assignLongevity(db, uu.s);
+  // v0.20: personalidad y nivel de las canteras en las partidas que aún no los tienen.
+  assignTraits(db);
+  assignAcademies(db);
+  addRealYouth(db);
+  addLigaU(db);
   if (getSetting(db, 'datafix.v014')) return;
   const u = db.rows<{ s: number; seed: number }>('SELECT game_season AS s, seed FROM universe')[0];
   if (!u) return;

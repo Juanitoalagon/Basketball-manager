@@ -10,6 +10,7 @@
  */
 import type { Db } from './schema';
 import { sponsorIncome } from './sponsors';
+import { clubMarketing } from './marketing';
 import { arenaOf, gateAdjust, staffExtraCost, staffOf } from './organization';
 
 const clamp = (x: number, a: number, b: number) => Math.max(a, Math.min(b, x));
@@ -53,11 +54,13 @@ export function creditGate(db: Db, season: number, homeId: number, awayId: numbe
 }
 
 /** Patrocinio y gastos fijos de la temporada (se cobran y pagan al cerrarla). */
-export function seasonIncome(db: Db, clubId: number, season: number, base: number): { sponsor: number; costs: number; winPct: number } {
+export function seasonIncome(db: Db, clubId: number, season: number, base: number): { sponsor: number; merch: number; costs: number; winPct: number } {
   const wp = winPct(db, clubId, season);
-  if (base <= 0) return { sponsor: 0, costs: 0, winPct: wp };
+  if (base <= 0) return { sponsor: 0, merch: 0, costs: 0, winPct: wp };
   // Gastos fijos: un 26 % del presupuesto más el cuerpo técnico (v0.10).
   // v0.17: con acuerdos de patrocinio firmados, cobras lo que dicen (ver sponsors.ts).
   const deals = sponsorIncome(db, clubId, season, base, wp);
-  return { sponsor: deals ?? Math.round((base * (0.06 + 0.1 * wp)) / 1000) * 1000, costs: Math.round((base * 0.26 + staffExtraCost(staffOf(db, clubId), base)) / 1000) * 1000, winPct: wp };
+  // v0.21: el tirón mediático de los jugadores (camisetas y patrocinio extra, ver marketing.ts).
+  const merch = Math.round(clubMarketing(db, clubId, season).total / 1000) * 1000;
+  return { sponsor: (deals ?? Math.round((base * (0.06 + 0.1 * wp)) / 1000) * 1000) + merch, merch, costs: Math.round((base * 0.26 + staffExtraCost(staffOf(db, clubId), base)) / 1000) * 1000, winPct: wp };
 }
