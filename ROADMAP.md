@@ -41,8 +41,7 @@
 
 ## Apuntado en v0.23
 
-- Varias partidas a la vez dentro del juego (ranuras), además de exportar e importar copias.
-- Negociación más rica: bonus por objetivos, opción de salida, sueldo escalonado, cláusula del jugador, agentes con su carácter.
-- Avatares generados más variados (peinados, barba, gafas, complexión según peso y altura).
-- Pabellón: precios por tipo de entrada y competición, abonos, zonas VIP y ampliaciones con obra.
+- (Hecho en 0.24: ranuras de partidas, prima por objetivos y opción de salida, caras «Retrato», pabellón con aforo, palcos y gestión automática.)
+- Negociación: sueldo escalonado, agentes con su carácter.
+- Pabellón: abonos y precios por competición.
 - Valoración defensiva individual completa (puntos encajados por posesión con él en pista).

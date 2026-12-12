@@ -1,8 +1,19 @@
-Basketball Manager Advanced · actualización 0.22.0 → 0.23.0
+Basketball Manager Advanced · actualización 0.23.0 → 0.24.0
 
-Cómo instalar: descomprime este zip encima de la carpeta del proyecto (sustituye los ficheros) y sube los cambios a GitHub como siempre.
+Cómo instalar: descomprime este zip encima de la carpeta del proyecto (sustituye los ficheros), borra los que se indican abajo y sube los cambios a GitHub como siempre.
 
 Ficheros nuevos (9):
+  docs/assets/build-BAhdJWzv.js
+  docs/assets/index-MzXzKEUt.css
+  docs/assets/index-bYLolYML.js
+  docs/assets/lib-0uZYDYAX.js
+  docs/assets/lib-BHo0JQ_h.js
+  docs/assets/lib-BRBhTWlK.js
+  docs/assets/worker-DMza-Hkx.js
+  src/ui/portrait.ts
+  tests/v024.test.ts
+
+Ficheros que hay que BORRAR (7):
   docs/assets/build-BsiW2qK6.js
   docs/assets/index-DXpr_FYc.js
   docs/assets/index-DlvjIecq.css
@@ -10,32 +21,22 @@ Ficheros nuevos (9):
   docs/assets/lib-BsEYWtil.js
   docs/assets/lib-hbwFZSlF.js
   docs/assets/worker-DcK3OpCU.js
-  src/core/agents.ts
-  tests/v023.test.ts
-
-Ficheros que hay que BORRAR (7):
-  docs/assets/build-CdNn046o.js
-  docs/assets/index-CKFNh10X.css
-  docs/assets/index-D68z9int.js
-  docs/assets/lib-DfvMMT_1.js
-  docs/assets/lib-cd4ths7l.js
-  docs/assets/lib-z4-L0zv5.js
-  docs/assets/worker-BXz2jVQe.js
 
 Lista final de docs/assets (si sobra alguno en tu carpeta, bórralo):
-  docs/assets/build-BsiW2qK6.js
-  docs/assets/index-DXpr_FYc.js
-  docs/assets/index-DlvjIecq.css
-  docs/assets/lib-BawfmTFM.js
-  docs/assets/lib-BsEYWtil.js
-  docs/assets/lib-hbwFZSlF.js
+  docs/assets/build-BAhdJWzv.js
+  docs/assets/index-MzXzKEUt.css
+  docs/assets/index-bYLolYML.js
+  docs/assets/lib-0uZYDYAX.js
+  docs/assets/lib-BHo0JQ_h.js
+  docs/assets/lib-BRBhTWlK.js
   docs/assets/sqlite3-k2cTanUO.wasm
   docs/assets/sqlite3-opfs-async-proxy-DeAec6oc.js
   docs/assets/sqlite3-worker1-BnPkHvZV.js
   docs/assets/workbox-window.prod.es5-Bd17z0YL.js
-  docs/assets/worker-DcK3OpCU.js
+  docs/assets/worker-DMza-Hkx.js
 
 Notas:
-- La partida guardada no se pierde. NBA Europe ahora empieza en 2027-28: en tu partida (2028-29) arranca el próximo verano.
-- Isaac Nogués se ajusta solo al abrir la partida (una vez).
-- Arreglado un fallo que habría dejado sin NBA ni ligas extranjeras la temporada en que arrancaba NBA Europe.
+- Tu partida no se pierde: se actualiza sola al abrirla (esquema 18).
+- La caja común y la gestión automática del pabellón vienen activadas; se apagan con sus casillas (Mercado › ⇄ y Club › Finanzas › Pabellón y afición).
+- Las caras pasan al estilo «Retrato». Se cambia en Club › Partida y ajustes › Estilo de las caras.
+- Tu partida actual aparece en «Tus partidas» (Club › Partida y ajustes). Al empezar otra, la actual se guarda sola.
