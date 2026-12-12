@@ -52,7 +52,7 @@ describe('v0.21', () => {
     const cal = seasonCalendar(2030);
     expect(cal.v3![NBAE]!.groups.filter(Boolean).length).toBe(30);
     expect(cal.v3![NBAE]!.ko.length).toBe(3);
-    expect(seasonCalendar(2029).v3![NBAE]).toBeUndefined();
+    expect(seasonCalendar(2026).v3![NBAE]).toBeUndefined();
     const ev = nbaeDecide(db, 2029, 21, zar);
     expect(ev[0]).toMatch(/NBA Europe/);
     expect((JSON.parse(getSetting(db, 'nbae.perm')!) as unknown[]).length).toBe(12);

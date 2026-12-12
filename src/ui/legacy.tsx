@@ -21,7 +21,7 @@ export function HallOfFame({ nav }: { nav: Nav }) {
   );
 }
 
-export function ClubLegends({ clubId, nav }: { clubId: number; nav: Nav }) {
+export function ClubLegends({ clubId, nav, part }: { clubId: number; nav: Nav; part: 'records' | 'ranking' }) {
   const { data } = useData<ReturnType<typeof O.clubLegends>>('clubLegends', { clubId }, [clubId]);
   if (!data || (!data.points.length && !data.numbers.length)) return null;
   const list = (title: string, rows: { player_id: number; name: string; v: number; seasons: number }[], unit: string) => (
@@ -32,17 +32,34 @@ export function ClubLegends({ clubId, nav }: { clubId: number; nav: Nav }) {
       </ol>
     </>
   );
-  return (
+  if (part === 'ranking') return data.ranking.length > 0 ? (
     <section>
-      <h3>Leyendas del club</h3>
-      {data.numbers.length > 0 && (
-        <p>Dorsales retirados: {data.numbers.map((n) => <span key={n.number} className="retnum tap" onClick={() => nav.player(n.player_id)} title={`${n.name} (${seasonLabel(n.season)})`}>{n.number} <small>{shortName(n.name)}</small></span>)}</p>
-      )}
-      {list('Máximos anotadores', data.points, 'pts')}
-      {list('Más partidos', data.games, 'partidos')}
-      {list('Más rebotes', data.rebounds, 'reb')}
-      {list('Más asistencias', data.assists, 'ast')}
-      <p className="muted small">Solo cuenta lo jugado en esta partida (estadísticas simuladas con el club).</p>
+      <h3>Leyendas del club · top {data.ranking.length}</h3>
+      <ol className="plain sumlist">
+        {data.ranking.map((r, i) => (
+          <li key={r.player_id} className="tap" onClick={() => nav.player(r.player_id)}>
+            <span>{i + 1}. {shortName(r.name)} <small className="muted">{r.seasons} {r.seasons === 1 ? 'temp.' : 'temps.'} · {r.gp} PJ · {f0(r.pts)} pts{r.titles ? ` · ${r.titles} 🏆` : ''}</small></span>
+            <b>{r.score}</b>
+          </li>
+        ))}
+      </ol>
+      <p className="muted small">Puntos de leyenda: temporadas, partidos, valoración, anotación, defensa (robos, tapones y rebotes) y títulos ganados con el club.</p>
     </section>
+  ) : null;
+  return (
+    <>
+      <section>
+        <h3>Récords del club</h3>
+        {data.numbers.length > 0 && (
+          <p>Dorsales retirados: {data.numbers.map((n) => <span key={n.number} className="retnum tap" onClick={() => nav.player(n.player_id)} title={`${n.name} (${seasonLabel(n.season)})`}>{n.number} <small>{shortName(n.name)}</small></span>)}</p>
+        )}
+        {list('Máximos anotadores', data.points, 'pts')}
+        {list('Máxima valoración', data.pir, 'val')}
+        {list('Más partidos', data.games, 'partidos')}
+        {list('Más rebotes', data.rebounds, 'reb')}
+        {list('Más asistencias', data.assists, 'ast')}
+        <p className="muted small">Solo cuenta lo jugado en esta partida (estadísticas simuladas con el club).</p>
+      </section>
+    </>
   );
 }

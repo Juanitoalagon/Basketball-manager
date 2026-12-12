@@ -1,14 +1,14 @@
 /**
  * NBA Europe (v0.21). Liga simulada con el motor del juego (sus partidos cuentan en las estadísticas y en el cansancio).
- * No es un dato real: en la realidad el proyecto se anunció para octubre de 2027 sin franquicias adjudicadas aún; aquí
- * empieza en la temporada 2030-31 (como pediste, para dar margen).
+ * No es un dato real: en la realidad el proyecto se anunció para octubre de 2027 sin franquicias adjudicadas aún. v0.23:
+ * empieza en 2027-28, como el plan real (antes 2030-31); en partidas que ya pasaron de ahí, el verano siguiente.
  *
  * Lo que sí se toma de lo publicado: 16 equipos, 12 franquicias permanentes en 12 ciudades (Madrid, Barcelona, Milán,
  * Roma, Londres, Mánchester, París, Lyon, Berlín, Múnich, Atenas y Estambul) y 4 plazas por méritos cada año (vía las
  * competiciones de la FIBA y las ligas nacionales). Los candidatos de cada ciudad son los clubes que la prensa citó
  * (Real Madrid, Barça, Bayern, ASVEL, ALBA, Olimpia Milano, Paris, Panathinaikos/Olympiacos, Fenerbahçe/Efes).
  *
- * Decisión de cada candidato (en verano de 2029, una vez por partida): se queda con lo que más le conviene.
+ * Decisión de cada candidato (el verano anterior a que empiece, una vez por partida): se queda con lo que más le conviene.
  *   ganancia = dinero de NBA Europe (12 M€ al año) ÷ su presupuesto (tope 1)
  *   probabilidad de ir = 25 % + 55 % × ganancia − 15 % si tiene licencia de EuroLeague + 3 % por cada candidato que ya
  *   haya dicho que sí (efecto arrastre); entre 5 % y 90 %.
@@ -30,7 +30,7 @@ import { makeName, hasNamePool } from './names';
 import { askSalary } from './market';
 
 export const NBAE = 14;
-export const NBAE_START = 2030;
+export const NBAE_START = 2027;
 export const NBAE_TV = { permanent: 12_000_000, merit: 6_000_000 };
 const CITIES: { city: string; country: string; cands: string[]; short: string }[] = [
   { city: 'Madrid', country: 'ES', cands: ['Real Madrid'], short: 'MAD' },
@@ -59,9 +59,9 @@ export function nbaeMembers(db: Db, season: number): number[] {
 }
 export const isPermanent = (db: Db, clubId: number) => perms(db).some((p) => p.clubId === clubId);
 
-/** Verano de 2029: cada candidato decide. Devuelve noticias. */
+/** Cada candidato decide (en cuanto llega la fecha; en partidas ya avanzadas, el primer verano). Devuelve noticias. */
 export function nbaeDecide(db: Db, season: number, seed: number, userClub: number | null): string[] {
-  if (season !== NBAE_START - 1 || getSetting(db, 'nbae.perm')) return [];
+  if (season < NBAE_START || getSetting(db, 'nbae.perm')) return [];
   const rng = new Rng(mixSeed(seed, 2029_0611));
   const out: Perm[] = [];
   const ev: string[] = [];
@@ -86,7 +86,7 @@ export function nbaeDecide(db: Db, season: number, seed: number, userClub: numbe
     out.push({ city: c.city, clubId: chosen, existing: !!c.cands.length });
   }
   setSetting(db, 'nbae.perm', JSON.stringify(out));
-  return [`🌍 NBA Europe empezará en la temporada ${NBAE_START}-${String(NBAE_START + 1).slice(2)} con 16 equipos (12 permanentes y 4 por méritos).`, ...ev];
+  return [`🌍 NBA Europe arranca esta temporada (${season}-${String(season + 1).slice(2)}) con 16 equipos: 12 permanentes y 4 por méritos.`, ...ev];
 }
 
 function newFranchise(db: Db, c: (typeof CITIES)[number], season: number, rng: Rng): number {
@@ -128,7 +128,7 @@ export function meritCandidates(db: Db, season: number): { clubId: number; why: 
   return out.slice(0, 4);
 }
 
-/** Al empezar cada temporada desde 2030: miembros (12 + 4). Tu club entra solo si aceptó. */
+/** Al empezar cada temporada desde que arranca: miembros (12 + 4). Tu club entra solo si aceptó. */
 export function nbaeSetup(db: Db, season: number, userClub: number | null): string[] {
   if (season < NBAE_START || getSetting(db, `nbae.members.${season}`)) return [];
   const p = perms(db);
@@ -143,7 +143,7 @@ export function nbaeSetup(db: Db, season: number, userClub: number | null): stri
 
 /** ¿Le ofrecen a tu club una plaza para la temporada que viene? (se ve al acabar la temporada) */
 export function nbaeOffer(db: Db, clubId: number, season: number): { why: string } | null {
-  if (season + 1 < NBAE_START || !perms(db).length || isPermanent(db, clubId)) return null;
+  if (season + 1 < NBAE_START || isPermanent(db, clubId)) return null;
   const m = meritCandidates(db, season).find((x) => x.clubId === clubId);
   return m ? { why: m.why } : null;
 }

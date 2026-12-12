@@ -1,0 +1,116 @@
+/**
+ * v0.23: agentes que te ofrecen a sus jugadores.
+ *
+ * A partir de la jornada 40 (y hasta que acabe la temporada) el agente de un jugador al que le acaba el contrato puede
+ * llamarte si cree que tu equipo le conviene: tendría minutos (entraría entre tus siete mejores), tu club no le
+ * supone bajar de nivel, encaja con tu estilo de juego, es joven con margen de mejora o tu equipo va arriba y puede
+ * ganar títulos. Como mucho una llamada cada 12 días y 5 por temporada, y nunca dos veces por el mismo jugador.
+ * Se pueden desactivar desde la bandeja de entrada.
+ */
+import { ATTR_KEYS, type Attrs } from './attributes';
+import { type Db, getSetting, setSetting } from './schema';
+import { getUniverse, loadTeam } from './season';
+import { addNews, askSalary } from './market';
+import { playerStepDown } from './transfers';
+import { NCAA } from './leagues';
+import { STYLES, clubStyleWeights, styleFit, styleScores } from './style';
+import { Rng, mixSeed } from './rng';
+
+export const AGENTS_OFF = 'agents.off';
+const GAP = 12;
+const PER_SEASON = 5;
+const FROM_DAY = 40;
+const eur = (x: number) => (x >= 1e6 ? `${(x / 1e6).toLocaleString('es-ES', { maximumFractionDigits: 2 })} M€` : `${Math.round(x / 1000).toLocaleString('es-ES')} mil €`);
+
+export function agentsEnabled(db: Db): boolean {
+  return getSetting(db, AGENTS_OFF) !== '1';
+}
+export function setAgents(db: Db, on: boolean): { ok: boolean; message: string } {
+  setSetting(db, AGENTS_OFF, on ? '0' : '1');
+  return { ok: true, message: on ? 'Los agentes podrán volver a ofrecerte jugadores.' : 'Los agentes ya no te ofrecerán jugadores.' };
+}
+
+/** Interés del jugador en tu club (más de 1: su agente te llamaría). Devuelve también los motivos. */
+export function agentInterest(db: Db, playerId: number, clubId: number, season: number) {
+  const r = db.rows<Record<string, number> & { birth_year: number; potential_est: number; height_cm: number; ovr: number }>(
+    'SELECT a.*, p.birth_year, p.potential_est, p.height_cm FROM player p JOIN player_attributes a ON a.player_id = p.id AND a.season = ? WHERE p.id = ?',
+    [season, playerId],
+  )[0];
+  if (!r) return null;
+  const age = season - r.birth_year;
+  const mine = db.rows<{ ovr: number }>(
+    'SELECT a.ovr FROM player p JOIN player_attributes a ON a.player_id = p.id AND a.season = ? WHERE p.club_id = ? AND p.retired = 0 ORDER BY a.ovr DESC',
+    [season, clubId],
+  ).map((x) => x.ovr);
+  const seventh = mine[6] ?? 0;
+  const best = mine[0] ?? 0;
+  const why: string[] = [];
+  let score = 0;
+  // Minutos.
+  if (r.ovr >= seventh + 1) { score += 1; why.push('tendría minutos de rotación'); } else score -= 1;
+  if (r.ovr < seventh - 4) return null; // no te aporta: el agente ni llama
+  // Nivel del club: no quiere bajar de categoría.
+  const step = playerStepDown(db, playerId, clubId);
+  score -= (step - 1) * 4;
+  if (step <= 1.02) why.push('tu club no le supone bajar de nivel');
+  // Estilo.
+  const attrs = Object.fromEntries(ATTR_KEYS.map((k) => [k, r[k]!])) as Attrs;
+  const sf = styleFit(styleScores(attrs, r.height_cm), clubStyleWeights(loadTeam(db, clubId, season).tactics));
+  score += 0.35 * sf.good.length - 0.3 * sf.weak.length;
+  if (sf.good.length) why.push(`encaja con tu estilo (${sf.good.map((k) => STYLES[k].label.toLowerCase()).join(', ')})`);
+  // Joven con margen.
+  if (age <= 23 && r.potential_est - r.ovr >= 6) { score += 0.5; why.push('es joven y cree que contigo puede crecer'); }
+  // Títulos: cómo va tu equipo en la liga.
+  const w = db.rows<{ w: number; n: number }>(
+    `SELECT SUM(CASE WHEN (home_id = ? AND home_pts > away_pts) OR (away_id = ? AND away_pts > home_pts) THEN 1 ELSE 0 END) AS w, COUNT(*) AS n
+     FROM game WHERE season = ? AND status = 'jugado' AND stage = 'regular' AND competition_id IN (1, 2) AND (home_id = ? OR away_id = ?)`,
+    [clubId, clubId, season, clubId, clubId],
+  )[0];
+  const pct = w && w.n >= 6 ? w.w / w.n : 0.5;
+  if (pct >= 0.65) { score += 0.6; why.push('tu equipo va arriba y puede pelear títulos'); } else if (pct < 0.4) score -= 0.4;
+  // Una estrella no llama a un equipo donde sería el mejor con mucha diferencia si va mal.
+  if (r.ovr > best + 6 && pct < 0.5) score -= 0.5;
+  return { score, why, ovr: r.ovr, age };
+}
+
+/** Un día de juego: quizá llame un agente. Devuelve el aviso para el resumen del día. */
+export function agentOffersDay(db: Db, seed: number): string[] {
+  const u = getUniverse(db)!;
+  const club = u.user_club_id;
+  if (!club || !agentsEnabled(db) || (u.phase !== 'regular' && u.phase !== 'playoffs') || u.game_day < FROM_DAY) return [];
+  const season = u.game_season;
+  const key = `agents.${season}`;
+  const st = JSON.parse(getSetting(db, key) ?? '{"last":-99,"ids":[]}') as { last: number; ids: number[] };
+  if (st.ids.length >= PER_SEASON || u.game_day - st.last < GAP) return [];
+  const rng = new Rng(mixSeed(seed, season * 7919 + u.game_day * 31));
+  if (!rng.chance(0.2)) return [];
+  const cands = db.rows<{ id: number; name: string; pos1: string; club: string; ovr: number; birth_year: number; potential_est: number; morale: number }>(
+    `SELECT p.id, p.name, p.pos1, c.name AS club, a.ovr, p.birth_year, p.potential_est, p.morale FROM contract k JOIN player p ON p.id = k.player_id JOIN club c ON c.id = k.club_id
+     JOIN player_attributes a ON a.player_id = p.id AND a.season = ?
+     WHERE k.until <= ? AND k.until_date IS NULL AND k.club_id <> ? AND p.retired = 0 AND p.youth = 0 AND c.competition_id IS NOT ${NCAA}
+       AND p.id NOT IN (SELECT player_id FROM precontract) AND (p.retiring IS NULL OR p.retiring <> ?)
+     ORDER BY a.ovr DESC LIMIT 120`,
+    [season, season, club, season],
+  ).filter((c) => !st.ids.includes(c.id));
+  let best: { c: (typeof cands)[number]; i: NonNullable<ReturnType<typeof agentInterest>> } | null = null;
+  for (const c of cands) {
+    const i = agentInterest(db, c.id, club, season);
+    if (!i || i.score < 1.2) continue;
+    // Entre los interesados, el que más te aportaría (con algo de azar: no siempre llama el mismo tipo de jugador).
+    const v = i.score + 0.08 * (c.ovr - 70) + rng.next() * 0.6;
+    if (!best || v > best.i.score + 0.08 * (best.c.ovr - 70) + 0.3) best = { c, i };
+  }
+  if (!best) {
+    st.last = u.game_day; // nadie interesado: no se vuelve a mirar hasta dentro de unos días
+    setSetting(db, key, JSON.stringify(st));
+    return [];
+  }
+  const { c, i } = best;
+  st.last = u.game_day;
+  st.ids.push(c.id);
+  setSetting(db, key, JSON.stringify(st));
+  const ask = askSalary({ ovr: c.ovr, age: i.age, potential_est: c.potential_est, morale: c.morale });
+  const text = `📞 El agente de ${c.name} (${c.pos1}, ${i.age} años, media ${c.ovr}, ${c.club}) te lo ofrece: acaba contrato y cree que tu equipo le conviene porque ${i.why.slice(0, 3).join(', ')}. Pediría unos ${eur(ask)} por temporada. Puedes cerrar un precontrato desde su ficha.`;
+  addNews(db, 'agente', text, club, c.id, { type: 'player', id: c.id });
+  return [`Te llama el agente de ${c.name}: te lo ofrece para la temporada que viene (mira la bandeja de entrada).`];
+}

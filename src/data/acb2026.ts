@@ -28,19 +28,24 @@ export const ACB_ROW_SOURCES: Record<string, string> = {
   'Nico Brussino': 'acb.com (plantillas de los clubes); perfil todoterreno según el criterio del usuario (5-12-2026)',
   'Justin Jaworski': 'acb.com (plantillas de los clubes); puesto (solo escolta) y perfil (más tirador, peor defensor) según el criterio del usuario (5-12-2026)',
   'Matija Lukic': 'acb.com (plantillas de los clubes); puestos (alero y escolta) según el criterio del usuario (5-12-2026)',
+  'Isaac Nogués': 'acb.com (plantillas de los clubes); perfil de especialista defensivo, de los mejores defensores españoles y casi nulo en ataque, según el criterio del usuario (12-12-2026)',
 };
 /**
  * v0.15: ajustes de perfil indicados por el usuario (no salen de la fuente; se avisa en la ficha). Cada atributo
  * queda en la media del jugador más ese valor (si es positivo, al menos 3 más que antes; si es negativo, al menos 3
  * menos); la media del jugador se recalcula con ellos. Los puestos van en la fila.
  */
+const NOGUES: Record<string, number> = { perd: 30, hlpd: 20, stl: 14, ant: 16, pnr: 16, intd: 10, str: 6, agi: 8, sht3: -14, sht2: -12, drive: -12, fin: -10, cre: -12, hdl: -6, offb: -10, ft: -8 };
 export const USER_TWEAKS: Record<string, { attrs?: Record<string, number>; pos1?: P5; pos2?: P5 | null }> = {
   'Trae Bell-Haynes': { attrs: { cre: 8, hdl: 4, drive: 2, pas: 8, vis: 8 } },
   'Miguel González': { attrs: { perd: 8, hlpd: 6, intd: 4, stl: 2, ant: 3, sht3: 4 }, pos1: 'SF', pos2: 'PF' },
   'Nico Brussino': { attrs: { pas: 3, vis: 3, dreb: 4, perd: 2, intd: 2, hlpd: 3 }, pos1: 'SF', pos2: 'PF' },
   'Justin Jaworski': { attrs: { sht3: 10, offb: 6, perd: -10, intd: -12, hlpd: -6, pnr: -6 }, pos1: 'SG', pos2: null },
   'Matija Lukic': { pos1: 'SF', pos2: 'SG' },
+  'Isaac Nogués': { attrs: NOGUES },
 };
+/** v0.23: Isaac Nogués, especialista defensivo (criterio del usuario, 12-12-2026). */
+export const USER_TWEAKS_V023: Record<string, Record<string, number>> = { 'Isaac Nogués': NOGUES };
 /** v0.16: ajustes nuevos (para aplicarlos una vez en partidas ya empezadas). */
 export const USER_TWEAKS_V016: Record<string, Record<string, number>> = {
   'Miguel González': { sht3: 4 },

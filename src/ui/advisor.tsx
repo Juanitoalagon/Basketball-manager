@@ -36,32 +36,22 @@ const styleClass = (v: number) => (v >= 72 ? 'a4' : v >= 64 ? 'a3' : v >= 56 ? '
 const INTEREST: Record<S['interest'], [string, string]> = { quiere: ['Quiere venir', 'i-good'], convencer: ['Hay que convencerle', 'i-warn'], dificil: ['No le interesa', 'i-bad'] };
 
 function Card({ s, nav }: { s: S; nav: Nav }) {
-  const [open, setOpen] = useState(false);
+  // v0.19: tarjeta entera pulsable (abre su ficha), sin «Por qué» ni «Ver ficha».
   return (
-    <li className="sug">
-      <div className="sug-head tap" onClick={() => nav.player(s.id)}>
+    <li className="sug tap" onClick={() => nav.player(s.id)}>
+      <div className="sug-head">
         <b>{shortName(s.name)}</b> <CupoTag nationality={s.nationality} /> <small className="muted">{s.pos} · {s.age} años · {s.club ?? 'libre'}</small>
       </div>
       <div className="sugboxes">
         <div className="sbox"><small>Media</small><b className="big">{s.ovr}</b>{s.potential > s.ovr + 3 && <small className="muted">pot. {s.potential}</small>}</div>
-        <div className="sbox"><small>Encaje estilo</small><b className={`fitb ${styleClass(s.style)}`}>{s.style}</b><small className="muted">de 99</small></div>
-        <div className="sbox wide"><small>Coste</small><b className={s.fits ? '' : 'warn'}>{eur(s.salary)}</b><small className="muted">{s.fee ? `+ ${eur(s.fee)} de traspaso` : 'sin traspaso'}{s.fits ? '' : ' · no cabe'}</small></div>
+        <div className="sbox"><small>Estilo</small><b className={`fitb ${styleClass(s.style)}`}>{s.style}</b></div>
+        <div className="sbox wide"><small>Coste</small><b className={s.fits ? '' : 'warn'}>{eur(s.salary)}</b><small className="muted">{s.fee ? `+ ${eur(s.fee)}` : 'sin traspaso'}{s.fits ? '' : ' · no cabe'}</small></div>
       </div>
       <div className="sugtags">
         <span className="chip">{KIND[s.kind]}</span>
         <span className={`chip ${INTEREST[s.interest][1]}`}>{INTEREST[s.interest][0]}</span>
+        {s.reasons[0] && <small className="muted">{s.reasons[0]}</small>}
       </div>
-      <small className="olabel">{s.reasons[0]}</small>
-      <div className="row tight">
-        <button className="sec small" onClick={() => setOpen(!open)}>{open ? 'Menos' : 'Por qué'}</button>
-        <button className="sec small" onClick={() => nav.player(s.id)}>Ver ficha</button>
-      </div>
-      {open && (
-        <div className="nego">
-          <ul className="plain small">{s.reasons.map((r, i) => <li key={i}>• {r}</li>)}</ul>
-          <p className="small muted">Cómo: {s.how}.</p>
-        </div>
-      )}
     </li>
   );
 }
@@ -79,17 +69,19 @@ export function SuggestionsView({ clubId, nav }: { clubId: number; nav: Nav }) {
   return (
     <div>
       <section>
-        <h3>Tu equipo</h3>
-        <p className="small">Presupuesto {TIER[data.tier]}: el {data.rank}.º de {data.clubs} de tu liga ({eur(data.budget)}). Te quedan {eur(Math.max(0, data.room))} esta temporada y {eur(Math.max(0, data.roomNext))} para la que viene. {data.window}.</p>
-        <p className="small">Tu estilo, según tu táctica: {data.styleTop.length ? data.styleTop.map((x) => x.toLowerCase()).join(', ') : 'equilibrado (no pide nada en especial)'}.</p>
-        {data.needs.length ? <ul className="plain small needs">{data.needs.map((n, i) => <li key={i}>• {n}.</li>)}</ul> : <p className="small">Plantilla equilibrada: no hay un hueco claro.</p>}
-      </section>
-      <section>
-        <h3>Qué buscas</h3>
-        <div className="segs wrap">
-          {GOALS.map(([k, l]) => <button key={k} className={goal === k ? 'on' : ''} onClick={() => up({ goal: k })}>{l}{k === data.suggestedGoal ? ' ★' : ''}</button>)}
+        <details className="teamsum">
+          <summary><b>Tu equipo</b> <span className="muted small">· te quedan {eur(Math.max(0, data.room))} ({eur(Math.max(0, data.roomNext))} la que viene) · {data.window}</span></summary>
+          <p className="small">Presupuesto {TIER[data.tier]}: el {data.rank}.º de {data.clubs} de tu liga ({eur(data.budget)}). Tu estilo: {data.styleTop.length ? data.styleTop.map((x) => x.toLowerCase()).join(', ') : 'equilibrado'}.</p>
+          {data.needs.length ? <ul className="plain small needs">{data.needs.map((n, i) => <li key={i}>• {n}.</li>)}</ul> : <p className="small">Plantilla equilibrada.</p>}
+        </details>
+        <div className="row tight sugbar">
+          <select value={goal} onChange={(e) => up({ goal: e.target.value as SearchGoal })} aria-label="Qué buscas">
+            {GOALS.map(([k, l, h]) => <option key={k} value={k}>{l}{k === data.suggestedGoal ? ' ★' : ''} — {h}</option>)}
+          </select>
+          <select value={f.order ?? 'puntos'} onChange={(e) => up({ order: e.target.value as NonNullable<SuggestFilters['order']> })} aria-label="Orden">
+            {ORDERS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+          </select>
         </div>
-        <p className="muted small">{GOALS.find((g) => g[0] === goal)![2]}. ★ = lo que te recomiendo con tu presupuesto y tus necesidades.</p>
         <button className="link" onClick={() => setShowF(!showF)}>{showF ? 'Ocultar filtros' : `Filtros${active ? ` (${active})` : ''}`}</button>
         {showF && (
           <div className="filters">
@@ -129,11 +121,7 @@ export function SuggestionsView({ clubId, nav }: { clubId: number; nav: Nav }) {
       </section>
       <section>
         <h3>A quién ficharía ({data.counts.total})</h3>
-        <div className="segs wrap">
-          {ORDERS.map(([k, l]) => <button key={k} className={(f.order ?? 'puntos') === k ? 'on' : ''} onClick={() => up({ order: k })}>{l}</button>)}
-        </div>
-        {data.list.length ? <ul className="plain targets">{data.list.map((s) => <Card key={s.id} s={s} nav={nav} />)}</ul> : <p className="muted small">Nadie con estos filtros. Prueba a quitar alguno o a buscar otra cosa.</p>}
-        <p className="muted small">Media: su nivel. Encaje estilo: lo bien que encaja con tu táctica (0-99), no es su media. Solo salen los que querrían venir (o hay que convencer), salvo que marques lo contrario en los filtros. La mejor opción tiene en cuenta lo que mejora a tu equipo, los perfiles que te faltan, su encaje con tu estilo y lo que cuesta para lo que buscas. Son sugerencias: el jugador y su club deciden al negociar.</p>
+        {data.list.length ? <ul className="plain targets">{data.list.map((s) => <Card key={s.id} s={s} nav={nav} />)}</ul> : <p className="muted small">Nadie con estos filtros.</p>}
       </section>
     </div>
   );
@@ -157,9 +145,9 @@ export function PlayerStyle({ id, mine }: { id: number; mine: boolean }) {
         {mine ? 'Encaje con tu estilo' : 'Encaje con el estilo de tu equipo'}: <span className={`fitb sm ${styleClass(data.fit)}`}>{data.fit}</span>
         {data.clubTop.length ? <span className="muted"> (tu táctica pide {data.clubTop.map((x) => x.toLowerCase()).join(', ')})</span> : <span className="muted"> (tu táctica es equilibrada)</span>}.
       </p>
-      {(data.good.length > 0 || data.weak.length > 0) && <p className="small muted">{data.good.length ? `Encaja en ${data.good.map((x) => x.toLowerCase()).join(', ')}. ` : ''}{data.weak.length ? `Flojea en ${data.weak.map((x) => x.toLowerCase()).join(', ')}.` : ''}</p>}
+      {/* v0.23: solo las barras de lo que pide tu táctica y sus dos mejores estilos (antes salían todos). */}
       <div className="stylebars">
-        {STYLE_LABELS.map(([k, l]) => (
+        {STYLE_LABELS.filter(([k, l]) => data.clubTop.includes(l) || [...STYLE_LABELS].sort((a, b) => (data.scores[b[0]] ?? 0) - (data.scores[a[0]] ?? 0)).slice(0, 2).some(([kk]) => kk === k)).map(([k, l]) => (
           <div key={k} className="sbar">
             <span>{l}</span>
             <span className="track"><span className={`fill ${styleClass(data.scores[k] ?? 0)}`} style={{ width: `${data.scores[k] ?? 0}%` }} /></span>

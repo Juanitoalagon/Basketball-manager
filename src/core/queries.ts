@@ -6,7 +6,7 @@ import { cupoOf } from './names';
 import { ACADEMY_LABEL, academyCost, ncaaOffers, youthCategory, YOUTH_LEAVE_AGE } from './academy';
 import { inflateSync, strFromU8 } from 'fflate';
 import { ATTR_KEYS, type Attrs, naturalPenalty, overallAt, type Pos, POSITIONS } from './attributes';
-import { BOX_FIELDS, DEFAULT_TACTICS, type Tactics, shotTendencies } from './engine';
+import { BOX_FIELDS, DEFAULT_TACTICS, type Tactics, ratings, shotTendencies } from './engine';
 import { COMP, type StandingRow, getUniverse, impactOf, loadTeam, matchTeams, standings } from './season';
 import { type Db } from './schema';
 import { askSalary, marketValue } from './market';
@@ -738,6 +738,15 @@ export function playerAnalysis(db: Db, id: number, season: number) {
   const min = line.sec / 60;
   const per36 = (x: number) => (min > 0 ? (x * 36) / min : null);
   const verdict = playerVerdict(db, id, season, line, L);
+  // v0.23: la defensa se compara con los de su mismo puesto (liga ACB y Primera FEB) y se añade la nota de los
+  // ojeadores (atributos defensivos), que no depende de la muestra.
+  const pos = db.rows<{ pos1: Pos }>('SELECT pos1 FROM player WHERE id = ?', [id])[0]?.pos1 ?? 'SF';
+  const lp = toLine(db.rows<Record<string, number>>(
+    `SELECT SUM(s.gp) AS gp, ${SUMS.replace(/SUM\((\w+)\)/g, 'SUM(s.$1)')} FROM player_season_stats s JOIN player p ON p.id = s.player_id WHERE s.season = ? AND s.source = 'sim' AND s.competition_id IN (1, 2) AND p.pos1 = ?`,
+    [season, pos],
+  )[0] ?? {});
+  const lp36 = (x: number) => (lp.sec ? (x * 36 * 60) / lp.sec : null);
+  const scout = defenseScout(db, id, season, pos);
   return {
     verdict,
     gp: line.gp,
@@ -765,8 +774,39 @@ export function playerAnalysis(db: Db, id: number, season: number) {
       lgStl36: L.sec ? (L.stl * 36 * 60) / L.sec : null,
       lgBlk36: L.sec ? (L.blk * 36 * 60) / L.sec : null,
       lgDrb36: L.sec ? (L.drb * 36 * 60) / L.sec : null,
+      pos,
+      posStl36: lp36(lp.stl),
+      posBlk36: lp36(lp.blk),
+      posDrb36: lp36(lp.drb),
+      posOppPct: lp.dfga ? lp.dfgm / lp.dfga : null,
+      dfga36: per36(line.dfga),
+      posDfga36: lp36(lp.dfga),
+      scout,
     },
   };
+}
+
+const DEF_W: Record<Pos, [number, number, number, number]> = { PG: [0.55, 0.05, 0.05, 0.35], SG: [0.5, 0.1, 0.05, 0.35], SF: [0.4, 0.25, 0.1, 0.25], PF: [0.2, 0.4, 0.25, 0.15], C: [0.1, 0.4, 0.4, 0.1] };
+/**
+ * v0.23: nota defensiva de los ojeadores: mezcla de defensa exterior, interior, protección del aro y robo (las mismas
+ * cuentas que usa el motor), con pesos según el puesto; y su percentil entre los de su puesto de la liga ACB.
+ */
+function defenseScout(db: Db, id: number, season: number, pos: Pos) {
+  const score = (r: Record<string, number>, p: Pos) => {
+    const a = Object.fromEntries(ATTR_KEYS.map((k) => [k, r[k]!])) as Attrs;
+    const R = ratings(a, r.height_cm!, 0, r.wingspan_cm);
+    const w = DEF_W[p];
+    return w[0] * R.perD + w[1] * R.intD + w[2] * R.rimProt + w[3] * R.steal;
+  };
+  const me = db.rows<Record<string, number>>('SELECT a.*, p.height_cm, p.wingspan_cm FROM player p JOIN player_attributes a ON a.player_id = p.id AND a.season = ? WHERE p.id = ?', [season, id])[0];
+  if (!me) return null;
+  const mine = score(me, pos);
+  const peers = db.rows<Record<string, number>>(
+    'SELECT a.*, p.height_cm, p.wingspan_cm FROM player p JOIN player_attributes a ON a.player_id = p.id AND a.season = ? JOIN club c ON c.id = p.club_id WHERE c.competition_id = 1 AND p.retired = 0 AND p.pos1 = ?',
+    [season, pos],
+  ).map((r) => score(r, pos));
+  const pct = peers.length ? peers.filter((x) => x < mine).length / peers.length : null;
+  return { value: Math.round(mine), pct };
 }
 
 /**

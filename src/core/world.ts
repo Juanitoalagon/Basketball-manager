@@ -19,6 +19,7 @@ import { type Db, bumpRevision, getSetting, setSetting, transaction } from './sc
 import { COMP, getUniverse, insertPlayer, refreshAiTactics, freeNumber, roundRobin, scheduleKnockout, standings, type StandingRow } from './season';
 import { MIN_SALARY, rookieSalaryOf, addNews, askSalary, payroll, type MarketResult } from './market';
 import { aiMarketDay } from './transfers';
+import { agentOffersDay } from './agents';
 import { assistantReport, updateChemistry } from './club';
 import { euroV3, nextKoDay, seasonCalendar } from './calendar';
 import { BCL_P1_ROUNDS, afterDayEuroV3, phase2Groups, scheduleEuropeV3, tableOf } from './europe';
@@ -275,6 +276,7 @@ export function afterDay(db: Db, season: number, day: number, seed: number, stag
   // Paciencia nueva a mitad de temporada (tras la primera vuelta).
   if (day === cal.league[17]) db.exec('DELETE FROM negotiation WHERE season = ?', [season]);
   ev.push(...aiMarketDay(db, seed));
+  ev.push(...agentOffersDay(db, seed));
   return ev;
 }
 
@@ -403,6 +405,13 @@ export function youthOffseason(db: Db, season: number, userClub: number | null, 
   const offers: { pid: number; season: number; school: string }[] = [];
   for (const c of db.rows<{ id: number; scouting: number; competition_id: number | null; academy: number }>("SELECT id, scouting, competition_id, academy FROM club WHERE country = 'ES'")) {
     const lv = c.academy || 2;
+    // v0.23: la IA sube como mucho 1 juvenil por verano (2 con cantera de élite) y no llena la plantilla de
+    // chavales: tope de jóvenes de 21 o menos en el primer equipo (2, o 3 con cantera 5; en clubes grandes, 2 siempre).
+    let promoted = 0;
+    const maxPromo = lv >= 5 ? 2 : 1;
+    const rep = db.rows<{ reputation: number }>('SELECT reputation FROM club WHERE id = ?', [c.id])[0]?.reputation ?? 50;
+    const maxYoung = rep >= 75 ? 2 : lv >= 5 ? 3 : 2;
+    const youngOnRoster = () => db.rows<{ n: number }>('SELECT COUNT(*) AS n FROM player WHERE club_id = ? AND retired = 0 AND ? - birth_year <= 21', [c.id, season])[0]!.n;
     const n = c.id === userClub ? 1 + Math.ceil(lv / 2) : rng.int(1, 1 + Math.floor(lv / 2));
     for (let k = 0; k < n; k++) addYouth(db, rng, c.id, c.competition_id ?? 2, c.scouting, season);
     for (const y of db.rows<{ id: number; name: string; birth_year: number; potential_est: number; potential: number; nationality: string }>('SELECT id, name, birth_year, potential_est, potential, nationality FROM player WHERE youth = ? AND retired = 0', [c.id])) {
@@ -425,7 +434,8 @@ export function youthOffseason(db: Db, season: number, userClub: number | null, 
       if (c.id === userClub) {
         db.exec('UPDATE player SET youth = 0 WHERE id = ?', [y.id]);
         events.push(`${y.name} cumple ${YOUTH_LEAVE_AGE} años sin subir al primer equipo y deja tu cantera.`);
-      } else if (y.potential_est >= 64 && db.rows<{ n: number }>('SELECT COUNT(*) AS n FROM player WHERE club_id = ? AND retired = 0', [c.id])[0]!.n < 14) {
+      } else if (y.potential_est >= 64 && promoted < maxPromo && youngOnRoster() < maxYoung && db.rows<{ n: number }>('SELECT COUNT(*) AS n FROM player WHERE club_id = ? AND retired = 0', [c.id])[0]!.n < 14) {
+        promoted++;
         // La IA solo sube a los que prometen de verdad (potencial estimado 64 o más) y si tiene sitio.
         db.exec('UPDATE player SET youth = 0, club_id = ? WHERE id = ?', [c.id, y.id]);
         db.exec('INSERT OR REPLACE INTO contract (player_id, club_id, salary, until) VALUES (?,?,?,?)', [y.id, c.id, rookieSalaryOf(db, y.id, season), season + 2]);

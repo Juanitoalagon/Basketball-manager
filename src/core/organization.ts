@@ -214,6 +214,30 @@ export function hallOfFame(db: Db) {
 }
 
 /** Leyendas de un club: máximos anotadores y partidos (sus estadísticas en el club) y dorsales retirados. */
+/**
+ * v0.23: leyendas del club, por importancia (todo lo jugado con el club en la partida):
+ *   puntos de leyenda = 6 por temporada + 0,15 por partido + 0,02 por punto de valoración + 0,005 por punto anotado
+ *   + defensa (0,05 por robo o tapón y 0,01 por rebote defensivo) + títulos con 10 o más partidos esa temporada en el
+ *   club (liga o Europa 15, Copa 8, otros 10).
+ */
+export function legendRanking(db: Db, clubId: number) {
+  const rows = db.rows<{ player_id: number; name: string; seasons: number; gp: number; pts: number; pir: number; stl: number; blk: number; drb: number }>(
+    `SELECT s.player_id, p.name, COUNT(DISTINCT s.season) AS seasons, SUM(s.gp) AS gp, SUM(s.pts) AS pts, SUM(s.stl) AS stl, SUM(s.blk) AS blk, SUM(s.drb) AS drb,
+       SUM(s.pts + s.orb + s.drb + s.ast + s.stl + s.blk + s.fd - (s.fga2 + s.fga3 - s.fgm2 - s.fgm3) - (s.fta - s.ftm) - s.tov - s.blka - s.pf) AS pir
+     FROM player_season_stats s JOIN player p ON p.id = s.player_id WHERE s.club_id = ? AND s.source = 'sim' GROUP BY s.player_id HAVING gp >= 10`,
+    [clubId],
+  );
+  const titles = db.rows<{ season: number; competition_id: number }>('SELECT season, competition_id FROM season_result WHERE champion_id = ?', [clubId]);
+  const played = new Map<string, number>();
+  for (const r of db.rows<{ player_id: number; season: number; gp: number }>("SELECT player_id, season, SUM(gp) AS gp FROM player_season_stats WHERE club_id = ? AND source = 'sim' GROUP BY player_id, season", [clubId])) played.set(`${r.player_id}|${r.season}`, r.gp);
+  return rows.map((r) => {
+    const won = titles.filter((t) => (played.get(`${r.player_id}|${t.season}`) ?? 0) >= 10);
+    const tScore = won.reduce((a, t) => a + (t.competition_id === 3 ? 8 : [1, 4, 5, 6, 14].includes(t.competition_id) ? 15 : 10), 0);
+    const score = 6 * r.seasons + 0.15 * r.gp + 0.02 * r.pir + 0.005 * r.pts + 0.05 * (r.stl + r.blk) + 0.01 * r.drb + tScore;
+    return { player_id: r.player_id, name: r.name, seasons: r.seasons, gp: r.gp, pts: r.pts, pir: r.pir, titles: won.length, score: Math.round(score) };
+  }).sort((a, b) => b.score - a.score).slice(0, 20);
+}
+
 export function clubLegends(db: Db, clubId: number) {
   const top = (expr: string) =>
     db.rows<{ player_id: number; name: string; v: number; gp: number; seasons: number }>(
@@ -226,6 +250,8 @@ export function clubLegends(db: Db, clubId: number) {
     games: top('s.gp'),
     rebounds: top('s.orb + s.drb'),
     assists: top('s.ast'),
+    pir: top('s.pts + s.orb + s.drb + s.ast + s.stl + s.blk + s.fd - (s.fga2 + s.fga3 - s.fgm2 - s.fgm3) - (s.fta - s.ftm) - s.tov - s.blka - s.pf'),
+    ranking: legendRanking(db, clubId),
     numbers: db.rows<{ number: number; player_id: number; name: string; season: number }>('SELECT r.number, r.player_id, p.name, r.season FROM retired_number r JOIN player p ON p.id = r.player_id WHERE r.club_id = ? ORDER BY r.number', [clubId]),
   };
 }

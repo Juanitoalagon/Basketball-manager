@@ -754,3 +754,5 @@ details.stopcfg { width: 100%; } details.stopcfg summary { cursor: pointer; font
 details.stopcfg label.kmode { display: flex; margin: 4px 0; }
 .pending ul li { padding: 5px 0; border-bottom: 1px solid var(--line, rgba(127,127,127,0.15)); }
 .pending ul li.urgent { border-left: 3px solid var(--warn); padding-left: 6px; }
+/* v0.23: titulares en la hoja del partido, en el color del juego (la negrita sola casi no se veía en modo oscuro) */
+.starter { color: var(--accent); font-weight: 700; }

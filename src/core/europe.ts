@@ -245,6 +245,20 @@ export function scheduleEuropeV3(db: Db, season: number, seed: number, prevAcb: 
     m[4] = [...m[4]!, ...up];
     m[5] = m[5]!.filter((x) => !up.includes(x));
   }
+  // v0.23: y los huecos de la EuroCup se cubren con los mejores de la Champions, y los de la Champions con los mejores
+  // clubes de las ligas europeas (y la ACB) que no juegan ninguna competición europea ni NBA Europe.
+  if (m[5]!.length < spec[5]!.size) {
+    const up = m[6]!.filter((x) => x !== me).sort((a, b) => clubLevel(db, b, season) - clubLevel(db, a, season)).slice(0, spec[5]!.size - m[5]!.length);
+    m[5] = [...m[5]!, ...up];
+    m[6] = m[6]!.filter((x) => !up.includes(x));
+  }
+  if (m[6]!.length < spec[6]!.size) {
+    const taken = new Set([...m[4]!, ...m[5]!, ...m[6]!, ...nbaeMembers(db, season)]);
+    if (me !== null) taken.add(me);
+    const free = db.rows<{ id: number }>('SELECT id FROM club WHERE competition_id IN (1, 7, 8, 9, 10, 11)').map((r) => r.id).filter((x) => !taken.has(x))
+      .sort((a, b) => clubLevel(db, b, season) - clubLevel(db, a, season)).slice(0, spec[6]!.size - m[6]!.length);
+    m[6] = [...m[6]!, ...free];
+  }
   // v0.21: NBA Europe.
   const nb = nbaeMembers(db, season);
   if (nb.length >= 4 && cal[NBAE]) {

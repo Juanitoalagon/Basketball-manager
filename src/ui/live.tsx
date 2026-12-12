@@ -32,7 +32,7 @@ interface Sim { score: [number, number]; ot: number; pbp: number[][]; timeline: 
 
 type StopCat = 'parciales' | 'faltas' | 'cuartos' | 'tiempos' | 'avisos';
 const STOP_LABEL: Record<StopCat, string> = { parciales: 'Parciales de 8-0', faltas: '4ª falta de los tuyos', cuartos: 'Inicio de cada cuarto', tiempos: 'Tiempos muertos', avisos: 'Avisos del ayudante' };
-const DEFAULT_STOPS: Record<StopCat, boolean> = { parciales: true, faltas: true, cuartos: true, tiempos: true, avisos: false };
+const DEFAULT_STOPS: Record<StopCat, boolean> = { parciales: true, faltas: true, cuartos: false, tiempos: true, avisos: true };
 /** Lo destacado para el relato cuando pasa rápido: triples, tapones, robos, tiempos muertos y cambios de periodo. */
 function isHighlight(e: number[]): boolean {
   const t = e[0]!;
@@ -520,7 +520,7 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
   const [cursor, setCursor] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useSticky('live.speed', '600');
-  const [keyMode, setKeyMode] = useSticky('live.key', false);
+  const [keyMode, setKeyMode] = useSticky('live.key', true);
   const [showCourt, setShowCourt] = useSticky('live.court', false);
   const [tab, setTab] = useState<LTab>('previa');
   const [pick, setPick] = useState<number | null>(null);
@@ -882,7 +882,7 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
           </div>
         )}
         {/* Un aviso cada vez y en un hueco de altura fija: así la pantalla no salta al aparecer o desaparecer. */}
-        {!finished && (
+        {!finished && !(stop && stop.at === cursor && !moment) && (
           <div className="warns">
             {warns[0] ? (
               <div key={warns[0].key} className="warn-row">
@@ -908,7 +908,6 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
           const best = (s2: 0 | 1) => info.roster[s2].filter((id) => by.has(id)).sort((a, b) => by.get(b)! - by.get(a)!)[0];
           const bm = best(side);
           const bo = best(other);
-          const acts = warns.filter((w) => w.act).slice(0, 2);
           return (
             <div className="stopcard">
               <div className="mhead"><b>⏸ {reasons.join(' · ') || 'Parada'}</b><button className="link close" onClick={() => setStop(null)} aria-label="Cerrar">✕</button></div>
@@ -917,10 +916,15 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
                 {bm !== undefined && <> · {shortName(people.get(bm)?.name ?? '')} {by.get(bm)}</>}
                 {bo !== undefined && <span className="muted"> · {shortName(people.get(bo)?.name ?? '')} {by.get(bo)} ({shorts[other]})</span>}
               </div>
-              {warns.slice(0, 2).map((w) => <div key={w.key} className="small muted">📋 {w.text}</div>)}
+              {/* v0.23: los avisos van aquí (la barra de avisos se oculta mientras está la tarjeta), con su botón al lado. */}
+              {warns.slice(0, 2).map((w) => (
+                <div key={w.key} className="warn-row">
+                  <span className="small">📋 {w.text}</span>
+                  {w.act && <button className="sec" onClick={() => w.act!.run()}>{w.act.label}</button>}
+                </div>
+              ))}
               <div className="row mbtns">
-                {acts.map((w) => <button key={w.key} className="sec" onClick={() => w.act!.run()}>{w.act!.label}</button>)}
-                {snap.tLeft[side] > 0 && !acts.some((w) => w.key === 'run') && <button className="sec" onClick={() => { timeout(); setStop(null); }}>Tiempo muerto ({snap.tLeft[side]})</button>}
+                {snap.tLeft[side] > 0 && <button className="sec" onClick={() => { timeout(); setStop(null); }}>Tiempo muerto ({snap.tLeft[side]})</button>}
                 <button onClick={() => { setStop(null); setPlaying(true); }}>Seguir ▶</button>
               </div>
             </div>
@@ -1055,13 +1059,6 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
               {(Object.keys(SPACINGS) as Spacing[]).map((k) => <button key={k} className={(tac.spacing ?? 'auto') === k ? 'on' : ''} disabled={finished} title={SPACINGS[k].hint} onClick={() => setSpacing(k)}>{SPACINGS[k].label}</button>)}
             </div>
             <p className="muted small">{SPACINGS[tac.spacing ?? 'auto'].hint}.</p>
-          </section>
-          <section>
-            <h3>Próximo ataque</h3>
-            <p className="muted small">Una jugada diseñada para tu siguiente posesión. Justo después de un tiempo muerto sale mejor.</p>
-            <div className="segs wrap">
-              {(Object.keys(PLAYS) as PlayKey[]).map((k) => <button key={k} disabled={finished} title={PLAYS[k].hint} onClick={() => add({ kind: 'play', play: k } as Intervention)}>{PLAYS[k].label}</button>)}
-            </div>
           </section>
           <section>
             <h3>Emparejamientos</h3>

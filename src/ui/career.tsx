@@ -49,27 +49,32 @@ const color = (c: string | null) => {
   try { const a = JSON.parse(c ?? '[]') as string[]; return a[0]?.toLowerCase() === '#ffffff' ? a[1] : a[0]; } catch { return undefined; }
 };
 
-export function CareerView({ career, moves, youthClub, currentClub, season, nav }: { career: CareerRow[]; moves: Move[]; youthClub: string | null; currentClub: string | null; season: number; nav: Nav }) {
+export interface NationalInfo { nationName: string; g: number; pts: number; reb: number; ast: number; medals: string[]; events: { name: string; g: number; pts: number; reb: number; ast: number; result: string }[] }
+export function CareerView({ career, moves, youthClub, currentClub, nav, national }: { career: CareerRow[]; moves: Move[]; youthClub: string | null; currentClub: string | null; season: number; nav: Nav; national?: NationalInfo | null }) {
   const [grp, setGrp] = useSticky<Grp>('career.grp', 'basic');
-  const [compact, setCompact] = useSticky('career.compact', false);
+  const [compact, setCompact] = useSticky('career.compact', true);
   const seasons = useMemo(() => {
     const m = new Map<number, CareerRow[]>();
     for (const r of career) m.set(r.season, [...(m.get(r.season) ?? []), r]);
     return [...m.entries()].sort((a, b) => b[0] - a[0]);
   }, [career]);
-  // Etapas: temporadas seguidas en el mismo club (una cesión cuenta como etapa propia).
+  // v0.23: trayectoria agrupada por club, en el orden en que llegó a cada uno (los traspasos a mitad de temporada ya no
+  // intercalan los clubes).
   const spells = useMemo(() => {
     const out: { club: string; club_id: number; colors: string | null; from: number; to: number; gp: number }[] = [];
+    const firstDay = new Map<number, number>();
+    for (const m of moves) if (m.to_club && !firstDay.has(m.to_club)) firstDay.set(m.to_club, m.season * 1000 + m.day);
     for (const [s, rows] of [...seasons].reverse()) {
-      for (const clubId of [...new Set(rows.map((r) => r.club_id))]) {
+      const ids = [...new Set(rows.map((r) => r.club_id))].sort((a, b) => (firstDay.get(a) ?? s * 1000) - (firstDay.get(b) ?? s * 1000));
+      for (const clubId of ids) {
         const r = rows.find((x) => x.club_id === clubId)!;
         const gp = rows.filter((x) => x.club_id === clubId).reduce((a, x) => a + x.line.gp, 0);
-        const last = out[out.length - 1];
-        if (last && last.club_id === clubId && last.to >= s - 1) { last.to = s; last.gp += gp; } else out.push({ club: r.club, club_id: clubId, colors: r.club_colors, from: s, to: s, gp });
+        const ex = out.find((x) => x.club_id === clubId);
+        if (ex) { ex.to = Math.max(ex.to, s); ex.gp += gp; } else out.push({ club: r.club, club_id: clubId, colors: r.club_colors, from: s, to: s, gp });
       }
     }
     return out;
-  }, [seasons]);
+  }, [seasons, moves]);
 
   return (
     <>
@@ -102,7 +107,6 @@ export function CareerView({ career, moves, youthClub, currentClub, season, nav 
             </ul>
           </>
         )}
-        <p className="muted small">Antes de {seasonLabel(season - (seasons.length ? seasons.length - 1 : 0))} no hay registro: los jugadores generados empiezan la partida en su club.</p>
       </section>
 
       <section>
@@ -135,6 +139,20 @@ export function CareerView({ career, moves, youthClub, currentClub, season, nav 
         ))}
         <p className="muted small">Promedios por partido <Tag kind="sim" />. VAL = valoración; WS = victorias aportadas; VA = valor añadido.</p>
       </section>
+      {national && (
+        <section>
+          <h3>Con su selección · {national.nationName}</h3>
+          <p className="small">{national.g} {national.g === 1 ? 'partido' : 'partidos'} · {f1(national.pts)} pts · {f1(national.reb)} reb · {f1(national.ast)} ast{national.medals.length ? ` · ${national.medals.join(' · ')}` : ''}</p>
+          <div className="tbl">
+            <table>
+              <thead><tr><th className="l">Torneo</th><th>PJ</th><th>PTS</th><th>REB</th><th>AST</th><th className="l">Su selección</th></tr></thead>
+              <tbody>
+                {national.events.map((e) => <tr key={e.name}><td className="l">{e.name}</td><td>{e.g}</td><td>{f1(e.pts)}</td><td>{f1(e.reb)}</td><td>{f1(e.ast)}</td><td className="l">{e.result}</td></tr>)}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
     </>
   );
 }
@@ -153,7 +171,7 @@ function CompactSeasons({ seasons }: { seasons: [number, CareerRow[]][] }) {
         <h4>{title}</h4>
         <div className="tbl">
           <table>
-            <thead><tr><th className="l">Temp.</th><th className="l">Club</th><th>PJ</th><th>MIN</th><th>PTS</th><th>REB</th><th>AST</th><th>VAL</th><th>T3%</th></tr></thead>
+            <thead><tr><th className="l">Temp.</th><th className="l">Club</th><th>PJ</th><th>MIN</th><th>PTS</th><th>REB</th><th>AST</th><th>ROB</th><th>TAP</th><th>PÉR</th><th>VAL</th><th>T2%</th><th>T3%</th><th>T1%</th><th>TS%</th><th>±/40</th></tr></thead>
             <tbody>
               {rows.map(([s, rs]) => {
                 const l = sumLines(rs.map((r) => r.line));
@@ -162,7 +180,9 @@ function CompactSeasons({ seasons }: { seasons: [number, CareerRow[]][] }) {
                   <tr key={s}>
                     <td className="l">{seasonLabel(s)}</td>
                     <td className="l">{[...new Set(rs.map((r) => r.club_short || r.club))].join(' / ')} <small className="muted">{[...new Set(rs.map((r) => r.comp))].join(', ')}</small></td>
-                    <td>{l.gp}</td><td>{mins(l.sec, l.gp)}</td><td>{f1(l.pts / g)}</td><td>{f1(reb(l) / g)}</td><td>{f1(l.ast / g)}</td><td>{f1(pir(l) / g)}</td><td>{pc(l.fga3 ? l.fgm3 / l.fga3 : null)}</td>
+                    <td>{l.gp}</td><td>{mins(l.sec, l.gp)}</td><td>{f1(l.pts / g)}</td><td>{f1(reb(l) / g)}</td><td>{f1(l.ast / g)}</td><td>{f1(l.stl / g)}</td><td>{f1(l.blk / g)}</td><td>{f1(l.tov / g)}</td><td>{f1(pir(l) / g)}</td>
+                    <td>{pc(l.fga2 ? l.fgm2 / l.fga2 : null)}</td><td>{pc(l.fga3 ? l.fgm3 / l.fga3 : null)}</td><td>{pc(l.fta ? l.ftm / l.fta : null)}</td><td>{pc(l.fga2 + l.fga3 + l.fta ? l.pts / (2 * (l.fga2 + l.fga3 + 0.44 * l.fta)) : null)}</td>
+                    <td>{l.sec >= 600 ? signed(Math.round((l.pm * 2400) / l.sec)) : '—'}</td>
                   </tr>
                 );
               })}

@@ -212,5 +212,31 @@ export function playerNational(db: Db, pid: number) {
      FROM nt_box b JOIN nt_game g ON g.id = b.game_id WHERE b.player_id = ? AND g.stage IN ('final', 'tercer puesto')`,
     [pid],
   ).map((m) => `${m.stage === 'final' ? (m.won ? '🥇' : '🥈') : m.won ? '🥉' : ''} ${summerEvent(m.season)?.name ?? m.season}`).filter((x) => !x.startsWith(' '));
-  return { ...r, nationName: nationName(r.nation), medals };
+  // v0.23: por torneo o parón, con lo que hizo su selección.
+  const evs = db.rows<{ season: number; tag: string; g: number; pts: number; reb: number; ast: number }>(
+    `SELECT g.season, g.tag, COUNT(*) AS g, AVG(b.pts) AS pts, AVG(b.reb) AS reb, AVG(b.ast) AS ast FROM nt_box b JOIN nt_game g ON g.id = b.game_id
+     WHERE b.player_id = ? GROUP BY g.season, g.tag ORDER BY MIN(g.id) DESC`,
+    [pid],
+  );
+  const events = evs.map((e) => {
+    const big = e.tag === 'mundial' || e.tag === 'jjoo' || e.tag === 'eurobasket';
+    const name = big ? summerEvent(e.season)?.name ?? e.tag : `Clasificación (${e.tag === 'fiba1' ? 'noviembre' : 'febrero'} ${e.season})`;
+    let result = '';
+    if (big) {
+      const last = db.rows<{ stage: string; won: number }>(
+        `SELECT g.stage, CASE WHEN (g.home = ? AND g.home_pts > g.away_pts) OR (g.away = ? AND g.away_pts > g.home_pts) THEN 1 ELSE 0 END AS won FROM nt_game g
+         WHERE g.season = ? AND g.tag = ? AND (g.home = ? OR g.away = ?) ORDER BY g.id DESC LIMIT 1`,
+        [r.nation, r.nation, e.season, e.tag, r.nation, r.nation],
+      )[0];
+      result = !last ? '' : last.stage === 'final' ? (last.won ? '🥇 Oro' : '🥈 Plata') : last.stage === 'tercer puesto' ? (last.won ? '🥉 Bronce' : 'Cuarta') : last.stage === 'cuartos' ? 'Cuartos' : last.stage === 'grupos' ? 'Fase de grupos' : last.stage;
+    } else {
+      const w = db.rows<{ w: number; n: number }>(
+        `SELECT SUM(CASE WHEN (g.home = ? AND g.home_pts > g.away_pts) OR (g.away = ? AND g.away_pts > g.home_pts) THEN 1 ELSE 0 END) AS w, COUNT(*) AS n FROM nt_game g WHERE g.season = ? AND g.tag = ? AND (g.home = ? OR g.away = ?)`,
+        [r.nation, r.nation, e.season, e.tag, r.nation, r.nation],
+      )[0];
+      result = w ? `${w.w}-${w.n - w.w}` : '';
+    }
+    return { name, g: e.g, pts: e.pts, reb: e.reb, ast: e.ast, result };
+  });
+  return { ...r, nationName: nationName(r.nation), medals, events };
 }

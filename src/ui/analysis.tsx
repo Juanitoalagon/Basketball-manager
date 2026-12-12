@@ -4,6 +4,7 @@ import { reb } from '../core/stats';
 import { Loading, f1, f2, mins, pc, seasonLabel, useData } from './kit';
 
 type An = ReturnType<typeof Q.playerAnalysis>;
+const POS_PL: Record<string, string> = { PG: 'bases', SG: 'escoltas', SF: 'aleros', PF: 'ala-pívots', C: 'pívots' };
 const AREA_LABEL: Record<string, string> = { aro: 'Cerca del aro', pintura: 'Pintura', media: 'Media distancia', triple: 'Triples' };
 
 function Compare({ label, v, lg, fmt, better = 'high' }: { label: string; v: number | null; lg: number | null; fmt: (x: number | null) => string; better?: 'high' | 'low' }) {
@@ -21,7 +22,15 @@ function Compare({ label, v, lg, fmt, better = 'high' }: { label: string; v: num
 export function AnalysisView({ id, season }: { id: number; season: number }) {
   const { data, error } = useData<An>('analysis', { id, season }, [id, season]);
   if (!data) return <Loading error={error} />;
-  if (!data.gp) return <section><p className="muted">Todavía no ha jugado esta temporada.</p></section>;
+  if (!data.gp) {
+    const sc = data.defense.scout;
+    return (
+      <section>
+        <p className="muted">Todavía no ha jugado esta temporada.</p>
+        {sc && <div className="cmprow"><span>Defensa: nota de los ojeadores</span><b>{sc.value}</b><span className="muted small">{sc.pct === null ? '' : `mejor que el ${Math.round(sc.pct * 100)} % de los ${POS_PL[data.defense.pos] ?? data.defense.pos} ACB`}</span></div>}
+      </section>
+    );
+  }
   const o = data.offense;
   const d = data.defense;
   const total = Object.values(o.area).reduce((a, x) => a + x.fga, 0);
@@ -34,11 +43,14 @@ export function AnalysisView({ id, season }: { id: number; season: number }) {
           <div className="kpis">
             <div><div className="kv">{f2(v.pirMin)}</div><div className="kk">VAL/min (esperada {f2(v.expMin)})</div></div>
             <div><div className="kv">{pc(v.ts)}</div><div className="kk">acierto real (liga {pc(v.lgTs)})</div></div>
-            <div><div className="kv">{pc(v.oppPct)}</div><div className="kk">mete su par (liga {pc(v.lgOpp)})</div></div>
-            <div><div className="kv">{v.onOff === null ? '—' : `${v.onOff > 0 ? '+' : ''}${Math.round(v.onOff)}`}</div><div className="kk">con él / sin él (por 40)</div></div>
+            <div><div className="kv">{pc(v.oppPct)}</div><div className="kk">{v.oppPct === null ? `mete su par (faltan tiros: ${d.dfga} de 25)` : `mete su par (liga ${pc(v.lgOpp)})`}</div></div>
+            <div><div className="kv">{v.onOff === null ? '—' : `${v.onOff > 0 ? '+' : ''}${Math.round(v.onOff)}`}</div><div className="kk">{v.onOff === null ? 'con él / sin él (falta muestra)' : 'con él / sin él (por 40)'}</div></div>
           </div>
           {v.tips.length ? <ul className="plain small">{v.tips.map((t, i) => <li key={i}>• {t}</li>)}</ul> : <p className="muted small">Nada que corregir: rinde lo que se espera de él.</p>}
-          <p className="muted small">Junta ataque (valoración por minuto frente a la esperada por su media y puesto), defensa (lo que mete el rival al que defiende) y el +/- del equipo con él en pista frente a sin él.</p>
+          <p className="muted small">
+            Junta ataque (valoración por minuto frente a la esperada por su media y puesto), defensa (lo que mete el rival al que defiende) y el +/- del equipo con él en pista frente a sin él.
+            «Mete su par» solo sale con 25 tiros defendidos o más, y «con él / sin él», con 150 minutos jugados y 20 minutos de su equipo sin él: con menos, el dato es puro ruido (abajo ves los números aunque sean pocos).
+          </p>
         </section>
       )}
       <section>
@@ -70,12 +82,21 @@ export function AnalysisView({ id, season }: { id: number; season: number }) {
       </section>
       <section>
         <h3>Defensa</h3>
-        <Compare label="Acierto del rival cuando le defiende" v={d.oppPct} lg={d.lgOppPct} fmt={pc} better="low" />
-        <p className="muted small">{d.dfga} tiros defendidos como defensor asignado ({d.dfgm} anotados). Depende también de a quién le toca defender.</p>
-        <Compare label="Robos por 36 min" v={d.stlPer36} lg={d.lgStl36} fmt={f1} />
-        <Compare label="Tapones por 36 min" v={d.blkPer36} lg={d.lgBlk36} fmt={f1} />
-        <Compare label="Rebotes defensivos por 36 min" v={d.drbPer36} lg={d.lgDrb36} fmt={f1} />
+        {d.scout && (
+          <div className="cmprow">
+            <span>Nota de los ojeadores</span>
+            <b className={d.scout.pct === null ? '' : d.scout.pct >= 0.66 ? 'good' : d.scout.pct < 0.33 ? 'bad' : ''}>{d.scout.value}</b>
+            <span className="muted small">{d.scout.pct === null ? '' : `mejor que el ${Math.round(d.scout.pct * 100)} % de los ${POS_PL[d.pos] ?? d.pos} ACB`}</span>
+          </div>
+        )}
+        <Compare label="Acierto del rival cuando le defiende" v={d.oppPct} lg={d.posOppPct ?? d.lgOppPct} fmt={pc} better="low" />
+        <Compare label="Tiros de su par por 36 min" v={d.dfga36} lg={d.posDfga36} fmt={f1} better="low" />
+        <p className="muted small">{d.dfga} tiros defendidos como defensor asignado ({d.dfgm} anotados){d.dfga < 25 ? ': todavía pocos para fiarse' : ''}. Depende también de a quién le toca defender. Que su par tire poco también es defender bien (le niega el balón).</p>
+        <Compare label="Robos por 36 min" v={d.stlPer36} lg={d.posStl36 ?? d.lgStl36} fmt={f1} />
+        <Compare label="Tapones por 36 min" v={d.blkPer36} lg={d.posBlk36 ?? d.lgBlk36} fmt={f1} />
+        <Compare label="Rebotes defensivos por 36 min" v={d.drbPer36} lg={d.posDrb36 ?? d.lgDrb36} fmt={f1} />
         <div className="cmprow"><span>Faltas por 36 min</span><b>{f1(d.pfPer36)}</b><span /></div>
+        <p className="muted small">«Liga»: la media de los {POS_PL[d.pos] ?? d.pos} de la ACB y la Primera FEB. La nota de los ojeadores sale de sus atributos (defensa exterior e interior, protección del aro y robo, con pesos según el puesto) y no depende de los partidos jugados.</p>
       </section>
     </>
   );

@@ -21,7 +21,7 @@ import { cupoOf } from './names';
 import { Rng, mixSeed } from './rng';
 import { type Db, getSetting, setSetting } from './schema';
 import { insertPlayer, freeNumber } from './season';
-import { ACB_ROSTERS, ACB_ROW_SOURCES, ACB_SOURCE, USER_TWEAKS, USER_TWEAKS_V016, type RealProf, type RealRow } from '../data/acb2026';
+import { ACB_ROSTERS, ACB_ROW_SOURCES, ACB_SOURCE, USER_TWEAKS, USER_TWEAKS_V016, USER_TWEAKS_V023, type RealProf, type RealRow } from '../data/acb2026';
 import { FREE_AGENTS, FREE_AGENTS_SOURCE, FREE_ROW_SOURCES, WORLD_ROSTERS, WORLD_SOURCE } from '../data/world2026';
 /** Fuente propia de algunos jugadores (fichajes y agentes libres comprobados aparte). */
 const ROW_SOURCES: Record<string, string> = { ...ACB_ROW_SOURCES, ...FREE_ROW_SOURCES };
@@ -462,6 +462,11 @@ export function applyUserTweaks(db: Db): void {
   if (!getSetting(db, 'datafix.v018pot')) {
     setSetting(db, 'datafix.v018pot', '1');
     for (const [name, pot] of Object.entries(POTENTIAL_OVERRIDE)) db.exec("UPDATE player SET potential = MAX(potential, ?), potential_est = MAX(potential_est, ?) WHERE name = ? AND origin = 'real' AND retired = 0", [pot, pot, name]);
+  }
+  // v0.23: Isaac Nogués, especialista defensivo.
+  if (!getSetting(db, 'datafix.v023nogues')) {
+    setSetting(db, 'datafix.v023nogues', '1');
+    for (const [name, at] of Object.entries(USER_TWEAKS_V023)) tweak(name, at, {}, '12-12-2026');
   }
   // v0.16: Miguel González, algo más de tiro exterior.
   if (!getSetting(db, 'datafix.v016')) {

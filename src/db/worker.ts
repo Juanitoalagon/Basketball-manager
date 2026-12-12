@@ -13,6 +13,7 @@ import * as RP from '../core/realpack';
 import * as PRESS from '../core/press';
 import * as LG from '../core/leagues';
 import * as ORG from '../core/organization';
+import * as AG from '../core/agents';
 import { seasonSummary } from '../core/summary';
 import type { PromiseTerms } from '../core/promises';
 import * as TR from '../core/transfers';
@@ -474,7 +475,8 @@ const ops: Record<string, (a: any) => unknown> = {
   sign: ({ clubId, id, salary, years, clause, promise }: { clubId: number; id: number; salary: number; years: number; clause?: number | null; promise?: PromiseTerms | null }) => M.signFreeAgent(db, clubId, id, salary, years, clause ?? null, promise ?? null),
   buy: ({ clubId, id, fee, salary, years, clause, promise }: { clubId: number; id: number; fee: number; salary: number; years: number; clause?: number | null; promise?: PromiseTerms | null }) => M.buyPlayer(db, clubId, id, fee, salary, years, clause ?? null, promise ?? null),
   marketOverview: () => TR.marketOverview(db),
-  inbox: ({ clubId }: { clubId: number }) => Q.inbox(db, clubId),
+  inbox: ({ clubId }: { clubId: number }) => ({ ...Q.inbox(db, clubId), agents: AG.agentsEnabled(db) }),
+  setAgents: ({ on }: { on: boolean }) => AG.setAgents(db, on),
   analysis: ({ id, season }: { id: number; season?: number }) => Q.playerAnalysis(db, id, season ?? getUniverse(db)!.game_season),
   evolution: ({ id }: { id: number }) => Q.playerEvolution(db, id),
   markRead: ({ clubId, ids }: { clubId: number; ids?: number[] }) => {

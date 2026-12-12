@@ -131,7 +131,7 @@ export function ClubHistory({ clubId, nav }: { clubId: number; nav: Nav }) {
           <p className="muted small">Finalista: {data.titles.filter((t) => t.kind === 'finalista').map((t) => `${COMP_INFO[t.competition_id]?.short ?? ''} ${seasonLabel(t.season)}`).join(' · ')}</p>
         )}
       </section>
-      <ClubLegends clubId={clubId} nav={nav} />
+      <ClubLegends clubId={clubId} nav={nav} part="records" />
       <section>
         <h3>Temporada a temporada</h3>
         {data.seasons.length === 0 ? <p className="muted">Sin partidos jugados todavía.</p> : (
@@ -152,18 +152,7 @@ export function ClubHistory({ clubId, nav }: { clubId: number; nav: Nav }) {
           </div>
         )}
       </section>
-      {data.best.length > 0 && (
-        <section>
-          <h3>Máximos anotadores del club</h3>
-          <ol className="leaders">
-            {data.best.map((b) => (
-              <li key={b.player_id} className="tap" onClick={() => nav.player(b.player_id)}>
-                <span>{b.name} <span className="muted">{b.gp} PJ</span></span><b>{b.pts.toLocaleString('es-ES')}</b>
-              </li>
-            ))}
-          </ol>
-        </section>
-      )}
+      <ClubLegends clubId={clubId} nav={nav} part="ranking" />
     </div>
   );
 }

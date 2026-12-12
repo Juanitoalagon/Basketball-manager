@@ -339,6 +339,8 @@ export function aiMarketDay(db: Db, seed: number): string[] {
         const target = mine.find((p) => p.listed && p.ovr >= nthBest(db, c.id, 9, u.game_season) && free(p)) ?? mine.find((p, i) => i < 9 && p.ovr >= nthBest(db, c.id, 5, u.game_season) && free(p));
         if (!target) continue;
         const e = econOf(db, target.id);
+        // v0.23: nadie paga por un jugador con un contrato temporal de pocas semanas.
+        if (e.tempDaysLeft !== null && e.tempDaysLeft < 60) continue;
         if (!canBuy(db, c.id, target.id, e.value * 0.8, e.salary ?? e.ask)) continue;
         const clause = db.rows<{ clause: number | null }>('SELECT clause FROM contract WHERE player_id = ?', [target.id])[0]?.clause ?? null;
         // Cláusula baja y club con dinero: la pagan y se lo llevan.
@@ -507,7 +509,11 @@ export function proposeTrade(db: Db, p: TradeProposal): MarketResult & { counter
   if (target.club_id === null || target.club_id === me) return { ok: false, message: 'Elige un jugador de otro club.' };
   if (isNcaaClub(db, target.club_id)) return { ok: false, message: NCAA_MSG };
   const other = target.club_id;
-  for (const id of p.give) if (econOf(db, id).club_id !== me) return { ok: false, message: 'Solo puedes ofrecer jugadores tuyos.' };
+  for (const id of p.give) {
+    const g = econOf(db, id);
+    if (g.club_id !== me) return { ok: false, message: 'Solo puedes ofrecer jugadores tuyos.' };
+    if (g.tempDaysLeft !== null && g.tempDaysLeft < 60) return { ok: false, message: `${g.name} tiene un contrato temporal de pocas semanas: no se puede traspasar.` };
+  }
   const cash = Math.max(0, Math.round(p.cash));
   const myCash = db.rows<{ cash: number; budget: number }>('SELECT cash, budget FROM club WHERE id = ?', [me])[0]!;
   if (cash > myCash.cash) return { ok: false, message: `No tienes esa caja: dispones de ${eur(myCash.cash)}.` };

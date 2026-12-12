@@ -87,15 +87,20 @@ function rosterSize(db: Db, clubId: number): number {
 
 export function econOf(db: Db, playerId: number) {
   const u = getUniverse(db)!;
-  const r = db.rows<{ id: number; name: string; club_id: number | null; birth_year: number; potential_est: number; morale: number; ovr: number; salary: number | null; until: number | null; retired: number; injury_games: number; nationality: string; youth: number; traits: string | null }>(
-    `SELECT p.id, p.name, p.club_id, p.birth_year, p.potential_est, p.morale, p.retired, p.injury_games, p.nationality, p.youth, p.traits, a.ovr, c.salary, c.until
+  const r = db.rows<{ id: number; name: string; club_id: number | null; birth_year: number; potential_est: number; morale: number; ovr: number; salary: number | null; until: number | null; until_date: string | null; retired: number; injury_games: number; nationality: string; youth: number; traits: string | null }>(
+    `SELECT p.id, p.name, p.club_id, p.birth_year, p.potential_est, p.morale, p.retired, p.injury_games, p.nationality, p.youth, p.traits, a.ovr, c.salary, c.until, c.until_date
      FROM player p JOIN player_attributes a ON a.player_id = p.id AND a.season = ? LEFT JOIN contract c ON c.player_id = p.id WHERE p.id = ?`,
     [u.game_season, playerId],
   )[0];
   if (!r) throw new Error('Jugador no encontrado.');
   const e: PlayerEcon = { ovr: r.ovr, age: u.game_season - r.birth_year, potential_est: r.potential_est, morale: r.morale };
   const yearsLeft = r.until === null ? 0 : r.until - u.game_season;
-  return { ...r, econ: e, ask: askSalary(e), value: marketValue(e, yearsLeft), yearsLeft, season: u.game_season, day: u.game_day, phase: u.phase, userClub: u.user_club_id };
+  // v0.23: con un contrato temporal vale muy poco (cualquiera lo ficharía gratis al acabar): × 0,6 × días que le quedan
+  // ÷ 240 (una temporada). Con menos de 60 días no se puede traspasar.
+  const tempDaysLeft = r.until_date ? Math.max(0, Math.round((Date.parse(r.until_date) - Date.parse(todayDate(u.game_season, u.game_day))) / 86_400_000)) : null;
+  const base = marketValue(e, yearsLeft);
+  const value = tempDaysLeft === null ? base : round(base * 0.6 * Math.min(1, tempDaysLeft / 240), 5_000);
+  return { ...r, econ: e, ask: askSalary(e), value, yearsLeft, tempDaysLeft, season: u.game_season, day: u.game_day, phase: u.phase, userClub: u.user_club_id };
 }
 
 export function addNews(db: Db, kind: string, text: string, clubId: number | null = null, playerId: number | null = null, action: Record<string, unknown> | null = null) {

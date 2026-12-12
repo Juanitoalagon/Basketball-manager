@@ -495,7 +495,6 @@ export function PlayerScreen({ id, nav, myClub, onChanged }: { id: number; nav: 
               <span className="muted small">{data.prevOvr !== null && data.ovr !== data.prevOvr ? `${signed(data.ovr - data.prevOvr)} · ` : ''}pot. {String(p.potential_est)} · {data.age} años</span>
             </div>
             <div className="archs">{data.archetypes.map((a) => <span key={a.key} title={a.hint}>{a.label}</span>)}</div>
-            {data.national && <div className="ties small">🌍 {data.national.nationName}: {data.national.g} {data.national.g === 1 ? 'partido' : 'partidos'} · {data.national.pts.toFixed(1).replace('.', ',')} pts{data.national.medals.length ? ` · ${data.national.medals.join(' · ')}` : ''}</div>}
             <div className="ties small">
               🧠 Carácter: {data.character.known.length ? data.character.known.map((t) => <span key={t.key} className={t.good ? 'good' : 'bad'} title={t.text}>{t.label} </span>) : null}
               {!data.character.full ? <span className="muted">{data.character.known.length ? '· ' : ''}aún no se le conoce del todo</span> : !data.character.known.length ? <span className="muted">nada especial</span> : null}
@@ -531,7 +530,7 @@ export function PlayerScreen({ id, nav, myClub, onChanged }: { id: number; nav: 
           ? <p className="muted small">Jugador real <Tag kind="real" /> · atributos, edad y altura <Tag kind="est" /> · estadísticas del juego <Tag kind="sim" /></p>
           : <p className="muted small">Jugador generado <Tag kind="est" /> · estadísticas <Tag kind="sim" /></p>}
       </section>
-      <Tabs<PTab> small value={tab} onChange={setTab} options={[['res', 'Resumen'], ['stats', 'Estadísticas'], ['log', 'Partidos'], ['attr', 'Atributos'], ['evo', 'Evolución'], ['ana', 'Análisis'], ['tend', 'Tendencias'], ['map', 'Mapa de tiro'], ['cmp', 'Comparar'], ...(p.origin === 'real' && String(p.ext_ids ?? '').includes('supermanager') ? [['real', 'Datos reales'] as [PTab, string]] : [])]} />
+      <Tabs<PTab> small value={tab} onChange={setTab} options={[['res', 'Resumen'], ['attr', 'Atributos'], ['stats', 'Estadísticas'], ['ana', 'Análisis'], ['tend', 'Tendencias'], ['map', 'Mapa de tiro'], ['evo', 'Evolución'], ['log', 'Partidos'], ['cmp', 'Comparar'], ...(p.origin === 'real' && String(p.ext_ids ?? '').includes('supermanager') ? [['real', 'Datos reales'] as [PTab, string]] : [])]} />
 
       {tab === 'res' && (
         <section>
@@ -627,7 +626,7 @@ export function PlayerScreen({ id, nav, myClub, onChanged }: { id: number; nav: 
       )}
 
       {tab === 'stats' && (
-        <CareerView career={data.career as CareerRow[]} moves={data.moves} youthClub={(p.youth_club as string | null) ?? null} currentClub={(p.club as string | null) ?? null} season={data.season} nav={nav} />
+        <CareerView career={data.career as CareerRow[]} moves={data.moves} youthClub={(p.youth_club as string | null) ?? null} currentClub={(p.club as string | null) ?? null} season={data.season} nav={nav} national={data.national} />
       )}
 
       {tab === 'log' && (
@@ -903,7 +902,7 @@ export function GameScreen({ id, nav }: { id: number; nav: Nav }) {
   const names = [g.home, g.away];
   const teamLine = (c: number) => data.teams.find((t) => t.club_id === c)!;
   const boxCols: Col<BoxRow>[] = [
-    { key: 'n', label: 'Jugador', left: true, value: (r) => r.name, render: (r) => <span className={r.gs ? 'b' : ''}>{shortName(r.name)}</span> },
+    { key: 'n', label: 'Jugador', left: true, value: (r) => r.name, render: (r) => <span className={r.gs ? 'starter' : ''}>{shortName(r.name)}</span> },
     { key: 'min', label: 'MIN', value: (r) => r.line.sec, render: (r) => mins(r.line.sec) },
     { key: 'pts', label: 'PTS', value: (r) => r.line.pts },
     { key: 't2', label: 'T2', value: (r) => r.line.fga2, render: (r) => `${r.line.fgm2}/${r.line.fga2}` },
@@ -1083,7 +1082,7 @@ export function LeagueScreen({ nav, myClub }: { nav: Nav; myClub: number }) {
   const [tab, setTab] = useSticky<LTab>('league.tab', 'table');
   const groups: [string, [number, string][]][] = [
     ['España', [[1, 'Liga ACB'], [2, 'Primera FEB'], [3, 'Copa del Rey']]],
-    ['Europa', [[14, 'NBA Europe (desde 2030)'], [4, 'EuroLeague'], [5, 'EuroCup'], [6, 'Basketball Champions League']]],
+    ['Europa', [[14, 'NBA Europe'], [4, 'EuroLeague'], [5, 'EuroCup'], [6, 'Basketball Champions League']]],
     ['Ligas extranjeras (simulación rápida)', [[7, 'Francia · Betclic ÉLITE'], [8, 'Italia · Serie A'], [9, 'Alemania · BBL'], [10, 'Turquía · Süper Ligi'], [11, 'Grecia · Basket League'], [12, 'NBA'], [13, 'NCAA']]],
   ];
   const picker = (

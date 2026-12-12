@@ -5,10 +5,10 @@ import { call } from '../db/client';
 import { Linked, Loading, type Nav, notifyChange, useChangeTick, useData, useEntities, useSticky } from './kit';
 import { fmtDate } from './screens';
 
-type Inbox = ReturnType<typeof Q.inbox>;
+type Inbox = ReturnType<typeof Q.inbox> & { agents?: boolean };
 const ICON: Record<string, string> = {
   oferta: '💰', lesion: '✚', alta: '✅', moral: '😟', directiva: '🏛', ayudante: '📋', contrato: '📝', cesion: '↔', premio: '🏅',
-  fichaje: '✍', venta: '💶', cantera: '🌱', cambio: '🔁', peticion: '😠',
+  fichaje: '✍', venta: '💶', cantera: '🌱', cambio: '🔁', peticion: '😠', agente: '📞',
 };
 
 export function InboxPanel({ clubId, nav }: { clubId: number; nav: Nav }) {
@@ -48,6 +48,9 @@ export function InboxPanel({ clubId, nav }: { clubId: number; nav: Nav }) {
         {data.rows.length > 5 && <button className="sec" onClick={() => setAll(!all)}>{all ? 'Ver menos' : `Ver todo (${data.rows.length})`}</button>}
         {data.unread > 0 && <button className="sec" onClick={async () => { await call('markRead', { clubId }); reload(); }}>Marcar todo como leído</button>}
       </div>
+      {data.agents !== undefined && (
+        <label className="row tight small"><input type="checkbox" checked={data.agents} onChange={async (e) => { await call('setAgents', { on: e.target.checked }); reload(); }} /> Que los agentes me ofrezcan jugadores que acaban contrato (como mucho uno cada 12 días)</label>
+      )}
     </section>
   );
 }
