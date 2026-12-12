@@ -18,10 +18,11 @@
  * hacia la reputación del club.
  */
 import { REAL_CLUBS } from './names';
-import { type Db, bumpRevision, transaction } from './schema';
+import { type Db, bumpRevision, getSetting, setSetting, transaction } from './schema';
 import { Rng, mixSeed } from './rng';
 import { getUniverse } from './season';
 import { addNews, payroll, type MarketResult } from './market';
+import { arenaOutlook } from './finance';
 
 /* ───────────── Cuerpo técnico ───────────── */
 
@@ -72,39 +73,90 @@ const PRICE: Record<Exclude<Ticket, 'auto'>, { price: number; fill: number; mood
   normal: { price: 1, fill: 0, mood: 0 },
   alto: { price: 1.25, fill: -0.12, mood: -0.3 },
 };
-export interface ArenaInfo { arena: number; ticket: Ticket; fans: number }
+export interface ArenaInfo { arena: number; ticket: Ticket; fans: number; vip: number }
 export function arenaOf(db: Db, clubId: number): ArenaInfo {
-  const r = db.rows<{ arena: number; ticket: Ticket; fans: number }>('SELECT arena, ticket, fans FROM club WHERE id = ?', [clubId])[0];
-  return { arena: r?.arena ?? 3, ticket: r?.ticket ?? 'auto', fans: r?.fans ?? 50 };
+  const r = db.rows<{ arena: number; ticket: Ticket; fans: number; vip: number }>('SELECT arena, ticket, fans, vip FROM club WHERE id = ?', [clubId])[0];
+  // v0.24: con la gestión automática, tu club pone siempre el precio automático.
+  const ticket = (r?.ticket ?? 'auto') !== 'auto' && getUniverse(db)?.user_club_id === clubId && arenaAuto(db) ? 'auto' : r?.ticket ?? 'auto';
+  return { arena: r?.arena ?? 3, ticket, fans: r?.fans ?? 50, vip: r?.vip ?? 0 };
 }
-/** Precio efectivo según la ocupación base (con «automático», el que más recauda). */
-export function effectiveTicket(t: Ticket, baseFill: number): Exclude<Ticket, 'auto'> {
-  if (t !== 'auto') return t;
-  return baseFill >= 0.95 ? 'alto' : baseFill <= 0.55 ? 'bajo' : 'normal';
+/**
+ * v0.24: aforo. La demanda (gente que quiere entrar, en proporción a un pabellón «normal» para el club) puede pasar
+ * de 1; el pabellón solo deja entrar hasta su capacidad: 0,6 + 0,15 × nivel (nivel 3 = 1,05). Ampliar solo da
+ * dinero si te quedas sin entradas. Plazas orientativas por nivel (para la pantalla).
+ */
+export const ARENA_SEATS = [0, 3_000, 5_000, 7_500, 10_500, 15_000];
+export const arenaCapacity = (level: number) => 0.6 + 0.15 * level;
+const demandOf = (a: ArenaInfo, baseFill: number, tk: Exclude<Ticket, 'auto'>) => Math.max(0.25, baseFill + 0.2 * ((a.fans - 50) / 50) + PRICE[tk].fill);
+/** Precio efectivo: con «automático», el que más recauda con esa demanda y ese aforo. */
+export function effectiveTicket(a: ArenaInfo, baseFill: number): Exclude<Ticket, 'auto'> {
+  if (a.ticket !== 'auto') return a.ticket;
+  const cap = arenaCapacity(a.arena);
+  let best: Exclude<Ticket, 'auto'> = 'normal';
+  let bestV = -1;
+  for (const tk of ['bajo', 'normal', 'alto'] as const) {
+    const v = Math.min(demandOf(a, baseFill, tk), cap) * PRICE[tk].price - (tk === 'alto' ? 0.02 : 0); // caro: algo de enfado
+    if (v > bestV + 1e-9) { bestV = v; best = tk; }
+  }
+  return best;
 }
-/** Ajustes de taquilla por pabellón, precio y afición. Devuelve el multiplicador y la ocupación final. */
-export function gateAdjust(a: ArenaInfo, baseFill: number): { mult: number; fill: number; ticket: Exclude<Ticket, 'auto'> } {
-  const tk = effectiveTicket(a.ticket, baseFill + 0.2 * ((a.fans - 50) / 50));
-  const fill = Math.max(0.25, Math.min(1, baseFill + 0.2 * ((a.fans - 50) / 50) + PRICE[tk].fill));
-  return { mult: (1 + 0.15 * (a.arena - 3)) * PRICE[tk].price, fill, ticket: tk };
+/**
+ * Ajustes de taquilla por pabellón, precio, palcos y afición. Devuelve el multiplicador y la ocupación final (la gente
+ * que entra, sobre un pabellón normal), además de la demanda.
+ *   entra = mín(demanda, capacidad); taquilla ∝ entra × precio × (1 + 0,05 × (nivel − 3)) × (1 + 0,06 × palcos)
+ */
+export function gateAdjust(a: ArenaInfo, baseFill: number): { mult: number; fill: number; demand: number; ticket: Exclude<Ticket, 'auto'> } {
+  const tk = effectiveTicket(a, baseFill);
+  const demand = demandOf(a, baseFill, tk);
+  const fill = Math.min(demand, arenaCapacity(a.arena));
+  return { mult: (1 + 0.05 * (a.arena - 3)) * (1 + 0.06 * a.vip) * PRICE[tk].price, fill, demand, ticket: tk };
 }
 export function setTicket(db: Db, clubId: number, t: Ticket): MarketResult {
   db.exec('UPDATE club SET ticket = ? WHERE id = ?', [t, clubId]);
   bumpRevision(db);
   return { ok: true, message: `Entradas: ${TICKET_LABEL[t].toLowerCase()}.` };
 }
-export const arenaCost = (level: number) => 2_500_000 * level;
+const clubBase = (db: Db, clubId: number) => {
+  const b = db.rows<{ budget: number; budget_extra: number }>('SELECT budget, budget_extra FROM club WHERE id = ?', [clubId])[0];
+  return Math.max(0, (b?.budget ?? 0) - (b?.budget_extra ?? 0));
+};
+/** v0.24: obras según el tamaño del club: ampliar, 8 % del presupuesto base por nivel; palcos, 4 % por nivel. */
+export const arenaCost = (level: number, base = 8_000_000) => Math.round(Math.max(600_000, base * 0.08 * level) / 50_000) * 50_000;
+export const vipCost = (vip: number, base = 8_000_000) => Math.round(Math.max(300_000, base * 0.04 * (vip + 1)) / 50_000) * 50_000;
 export function expandArena(db: Db, clubId: number): MarketResult {
   const a = arenaOf(db, clubId);
   if (a.arena >= 5) return { ok: false, message: 'El pabellón ya está al máximo.' };
-  const cost = arenaCost(a.arena);
+  const cost = arenaCost(a.arena, clubBase(db, clubId));
   const cash = db.rows<{ cash: number }>('SELECT cash FROM club WHERE id = ?', [clubId])[0]!.cash;
   if (cost > cash) return { ok: false, message: `Hacen falta ${(cost / 1e6).toLocaleString('es-ES')} M€ de caja.` };
   transaction(db, () => {
     db.exec('UPDATE club SET arena = arena + 1, cash = cash - ? WHERE id = ?', [cost, clubId]);
     bumpRevision(db);
   });
-  return { ok: true, message: `Pabellón ampliado al nivel ${a.arena + 1}: la taquilla sube un 15 %.` };
+  return { ok: true, message: `Pabellón ampliado al nivel ${a.arena + 1}: caben unas ${ARENA_SEATS[a.arena + 1]!.toLocaleString('es-ES')} personas.` };
+}
+export function upgradeVip(db: Db, clubId: number): MarketResult {
+  const a = arenaOf(db, clubId);
+  if (a.vip >= 3) return { ok: false, message: 'Los palcos ya están al máximo.' };
+  const cost = vipCost(a.vip, clubBase(db, clubId));
+  const cash = db.rows<{ cash: number }>('SELECT cash FROM club WHERE id = ?', [clubId])[0]!.cash;
+  if (cost > cash) return { ok: false, message: `Hacen falta ${(cost / 1e6).toLocaleString('es-ES')} M€ de caja.` };
+  transaction(db, () => {
+    db.exec('UPDATE club SET vip = vip + 1, cash = cash - ? WHERE id = ?', [cost, clubId]);
+    bumpRevision(db);
+  });
+  return { ok: true, message: `Palcos y servicios al nivel ${a.vip + 1}: cada entrada deja un 6 % más.` };
+}
+/** v0.24: gestión automática del pabellón de tu club (por defecto, sí): precios y obras que se pagan solas. */
+export const ARENA_AUTO = 'arena.auto';
+export const arenaAuto = (db: Db) => getSetting(db, ARENA_AUTO) !== '0';
+export function setArenaAuto(db: Db, on: boolean): MarketResult {
+  setSetting(db, ARENA_AUTO, on ? '1' : '0');
+  if (on) {
+    const u = getUniverse(db);
+    if (u?.user_club_id) db.exec("UPDATE club SET ticket = 'auto' WHERE id = ?", [u.user_club_id]);
+  }
+  return { ok: true, message: on ? 'El club gestiona el pabellón: precios automáticos y obras cuando se pagan solas en pocos años.' : 'Gestionas tú el pabellón.' };
 }
 /** Tras cada partido: ánimo de la afición. */
 export function updateFans(db: Db, homeId: number, awayId: number, homeWon: boolean) {
@@ -281,7 +333,12 @@ export function organization(db: Db, clubId: number) {
   const c = db.rows<{ cash: number; reputation: number; gate: number }>('SELECT cash, reputation, gate FROM club WHERE id = ?', [clubId])[0]!;
   const b = db.rows<{ budget: number; budget_extra: number }>('SELECT budget, budget_extra FROM club WHERE id = ?', [clubId])[0]!;
   const base = b.budget - b.budget_extra;
-  return { staff, staffCost: staffExtraCost(staff, base), hireFee: Math.round((base * 0.05) / 5000) * 5000, arena: a, arenaCost: a.arena < 5 ? arenaCost(a.arena) : null, cash: c.cash, reputation: c.reputation, gate: c.gate, payroll: payroll(db, clubId) };
+  const season = getUniverse(db)!.game_season;
+  return {
+    staff, staffCost: staffExtraCost(staff, base), hireFee: Math.round((base * 0.05) / 5000) * 5000, arena: a, arenaCost: a.arena < 5 ? arenaCost(a.arena, base) : null,
+    vipCost: a.vip < 3 ? vipCost(a.vip, base) : null, seats: ARENA_SEATS[a.arena] ?? 0, auto: arenaAuto(db), outlook: arenaOutlook(db, clubId, season),
+    cash: c.cash, reputation: c.reputation, gate: c.gate, payroll: payroll(db, clubId),
+  };
 }
 
 /** v0.16: el nombre real de un club español al empezar la partida (con su patrocinador de entonces). */

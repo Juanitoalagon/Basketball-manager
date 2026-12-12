@@ -5,7 +5,7 @@ import { ATTR_KEYS } from './attributes';
  * Regla: nunca se edita una migración ya publicada; se añade otra al final.
  */
 
-export const APP_VERSION = '0.23.0';
+export const APP_VERSION = '0.24.0';
 export const FORMAT_VERSION = 1;
 /** Hasta la fase 3 no hay motor real: los partidos de prueba son sintéticos. */
 export const ENGINE_VERSION = '0.1';
@@ -474,6 +474,18 @@ MIGRATIONS.push({
       PRIMARY KEY (game_id, player_id)
     ) WITHOUT ROWID;
     CREATE INDEX nt_box_player ON nt_box(player_id);
+  `,
+});
+
+MIGRATIONS.push({
+  version: 18,
+  name: 'negociación y pabellón',
+  sql: `
+    ALTER TABLE contract ADD COLUMN bonus INTEGER NOT NULL DEFAULT 0;     -- prima por objetivos (por temporada)
+    ALTER TABLE contract ADD COLUMN opt_out INTEGER NOT NULL DEFAULT 0;   -- opción de salida del jugador
+    ALTER TABLE precontract ADD COLUMN bonus INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE precontract ADD COLUMN opt_out INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE club ADD COLUMN vip INTEGER NOT NULL DEFAULT 0;           -- palcos y servicios del pabellón (0-3)
   `,
 });
 

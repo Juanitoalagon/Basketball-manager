@@ -15,7 +15,7 @@ import { NBA, NCAA, NCAA_MSG, isNcaaClub } from './leagues';
 import { tieOf, tieSalaryF } from './legends';
 import { expPirPerMin } from './rotation';
 import { type PromiseTerms, effectiveDiscount } from './promises';
-import { ROSTER_MAX, ROSTER_MIN, addNews, askSalary, econOf, marketValue, payroll, type MarketResult } from './market';
+import { ROSTER_MAX, ROSTER_MIN, addNews, askSalary, econOf, marketValue, payroll, wageLimit, type MarketResult } from './market';
 
 const round = (x: number, step: number) => Math.max(step, Math.round(x / step) * step);
 const eur = (x: number) => (Math.abs(x) >= 1e6 ? `${(x / 1e6).toLocaleString('es-ES', { maximumFractionDigits: 2 })} M€` : `${Math.round(x / 1000).toLocaleString('es-ES')} mil €`);
@@ -161,20 +161,43 @@ export function requiredSalary(db: Db, playerId: number, clubId: number, years: 
 /** Cuánto puede llegar a ceder un jugador: los veteranos y los contentos, más; en una renovación, un poco más. */
 const playerMaxGive = (age: number, morale: number, renewal: boolean) => (age >= 32 ? 0.18 : morale >= 70 ? 0.12 : 0.1) + (renewal ? 0.03 : 0);
 
+/**
+ * v0.24: extras de la negociación (tu club): prima por objetivos y opción de salida.
+ *  - Prima: se cobra al final de la temporada si el club cumple el objetivo de la directiva. El jugador la valora al
+ *    60 % (no es segura): la oferta cuenta como sueldo + 0,6 × prima. Como mucho, la mitad del sueldo.
+ *  - Opción de salida: puede irse libre al final de cualquier temporada si en el mercado le pagarían un 15 % más.
+ *    Le gusta: pide un 6 % menos.
+ * Se fijan durante la llamada (withExtras) para no cambiar la firma de todas las funciones de fichaje.
+ */
+export interface Extras { bonus: number; optOut: boolean }
+let EXTRAS: Extras | null = null;
+export function withExtras<T>(x: Extras | null | undefined, fn: () => T): T {
+  EXTRAS = x && (x.bonus > 0 || x.optOut) ? { bonus: Math.max(0, Math.round(x.bonus / 5_000) * 5_000), optOut: !!x.optOut } : null;
+  try { return fn(); } finally { EXTRAS = null; }
+}
+export const currentExtras = () => EXTRAS;
+export const BONUS_VALUE = 0.6;
+export const OPTOUT_DISCOUNT = 0.06;
+
 /** El jugador decide. Si no acepta, cede algo si la oferta no está lejos, contraoferta y pierde paciencia. */
 export function playerDecision(db: Db, playerId: number, clubId: number, t: Terms, renewal = false): MarketResult & { counter?: number; patience?: number } {
   const e = econOf(db, playerId);
   const party = clubId;
   const m = moodKey(db, playerId, party);
   if (m.mood <= 0) return { ok: false, message: `${e.name} no quiere seguir negociando contigo esta temporada.`, patience: 0 };
-  const base = requiredSalary(db, playerId, clubId, t.years, t.clause, renewal, t.promise ?? null, t.factor);
+  const x = EXTRAS;
+  if (x && x.bonus > t.salary * 0.5) return { ok: false, message: 'La prima por objetivos no puede pasar de la mitad del sueldo.' };
+  const base = requiredSalary(db, playerId, clubId, t.years, t.clause, renewal, t.promise ?? null, t.factor) * (x?.optOut ? 1 - OPTOUT_DISCOUNT : 1);
   const need = round(base * (1 - m.give), 5_000);
-  if (t.salary >= need) return { ok: true, message: 'Acepta.' };
-  const short = (need - t.salary) / need;
+  // Lo que vale para él la oferta: el sueldo más la prima (que no es segura).
+  const offered = t.salary + (x ? BONUS_VALUE * x.bonus : 0);
+  if (offered >= need) return { ok: true, message: 'Acepta.' };
+  const short = (need - offered) / need;
   const before = m.give;
   haggle(m, short, playerMaxGive(e.econ.age, e.econ.morale, renewal));
   setMood(db, playerId, party, m);
-  const counter = Math.max(round(base * (1 - m.give), 5_000), t.salary + 5_000);
+  // La contraoferta, en sueldo fijo (con la prima que ya ofreces).
+  const counter = Math.max(round(base * (1 - m.give) - (x ? BONUS_VALUE * x.bonus : 0), 5_000), t.salary + 5_000);
   const pref = preferredYears(e.econ.age);
   const hint = t.years !== pref ? ` Prefiere ${pref} ${pref === 1 ? 'temporada' : 'temporadas'}.` : '';
   const moved = m.give > before + 0.001;
@@ -539,7 +562,7 @@ export function proposeTrade(db: Db, p: TradeProposal): MarketResult & { counter
   // Sueldos: los dos clubes tienen que poder pagar lo que entra.
   const salIn = target.salary ?? 0;
   const salOut = p.give.reduce((a, id) => a + (econOf(db, id).salary ?? 0), 0);
-  if (payroll(db, me) - salOut + salIn > myCash.budget) return { ok: false, message: 'Con ese cambio te pasas del presupuesto salarial.' };
+  if (payroll(db, me) - salOut + salIn > wageLimit(db, me)) return { ok: false, message: 'Con ese cambio te pasas del presupuesto salarial.' };
   const theirBudget = db.rows<{ budget: number }>('SELECT budget FROM club WHERE id = ?', [other])[0]!.budget;
   if (payroll(db, other) - salIn + salOut > theirBudget * 1.05) return { ok: false, message: `${clubName(db, other)} no puede asumir esos sueldos.` };
   const party = -me;

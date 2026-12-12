@@ -15,7 +15,7 @@ import { dateOfDay } from './calendar';
 import { type Db, bumpRevision, getSetting, setSetting, transaction } from './schema';
 import { getUniverse, insertPlayer, freeNumber } from './season';
 import { aiRefillNationals, cupoAllowsIn, cupoAllowsOut, cupoCounts } from './world';
-import { objectiveDelta } from './club';
+import { loanBlocker as loanBlockerFn, objectiveDelta } from './club';
 import { seasonIncome } from './finance';
 import { NBA, NCAA, NCAA_MSG, isNcaaClub } from './leagues';
 import { outlookOf } from './outlook';
@@ -226,10 +226,10 @@ export function signFreeAgent(db: Db, clubId: number, playerId: number, salary: 
   if (e.phase === 'fin') {
     // v0.16: en verano se ficha para la temporada que viene: cuenta su presupuesto (el previsto) y los que siguen.
     const nm = nextSeasonMoney(db, clubId);
-    if (salary > nm.room) return { ok: false, message: `No cabe en el presupuesto de la temporada que viene (${eur(nm.budget)}): te quedan ${eur(Math.max(0, nm.room))}.` };
+    if (salary > nm.room) return { ok: false, message: `No cabe en el presupuesto de la temporada que viene (${eur(nm.budget)}${nm.withCash ? ` más ${eur(nm.cash)} de caja` : ''}): te quedan ${eur(Math.max(0, nm.room))}.` };
   } else {
-    const budget = db.rows<{ budget: number }>('SELECT budget FROM club WHERE id = ?', [clubId])[0]!.budget;
-    if (payroll(db, clubId) + salary > budget) return { ok: false, message: `No cabe en tu presupuesto salarial: te quedan ${eur(Math.max(0, budget - payroll(db, clubId)))}.` };
+    const budget = wageLimit(db, clubId);
+    if (payroll(db, clubId) + salary > budget) return { ok: false, message: `No cabe en tu presupuesto salarial${cashAuto(db) ? ' (ni con la caja)' : ''}: te quedan ${eur(Math.max(0, budget - payroll(db, clubId)))}.` };
   }
   years = Math.max(1, Math.min(4, Math.round(years)));
   const say = playerDecision(db, playerId, clubId, { salary, years, clause, promise });
@@ -280,7 +280,7 @@ export function signTemporary(db: Db, clubId: number, playerId: number, total: n
   const cupoIn = cupoAllowsIn(db, clubId, e.nationality);
   if (cupoIn) return { ok: false, message: cupoIn };
   if (rosterSize(db, clubId) >= ROSTER_MAX) return { ok: false, message: `Tu plantilla ya tiene ${ROSTER_MAX} jugadores.` };
-  const budget = db.rows<{ budget: number }>('SELECT budget FROM club WHERE id = ?', [clubId])[0]!.budget;
+  const budget = wageLimit(db, clubId);
   if (payroll(db, clubId) + total > budget) return { ok: false, message: `No cabe en tu presupuesto salarial: te quedan ${eur(Math.max(0, budget - payroll(db, clubId)))}.` };
   // El jugador decide como si fuera un sueldo anual: lo que ofreces, pasado a una temporada entera.
   // (con un 3 % de margen por el redondeo de la cifra que se le enseña)
@@ -335,7 +335,8 @@ export function buyPlayer(db: Db, buyer: number, playerId: number, fee: number, 
   if (cupoAllowsOut(db, seller, e.nationality)) return { ok: false, message: `${clubName(db, seller)} no vende: se quedaría sin el mínimo de nacionales.` };
   const cash = db.rows<{ cash: number; budget: number }>('SELECT cash, budget FROM club WHERE id = ?', [buyer])[0]!;
   if (fee > cash.cash) return { ok: false, message: `No tienes caja suficiente: dispones de ${eur(cash.cash)}.` };
-  if (payroll(db, buyer) + salary > cash.budget) return { ok: false, message: `El sueldo no cabe en tu presupuesto: te quedan ${eur(Math.max(0, cash.budget - payroll(db, buyer)))}.` };
+  const lim = wageLimit(db, buyer, fee);
+  if (payroll(db, buyer) + salary > lim) return { ok: false, message: `El sueldo no cabe en tu presupuesto${cashAuto(db) ? ' (ni con lo que te queda en caja)' : ''}: te quedan ${eur(Math.max(0, lim - payroll(db, buyer)))}.` };
   years = Math.max(1, Math.min(4, Math.round(years)));
   // Primero el club (traspaso o cláusula), después el jugador (contrato).
   const club = clubDecision(db, playerId, buyer, fee);
@@ -416,6 +417,38 @@ export function sellPlayer(db: Db, playerId: number, toClub: number): MarketResu
 }
 
 /**
+ * v0.24: caja común (solo tu club, activada por defecto). La caja también paga sueldos: si un fichaje o una renovación
+ * no cabe en el presupuesto salarial pero sí con la caja, se pasa sola la diferencia (lo mismo que hacías con ⇄).
+ * Al empezar cada temporada, si los sueldos superan el presupuesto nuevo, también se cubre con la caja.
+ */
+export const CASH_AUTO = 'cash.auto';
+export function cashAuto(db: Db): boolean {
+  return getSetting(db, CASH_AUTO) !== '0';
+}
+export function setCashAuto(db: Db, on: boolean): MarketResult {
+  setSetting(db, CASH_AUTO, on ? '1' : '0');
+  if (on) settleWages(db);
+  return { ok: true, message: on ? 'Caja común: la caja cubrirá sola lo que no quepa en el presupuesto salarial.' : 'Caja y presupuesto salarial separados: pasa tú el dinero con ⇄.' };
+}
+const isUserClub = (db: Db, clubId: number) => getUniverse(db)?.user_club_id === clubId;
+/** Lo máximo que puede sumar en sueldos un club ahora (tu club con caja común: presupuesto + caja). */
+export function wageLimit(db: Db, clubId: number, feeFromCash = 0): number {
+  const c = db.rows<{ budget: number; cash: number }>('SELECT budget, cash FROM club WHERE id = ?', [clubId])[0]!;
+  return c.budget + (isUserClub(db, clubId) && cashAuto(db) ? Math.max(0, c.cash - feeFromCash) : 0);
+}
+/** Si los sueldos de tu club pasan del presupuesto, la caja cubre la diferencia (con caja común). */
+export function settleWages(db: Db): void {
+  const u = getUniverse(db);
+  if (!u?.user_club_id || !cashAuto(db)) return;
+  const c = db.rows<{ budget: number; cash: number }>('SELECT budget, cash FROM club WHERE id = ?', [u.user_club_id])[0];
+  if (!c) return;
+  const over = payroll(db, u.user_club_id) - c.budget;
+  if (over <= 0 || c.cash <= 0) return;
+  const amount = Math.min(Math.ceil(over / 5_000) * 5_000, Math.floor(c.cash / 5_000) * 5_000);
+  if (amount > 0) db.exec('UPDATE club SET cash = cash - ?, budget = budget + ?, budget_extra = budget_extra + ? WHERE id = ?', [amount, amount, amount, u.user_club_id]);
+}
+
+/**
  * Pasar dinero de la caja (traspasos) al presupuesto salarial de esta temporada, o devolver a la caja
  * lo que se pasó y no se está usando. Al acabar la temporada, lo que sobra del presupuesto vuelve a la caja
  * y el presupuesto de la siguiente parte del base (sin lo añadido).
@@ -480,7 +513,7 @@ export function renewPlayer(db: Db, playerId: number, salary: number, years: num
     const floor = Math.round((e.salary * (1 - Math.min(0.35, 0.1 * Math.max(1, Math.round(years))))) / 5_000) * 5_000;
     if (salary < floor) return { ok: false, message: `${e.name} no acepta tanta rebaja: por ${Math.max(1, Math.round(years))} ${years === 1 ? 'año' : 'años'} más bajaría como mucho a ${eur(floor)}.`, counter: floor };
   }
-  const budget = db.rows<{ budget: number }>('SELECT budget FROM club WHERE id = ?', [e.club_id])[0]!.budget;
+  const budget = wageLimit(db, e.club_id);
   if (payroll(db, e.club_id) - (e.salary ?? 0) + salary > budget * 1.02) return { ok: false, message: 'Ese sueldo no cabe en tu presupuesto salarial.' };
   years = Math.max(1, Math.min(4, Math.round(years)));
   const say = playerDecision(db, playerId, e.club_id, { salary, years, clause, promise }, true);
@@ -503,7 +536,7 @@ export function retiringNow(db: Db, playerId: number): boolean {
   return db.rows<{ r: number | null }>('SELECT retiring AS r FROM player WHERE id = ?', [playerId])[0]?.r === u.game_season;
 }
 
-function preInfo(db: Db, playerId: number) {
+export function preInfo(db: Db, playerId: number) {
   const e = econOf(db, playerId);
   if (!e.userClub || e.club_id === null || e.club_id === e.userClub || e.retired || e.youth) return null;
   const ncaa = isNcaaClub(db, e.club_id);
@@ -532,6 +565,8 @@ export function marketInfo(db: Db, playerId: number) {
       [playerId],
     )[0] ?? null,
     clause: db.rows<{ clause: number | null }>('SELECT clause FROM contract WHERE player_id = ?', [playerId])[0]?.clause ?? null,
+    bonus: db.rows<{ bonus: number }>('SELECT bonus FROM contract WHERE player_id = ?', [playerId])[0]?.bonus ?? 0,
+    optOut: (db.rows<{ opt_out: number }>('SELECT opt_out FROM contract WHERE player_id = ?', [playerId])[0]?.opt_out ?? 0) === 1,
     age: e.econ.age,
     preferredYears: preferredYears(e.econ.age),
     patience: e.userClub ? patience(db, playerId, e.userClub) : 100,
@@ -544,6 +579,8 @@ export function marketInfo(db: Db, playerId: number) {
     /** v0.16: el dueño de un cedido (para renovarle desde su ficha). */
     ncaa: e.club_id !== null && isNcaaClub(db, e.club_id),
     nba: e.club_id !== null && clubComp(db, e.club_id) === NBA,
+    /** v0.24: por qué su club no lo cedería (null si lo cede). */
+    loanBlock: e.userClub && e.club_id !== null && e.club_id !== e.userClub ? loanBlockerFn(db, playerId) : null,
     /** v0.16: contrato temporal (fecha de fin) y si se puede ofrecer uno (agente libre en temporada regular). */
     untilDate: db.rows<{ d: string | null }>('SELECT until_date AS d FROM contract WHERE player_id = ?', [playerId])[0]?.d ?? null,
     tempOk: e.club_id === null && e.phase === 'regular',
@@ -612,7 +649,10 @@ export function nextSeasonMoney(db: Db, clubId: number) {
   const budget = u.phase === 'fin' ? seasonForecast(db, clubId, u.game_season).nextBudget : db.rows<{ budget: number }>('SELECT budget FROM club WHERE id = ?', [clubId])[0]!.budget;
   const staying = Number(db.rows<{ s: number | null }>('SELECT SUM(salary) AS s FROM contract WHERE club_id = ? AND until >= ?', [clubId, next])[0]!.s ?? 0);
   const pre = Number(db.rows<{ s: number | null }>('SELECT SUM(salary) AS s FROM precontract WHERE club_id = ?', [clubId])[0]!.s ?? 0);
-  return { budget, payroll: staying + pre, room: budget - staying - pre, forecast: u.phase === 'fin' };
+  // v0.24: con caja común, también cuenta la caja (la que tendrás al cerrar la temporada, o la de ahora).
+  const withCash = isUserClub(db, clubId) && cashAuto(db);
+  const cash = withCash ? Math.max(0, u.phase === 'fin' ? seasonForecast(db, clubId, u.game_season).cashEnd : db.rows<{ cash: number }>('SELECT cash FROM club WHERE id = ?', [clubId])[0]!.cash) : 0;
+  return { budget, cash, withCash, payroll: staying + pre, room: budget + cash - staying - pre, forecast: u.phase === 'fin' };
 }
 
 /**
@@ -717,7 +757,7 @@ export function offseason(db: Db, oldSeason: number, newSeason: number, userClub
   }
 
   // 1b. v0.13: precontratos firmados durante la temporada: el jugador llega a su nuevo club.
-  for (const pc of db.rows<{ player_id: number; club_id: number; salary: number; years: number; name: string; retired: number }>('SELECT x.player_id, x.club_id, x.salary, x.years, p.name, p.retired FROM precontract x JOIN player p ON p.id = x.player_id')) {
+  for (const pc of db.rows<{ player_id: number; club_id: number; salary: number; years: number; name: string; retired: number; bonus: number; opt_out: number }>('SELECT x.player_id, x.club_id, x.salary, x.years, x.bonus, x.opt_out, p.name, p.retired FROM precontract x JOIN player p ON p.id = x.player_id')) {
     if (pc.retired) continue;
     const until = newSeason + pc.years - 1;
     const from = db.rows<{ club_id: number | null }>('SELECT club_id FROM player WHERE id = ?', [pc.player_id])[0]?.club_id ?? null;
@@ -726,7 +766,7 @@ export function offseason(db: Db, oldSeason: number, newSeason: number, userClub
     db.exec('UPDATE player SET club_id = ?, number = NULL, morale = MAX(morale, 70) WHERE id = ?', [pc.club_id, pc.player_id]);
     const nums = new Set(db.rows<{ number: number }>('SELECT number FROM player WHERE club_id = ? AND number IS NOT NULL', [pc.club_id]).map((x) => x.number));
     db.exec('UPDATE player SET number = ? WHERE id = ?', [freeNumber(rng, nums), pc.player_id]);
-    db.exec('INSERT OR REPLACE INTO contract (player_id, club_id, salary, until, clause) VALUES (?,?,?,?,NULL)', [pc.player_id, pc.club_id, pc.salary, until]);
+    db.exec('INSERT OR REPLACE INTO contract (player_id, club_id, salary, until, clause, bonus, opt_out) VALUES (?,?,?,?,NULL,?,?)', [pc.player_id, pc.club_id, pc.salary, until, pc.bonus ?? 0, pc.opt_out ?? 0]);
     db.exec('INSERT INTO transfer (season, day, player_id, from_club, to_club, fee, salary, until, kind) VALUES (?,?,?,?,?,?,?,?,?)', [newSeason, 0, pc.player_id, from, pc.club_id, 0, pc.salary, until, 'libre']);
     if (pc.club_id === userClub) events.push(`${pc.name} llega por el precontrato firmado: ${eur(pc.salary)} por temporada hasta ${until + 1}.`);
   }
@@ -828,8 +868,8 @@ export function signPrecontract(db: Db, clubId: number, playerId: number, salary
   // Universitario en pretemporada (la NCAA aún no ha empezado): deja la universidad y se incorpora ya.
   if (ncaa && e.phase === 'regular' && e.day === 0) {
     if (rosterSize(db, clubId) >= ROSTER_MAX) return { ok: false, message: `Tu plantilla ya tiene ${ROSTER_MAX} jugadores.` };
-    const budget = db.rows<{ budget: number }>('SELECT budget FROM club WHERE id = ?', [clubId])[0]!.budget;
-    if (payroll(db, clubId) + salary > budget) return { ok: false, message: `No cabe en tu presupuesto salarial: te quedan ${eur(Math.max(0, budget - payroll(db, clubId)))}.` };
+    const budget = wageLimit(db, clubId);
+    if (payroll(db, clubId) + salary > budget) return { ok: false, message: `No cabe en tu presupuesto salarial${cashAuto(db) ? ' (ni con la caja)' : ''}: te quedan ${eur(Math.max(0, budget - payroll(db, clubId)))}.` };
     const say = playerDecision(db, playerId, clubId, { salary, years, clause: null, promise: null, factor });
     if (!say.ok) return say;
     const until = e.season + years - 1;
@@ -852,7 +892,7 @@ export function signPrecontract(db: Db, clubId: number, playerId: number, salary
   const pre = db.rows<{ n: number; s: number | null }>('SELECT COUNT(*) AS n, SUM(salary) AS s FROM precontract WHERE club_id = ?', [clubId])[0]!;
   if (staying.n + pre.n >= ROSTER_MAX) return { ok: false, message: `La temporada que viene ya tendrías ${ROSTER_MAX} jugadores.` };
   const nm = nextSeasonMoney(db, clubId);
-  if (salary > nm.room) return { ok: false, message: `Con el presupuesto ${nm.forecast ? 'de la temporada que viene' : 'actual'} (${eur(nm.budget)}), para la temporada que viene te quedan ${eur(Math.max(0, nm.room))}.` };
+  if (salary > nm.room) return { ok: false, message: `Con el presupuesto ${nm.forecast ? 'de la temporada que viene' : 'actual'} (${eur(nm.budget)}${nm.withCash ? ` más ${eur(nm.cash)} de caja` : ''}), para la temporada que viene te quedan ${eur(Math.max(0, nm.room))}.` };
   const say = playerDecision(db, playerId, clubId, { salary, years, clause: null, promise: null, factor });
   if (!say.ok) return say;
   transaction(db, () => {
@@ -919,3 +959,44 @@ export function precontractView(db: Db, clubId: number) {
   };
 }
 
+
+/** v0.24: guarda la prima y la opción de salida de un acuerdo de tu club (contrato o precontrato). */
+export function applyDealExtras(db: Db, playerId: number, x: { bonus: number; optOut: boolean } | null): void {
+  const u = getUniverse(db);
+  if (!u?.user_club_id) return;
+  const bonus = Math.max(0, Math.round((x?.bonus ?? 0) / 5_000) * 5_000);
+  const opt = x?.optOut ? 1 : 0;
+  if (db.rows('SELECT 1 FROM precontract WHERE player_id = ? AND club_id = ?', [playerId, u.user_club_id]).length) db.exec('UPDATE precontract SET bonus = ?, opt_out = ? WHERE player_id = ?', [bonus, opt, playerId]);
+  else if (db.rows('SELECT 1 FROM contract WHERE player_id = ? AND club_id = ?', [playerId, u.user_club_id]).length) db.exec('UPDATE contract SET bonus = ?, opt_out = ? WHERE player_id = ?', [bonus, opt, playerId]);
+}
+
+/**
+ * v0.24: al cerrar la temporada, primas por objetivos (si la directiva da el objetivo por cumplido o superado, salen
+ * de la caja) y opciones de salida (el jugador se va libre si en el mercado le pagarían un 15 % más).
+ */
+export function closeSeasonDeals(db: Db, season: number, userClub: number | null): string[] {
+  if (!userClub) return [];
+  const out: string[] = [];
+  const res = db.rows<{ result: string | null }>('SELECT result FROM objective WHERE season = ? AND club_id = ?', [season, userClub])[0]?.result ?? null;
+  const bon = db.rows<{ player_id: number; name: string; bonus: number }>('SELECT c.player_id, p.name, c.bonus FROM contract c JOIN player p ON p.id = c.player_id WHERE c.club_id = ? AND c.bonus > 0', [userClub]);
+  if (bon.length) {
+    const total = bon.reduce((a, b) => a + b.bonus, 0);
+    if (res === 'cumplido' || res === 'superado') {
+      db.exec('UPDATE club SET cash = cash - ? WHERE id = ?', [total, userClub]);
+      const msg = `Objetivo cumplido: pagas ${eur(total)} en primas (${bon.map((b) => b.name).join(', ')}).`;
+      addNews(db, 'finanzas', msg, userClub, null, { type: 'finanzas' });
+      out.push(msg);
+    } else out.push(`Sin objetivo cumplido no hay primas: te ahorras ${eur(total)}.`);
+  }
+  for (const c of db.rows<{ player_id: number; name: string; salary: number; until: number }>('SELECT c.player_id, p.name, c.salary, c.until FROM contract c JOIN player p ON p.id = c.player_id WHERE c.club_id = ? AND c.opt_out = 1 AND c.until > ? AND p.retired = 0', [userClub, season])) {
+    const e = econOf(db, c.player_id);
+    const market = askSalary({ ...e.econ, age: e.econ.age + 1 });
+    if (market > c.salary * 1.15) {
+      db.exec('UPDATE contract SET until = ? WHERE player_id = ?', [season, c.player_id]);
+      const msg = `${c.name} ejerce su opción de salida: en el mercado le pagarían unos ${eur(market)} y se irá libre este verano si no le renuevas.`;
+      addNews(db, 'contrato', msg, userClub, c.player_id, { type: 'player', id: c.player_id });
+      out.push(msg);
+    }
+  }
+  return out;
+}

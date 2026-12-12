@@ -17,7 +17,8 @@
 import { type Attrs, ATTR_KEYS, POSITIONS, type Pos, naturalPenalty, overallAt } from './attributes';
 import { type Db, getSetting } from './schema';
 import { getUniverse } from './season';
-import { askSalary, marketValue, payroll } from './market';
+import { loanBlocker } from './club';
+import { askSalary, marketValue, nextSeasonMoney, payroll, wageLimit } from './market';
 import { type Interest, attractiveness, clubLevel, interestOf, stepDownFactor, windowState } from './transfers';
 import { cupoOf as cupoClass } from './names';
 import { cupoAllowsIn } from './world';
@@ -169,10 +170,11 @@ export function marketSuggestions(db: Db, clubId: number, f: SuggestFilters = {}
 
   // Dinero y nivel de presupuesto frente a tu liga.
   const budget = db.rows<{ budget: number; cash: number }>('SELECT budget, cash FROM club WHERE id = ?', [clubId])[0]!;
-  const room = budget.budget - payroll(db, clubId);
+  // v0.24: con caja común, la caja también cuenta para sueldos.
+  const room = wageLimit(db, clubId) - payroll(db, clubId);
   const staying = Number(db.rows<{ s: number | null }>('SELECT SUM(salary) AS s FROM contract WHERE club_id = ? AND until > ?', [clubId, season])[0]?.s ?? 0)
     + Number(db.rows<{ s: number | null }>('SELECT SUM(salary) AS s FROM precontract WHERE club_id = ?', [clubId])[0]?.s ?? 0);
-  const roomNext = budget.budget - staying;
+  const roomNext = nextSeasonMoney(db, clubId).budget + nextSeasonMoney(db, clubId).cash - staying;
   const avgSalary = Math.max(150_000, mine.reduce((a, p) => a + (p.salary ?? 0), 0) / Math.max(1, mine.length));
   const rank = clubs.length ? [...clubs].sort((a, b) => b.budget - a.budget).findIndex((c) => c.id === clubId) + 1 : 1;
   const n = Math.max(1, clubs.length);
@@ -282,7 +284,8 @@ export function marketSuggestions(db: Db, clubId: number, f: SuggestFilters = {}
       kind = 'proxima';
       reasons.push(`Acaba contrato con ${p.club}: precontrato sin traspaso para la temporada que viene`);
       how = 'Mercado › Próxima temporada';
-    } else if ((p.mpg ?? 99) < 12 && p.salary !== null) {
+    } else if ((p.mpg ?? 99) < 12 && p.salary !== null && (!sources.includes('cesion') || !loanBlocker(db, p.id))) {
+      // v0.24: solo si su club lo cedería de verdad (antes salían cesiones que luego su club rechazaba).
       kind = 'cesion';
       salary = Math.round((p.salary * 0.5) / 10_000) * 10_000;
       // Cedido: le basta con jugar; no pide más por bajar de categoría.
@@ -308,7 +311,7 @@ export function marketSuggestions(db: Db, clubId: number, f: SuggestFilters = {}
     if (kind !== 'proxima' && !win.open && p.club_id !== null) continue;
     const years = age >= 31 ? 1 : 2;
     const firstYear = salary + fee / years;
-    const fits = kind === 'proxima' ? salary <= roomNext : salary <= room && fee <= Math.max(0, budget.cash);
+    const fits = kind === 'proxima' ? salary <= roomNext : salary <= wageLimit(db, clubId, fee) - payroll(db, clubId) && fee <= Math.max(0, budget.cash);
     if (!fits && affordable) continue;
     reasons.push(`Coste: ${eur(salary)} de sueldo${fee ? ` + ${eur(fee)} de traspaso` : ''}${fits ? (kind === 'proxima' ? ` (te quedan ${eur(Math.max(0, roomNext))} para la temporada que viene)` : ` (te quedan ${eur(Math.max(0, room))} de presupuesto)`) : ' — no cabe en tu presupuesto ahora mismo'}`);
     // Estilo.

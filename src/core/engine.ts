@@ -141,6 +141,8 @@ export interface EnginePlayer {
   unit?: number;
   /** v0.20: carácter en los finales (+1 frío, −1 se encoge): ±24 a su «clutch» (≈ ±3 % de acierto en esos momentos). */
   clutchTrait?: number;
+  /** v0.24: probabilidad de lesionarse en 30 minutos de juego (0 o sin dato: no se lesiona en este partido). */
+  injRisk?: number;
 }
 
 /**
@@ -315,7 +317,7 @@ export function shotTendencies(a: Attrs, heightCm: number): Record<ShotKind, num
 }
 
 /** Códigos del relato jugada a jugada. Cada evento: [tipo, cuarto, segundos restantes, lado, p1, p2, extra]. */
-export const EV = { MADE: 1, MISS: 2, FT_MADE: 3, FT_MISS: 4, OREB: 5, DREB: 6, TOV: 7, FOUL: 8, SUB: 9, START: 10, END: 11, TIMEOUT: 12, ADJUST: 13 } as const;
+export const EV = { MADE: 1, MISS: 2, FT_MADE: 3, FT_MISS: 4, OREB: 5, DREB: 6, TOV: 7, FOUL: 8, SUB: 9, START: 10, END: 11, TIMEOUT: 12, ADJUST: 13, INJ: 14 } as const;
 /** Ajustes defensivos automáticos (EV.ADJUST, campo extra): cambio de emparejamiento o ayudas sobre un atacante. */
 export const ADJ = { MATCH: 1, HELP: 2, DENY: 3, DOUBLE: 4 } as const;
 /**
@@ -392,6 +394,8 @@ export interface GameResult {
   units: [Map<string, number[]>, Map<string, number[]>];
   /** v0.15: por jugador, [usos, puntos] de cada acción (orden de ACTION_KEYS). */
   acts: Map<number, number[]>;
+  /** v0.24: lesionados durante el partido (se retiran y no vuelven). */
+  injuries: number[];
 }
 
 export interface R {
@@ -429,6 +433,8 @@ interface Live {
   actU: number;
   /** [usos, puntos] por acción. */
   act: number[];
+  /** v0.24: se ha lesionado y no vuelve a jugar este partido. */
+  injured: boolean;
 }
 interface Side {
   idx: 0 | 1;
@@ -595,7 +601,7 @@ export function simulateGame(home: EngineTeam, away: EngineTeam, seed: number, o
       const prof = actionProfile(acts, fit);
       const autoProf = actionProfile(autoActions(fit, p.pos1), fit);
       return {
-        p, r, d, fat, energy: 1 - 0.22 * fat, fouls: 0, onCourt: false, slotSec: [0, 0, 0, 0, 0], since: -999, manual: false, role: null,
+        p, r, d, fat, energy: 1 - 0.22 * fat, fouls: 0, injured: false, onCourt: false, slotSec: [0, 0, 0, 0, 0], since: -999, manual: false, role: null,
         acts, fit, prof, autoProf, actU: Math.exp(T.actUsage * (prof.onBall - autoProf.onBall)), act: new Array(ACTION_KEYS_N * 2).fill(0),
         box: new Array(BOX_FIELDS.length).fill(0),
         // Sin el plan del entrenador: el plan se aplica al elegir el tiro y puede cambiar en directo.
@@ -662,6 +668,11 @@ export function simulateGame(home: EngineTeam, away: EngineTeam, seed: number, o
   const ev = (type: number, side: number, p1 = 0, p2 = 0, extra = 0, y = 0) => pbp?.push([type, period, Math.ceil(clock), side, p1, p2, extra, possIdx, y]);
 
   const eff = (l: Live, x: number) => x - (1 - l.energy) * T.fatiguePenalty;
+  /** v0.24: fuera del partido: eliminado por faltas o lesionado. */
+  const gone = (l: Live) => l.fouls >= 5 || l.injured;
+  // v0.24: las lesiones van con su propio azar para no cambiar el resto del partido mientras nadie se lesiona.
+  const injRng = new Rng((seed ^ 0x5bd1e995) >>> 0);
+  const injuries: number[] = [];
   // Tiempo de la basura: con el partido decidido, los dos entrenadores sacan al banquillo.
   const garbage = () => {
     const m = Math.abs(score[0] - score[1]);
@@ -901,7 +912,7 @@ export function simulateGame(home: EngineTeam, away: EngineTeam, seed: number, o
     let gain = 9;
     const vCur = value(cur, pos);
     for (const b of s.all) {
-      if (b.onCourt || b.fouls >= 5 || b.energy < 0.7 || naturalPenalty(b.p, pos) > 1 || excluded(b) || value(b, pos) < vCur - 12) continue;
+      if (b.onCourt || gone(b) || b.energy < 0.7 || naturalPenalty(b.p, pos) > 1 || excluded(b) || value(b, pos) < vCur - 12) continue;
       const d = f(b) - f(cur);
       if (d > gain && g(cur) - g(b) >= 4) {
         gain = d;
@@ -922,7 +933,7 @@ export function simulateGame(home: EngineTeam, away: EngineTeam, seed: number, o
     for (let slot = 0; slot < s.court.length; slot++) {
       const cur = s.court[slot]!;
       const pos = POSITIONS[slot]!;
-      const forced = cur.fouls >= 5;
+      const forced = gone(cur);
       if (!autoOn[s.idx] && !forced) continue;
       // Ataque-defensa en los dos últimos minutos ajustados: como mucho un cambio por parada y 6 por partido.
       if (!forced && nextO !== undefined && clutchTime() && !swapped && clutchSwaps[s.idx] < 4) {
@@ -946,7 +957,7 @@ export function simulateGame(home: EngineTeam, away: EngineTeam, seed: number, o
       let best: Live | null = null;
       let bestV = forced ? -Infinity : value(cur, pos) + T.subMargin + hold;
       for (const b of s.all) {
-        if (b.onCourt || b.fouls >= 5) continue;
+        if (b.onCourt || gone(b)) continue;
         if (!forced && (now - b.since < minRest && now > 0)) continue;
         // Los que has dejado fuera (rol «fuera» o 0 minutos) solo entran si no queda nadie.
         if (!forced && excluded(b)) continue;
@@ -976,6 +987,11 @@ export function simulateGame(home: EngineTeam, away: EngineTeam, seed: number, o
           if (k >= 0) l.slotSec[k] += t;
           const sp = specialOf(s.idx);
           const denyGuard = sp && sp.mode === 'negar' && matchOf(s.idx).get(sp.id) === l ? 1.2 : 1;
+          if (l.p.injRisk && !l.injured && injRng.chance((l.p.injRisk * t) / 1800)) {
+            l.injured = true;
+            injuries.push(l.p.id);
+            ev(EV.INJ, s.idx, l.p.id);
+          }
           l.energy = Math.max(0.3, l.energy - t * T.drain * (1.35 - (l.r.sta / 100) * 0.7) * PRESS[defs[s.idx]!.pressure].drain * DEF_SYS[defs[s.idx]!.system ?? 'individual'].drain * (1 + l.d.defensa / 150) * (1 + 0.25 * l.fat) * denyGuard);
         } else {
           l.energy = Math.min(1, l.energy + t * T.recover);
@@ -1701,7 +1717,7 @@ export function simulateGame(home: EngineTeam, away: EngineTeam, seed: number, o
         const s = sides[iv.side];
         if (iv.kind === 'sub') {
           const out = s.court.findIndex((l) => l.p.id === iv.out);
-          const inn = s.all.find((l) => l.p.id === iv.in && !l.onCourt && l.fouls < 5);
+          const inn = s.all.find((l) => l.p.id === iv.in && !l.onCourt && !gone(l));
           // v0.12: el cambio manual ya no apaga los automáticos; el que entra queda protegido 2 minutos.
           if (out >= 0 && inn) swapIn(s, out, inn, gameSec(), iv.role ?? 'normal', true);
         } else if (iv.kind === 'timeout') callTimeout(iv.side, false, o);
@@ -1768,5 +1784,5 @@ export function simulateGame(home: EngineTeam, away: EngineTeam, seed: number, o
   const slotSec = new Map<number, number[]>();
   const acts = new Map<number, number[]>();
   for (const sd of sides) for (const l of sd.all) { slotSec.set(l.p.id, l.slotSec); if (l.act.some((x) => x > 0)) acts.set(l.p.id, l.act); }
-  return { score, ot, poss, box, side, slotSec, starters, shots, pbp, timeline, units, acts };
+  return { score, ot, poss, box, side, slotSec, starters, shots, pbp, timeline, units, acts, injuries };
 }

@@ -16,14 +16,14 @@ import { computeAwards } from './awards';
 import { nextForm, pirOf } from './rotation';
 import { ACTION_KEYS, type ActionKey } from './actions';
 import { aiGamePlan, addFatigue, aiTactics, endLoans, evaluateObjectives, individualBonus, recoverFatigue, setObjectives, updateChemistry, updateMorale } from './club';
-import { creditGate } from './finance';
+import { autoArenas, creditGate } from './finance';
 import { pressAfterDay } from './press';
 import { unitBonusOf } from './scouting';
 import { welcomeHome } from './legends';
 import { anniversary, crowdBoost, devFactor, evolveWorld, inductRetired, injuryFactor, injuryLength, recoveryBase, staffOf, updateFans } from './organization';
 import { type RosterPack, addLigaU, addRealYouth, applyPackAbroad, insertRealRoster } from './realpack';
 import { NBA, NCAA, collegeExit, leaguesRefill, progressFast, scheduleFast } from './leagues';
-import { addFreeAgents, addNews, assignClauses, ensureEconomy, ensureFreeAgentPool, expireTemporary, offseason, rookieContract } from './market';
+import { addFreeAgents, addNews, assignClauses, ensureEconomy, ensureFreeAgentPool, expireTemporary, offseason, rookieContract, settleWages, closeSeasonDeals } from './market';
 import { INTENSITY, aiFillNeeds, aiSignFreeAgent, isSpanishClub, positionNeeds, afterDay, fixRosterCupos, getTraining, scheduleEurope, setupWorld, trainingBonus, youthOffseason } from './world';
 import { Rng, mixSeed } from './rng';
 import { type Db, ENGINE_VERSION, GAME_TABLES, bumpRevision, getSetting, setSetting, transaction } from './schema';
@@ -269,9 +269,20 @@ export const MAX_CONVOCADOS = 12;
 
 /** v0.20: los dos equipos de un partido, con el plan de partido de la IA según el rival (no en tu club). */
 export function matchTeams(db: Db, g: { home_id: number; away_id: number; competition_id: number }, season: number, userClub: number | null): [EngineTeam, EngineTeam] {
-  const h = loadTeam(db, g.home_id, season, g.competition_id);
-  const a = loadTeam(db, g.away_id, season, g.competition_id);
+  const h = withInjuryRisk(db, g.home_id, loadTeam(db, g.home_id, season, g.competition_id));
+  const a = withInjuryRisk(db, g.away_id, loadTeam(db, g.away_id, season, g.competition_id));
   return [g.home_id === userClub ? h : aiGamePlan(h, a), g.away_id === userClub ? a : aiGamePlan(a, h)];
+}
+/**
+ * v0.24: riesgo de lesión de cada uno en 30 minutos de juego (el mismo que antes se tiraba después del partido):
+ * 1,5 % × intensidad con la que entrena × fisioterapeuta × (1,25 − resistencia/200) × (1 + 1,2 × cansancio).
+ * Ahora la lesión ocurre durante el partido: el jugador se retira y no vuelve.
+ */
+function withInjuryRisk(db: Db, clubId: number, t: EngineTeam): EngineTeam {
+  const inten = INTENSITY[getTraining(db, clubId).intensity];
+  const effI = effectiveIntensities(db, clubId);
+  const k = injuryFactor(staffOf(db, clubId));
+  return { ...t, players: t.players.map((p) => ({ ...p, injRisk: 0.015 * (effI[p.id] ? INTENSITY[effI[p.id]!].injury : inten.injury) * k * (1.25 - p.attrs.sta / 200) * (1 + 1.2 * (p.fatigue ?? 0)) })) };
 }
 export function loadTeam(db: Db, clubId: number, season: number, comp: number | null = null): EngineTeam {
   const rows = convocados(db, clubId, season, comp);
@@ -406,6 +417,10 @@ export function advanceDay(db: Db, opts: { interventions?: Intervention[]; liveG
       next = db.rows<{ d: number | null }>("SELECT MIN(day) AS d FROM game WHERE season = ? AND status = 'pendiente'", [season])[0]?.d ?? null;
     }
     if (next === null) throw new Error('No quedan partidos pendientes.');
+    settleWages(db);
+    // v0.24: el día avanza antes de jugar: así todo lo que pasa hoy (lesiones, fichajes, avisos) queda con la fecha
+    // de hoy, y no con la del partido anterior (salía en la bandeja como si hubiera pasado antes del partido).
+    db.exec('UPDATE universe SET game_day = ?', [next]);
     // Recuperación del cansancio por los días de calendario que pasan.
     const prevDate = u.game_day ? dateOfDay(season, u.game_day) : null;
     const nextDate = dateOfDay(season, next);
@@ -442,6 +457,11 @@ export function advanceDay(db: Db, opts: { interventions?: Intervention[]; liveG
         : simulateGame(...matchTeams(db, g, season, u.user_club_id), mixSeed(u.seed, g.seed), { pbp: isUser, interventions: isUser && g.id === liveId ? opts.interventions : undefined });
       saveGame(db, g, season, r);
       afterGame(db, g, r, u.user_club_id, mixSeed(u.seed, g.seed + 17));
+      // v0.24: tus lesionados del partido, en el resumen del día.
+      if (isUser && r.injuries.length) {
+        for (const x of db.rows<{ name: string; injury: string; injury_games: number }>(`SELECT name, injury, injury_games FROM player WHERE club_id = ? AND id IN (${r.injuries.join(',')})`, [u.user_club_id]))
+          events.push(`🚑 ${x.name} se lesionó durante el partido (${(x.injury ?? 'lesión').toLowerCase()}): baja de ${x.injury_games} ${x.injury_games === 1 ? 'partido' : 'partidos'}.`);
+      }
       addFatigue(db, r.box);
       stagesPlayed.add(g.stage);
       compsPlayed.add(g.competition_id);
@@ -494,6 +514,8 @@ export function advanceDay(db: Db, opts: { interventions?: Intervention[]; liveG
         db.exec("UPDATE season SET status = 'cerrada' WHERE year = ?", [season]);
         events.push(...computeAwards(db, season));
         events.push(...evaluateObjectives(db, season, u.user_club_id));
+        events.push(...closeSeasonDeals(db, season, u.user_club_id));
+        events.push(...autoArenas(db, season, u.user_club_id));
         if (u.user_club_id) {
           const exp = db.rows<{ name: string }>('SELECT p.name FROM contract c JOIN player p ON p.id = c.player_id WHERE c.club_id = ? AND c.until <= ?', [u.user_club_id, season]).map((x) => x.name);
           if (exp.length) addNews(db, 'contrato', `Terminan contrato: ${exp.join(', ')}. Renueva en Equipo › Finanzas a quien quieras conservar antes de empezar la temporada.`, u.user_club_id, null, { type: 'finanzas' });
@@ -605,24 +627,18 @@ function afterGame(db: Db, g: GameRow, r: ReturnType<typeof simulateGame>, userC
     updateMorale(db, club, won, inten.morale, userClub);
     if (side === 0) updateFans(db, g.home_id, g.away_id, r.score[0] > r.score[1]);
     const staff = staffOf(db, club);
-    const fat = new Map(db.rows<{ id: number; fatigue: number }>('SELECT id, fatigue FROM player WHERE club_id = ?', [club]).map((x) => [x.id, x.fatigue]));
-    const effI = effectiveIntensities(db, club);
+    // v0.24: las lesiones ya no se sortean después: son las que han ocurrido durante el partido (el motor retira al
+    // jugador). Aquí solo se decide qué es y cuánto dura.
     roster.forEach((p) => {
-      const box = r.box.get(p.id);
-      const min = box ? box[0]! / 60 : 0;
-      // v0.19: el riesgo según la intensidad con la que entrena él esta semana.
-      const pin = effI[p.id] ? INTENSITY[effI[p.id]!].injury : inten.injury;
-      // El cansancio acumulado multiplica el riesgo de lesión (hasta ×2,2 reventado).
-      if (min > 0 && rng.chance(0.015 * pin * injuryFactor(staff) * (min / 30) * (1.25 - p.sta / 200) * (1 + 1.2 * (fat.get(p.id) ?? 0)))) {
-        const total = INJURIES.reduce((a, x) => a + x[0], 0);
-        let x = rng.next() * total;
-        const inj = INJURIES.find((i) => (x -= i[0]) < 0) ?? INJURIES[0]!;
-        const games = Math.max(1, Math.round(rng.int(Math.max(1, Math.ceil(inj[1] / 2)), inj[1]) * injuryLength(staff)));
-        db.exec('UPDATE player SET injury_games = ?, injury = ? WHERE id = ?', [games, inj[2], p.id]);
-        if (club === userClub || games >= 10) {
-          const cname = db.rows<{ name: string }>('SELECT name FROM club WHERE id = ?', [club])[0]!.name;
-          addNews(db, 'lesion', `${p.name} (${cname}): ${inj[2].toLowerCase()}. Baja de ${games} ${games === 1 ? 'partido' : 'partidos'}.`, club, p.id, { type: 'player', id: p.id });
-        }
+      if (!r.injuries?.includes(p.id)) return;
+      const total = INJURIES.reduce((a, x) => a + x[0], 0);
+      let x = rng.next() * total;
+      const inj = INJURIES.find((i) => (x -= i[0]) < 0) ?? INJURIES[0]!;
+      const games = Math.max(1, Math.round(rng.int(Math.max(1, Math.ceil(inj[1] / 2)), inj[1]) * injuryLength(staff)));
+      db.exec('UPDATE player SET injury_games = ?, injury = ? WHERE id = ?', [games, inj[2], p.id]);
+      if (club === userClub || games >= 10) {
+        const cname = db.rows<{ name: string }>('SELECT name FROM club WHERE id = ?', [club])[0]!.name;
+        addNews(db, 'lesion', `${p.name} (${cname}): ${inj[2].toLowerCase()} durante el partido. Baja de ${games} ${games === 1 ? 'partido' : 'partidos'}.`, club, p.id, { type: 'player', id: p.id });
       }
     });
   }
@@ -909,6 +925,7 @@ export function startNewSeason(db: Db): { season: number; retired: number; prosp
     db.exec('UPDATE player SET injury = NULL WHERE injury_games = 0');
     // Agentes libres que siguen sin equipo también evolucionan (ya lo hicieron arriba si tenían atributos).
     offseason(db, old, season, u.user_club_id, events);
+    settleWages(db);
     // Presupuesto de los que cambian de categoría: el recién ascendido recibe algo menos que el más modesto
     // de la ACB (y nunca menos de lo que ya tenía); el que baja pierde un 40 %.
     const minAcb = db.rows<{ m: number | null }>(`SELECT MIN(budget) AS m FROM club WHERE competition_id = 1 AND id NOT IN (${ups.map((x) => x.club_id).join(',') || 0})`)[0]?.m ?? 0;

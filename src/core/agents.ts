@@ -6,11 +6,14 @@
  * supone bajar de nivel, encaja con tu estilo de juego, es joven con margen de mejora o tu equipo va arriba y puede
  * ganar títulos. Como mucho una llamada cada 12 días y 5 por temporada, y nunca dos veces por el mismo jugador.
  * Se pueden desactivar desde la bandeja de entrada.
+ * v0.24: solo llaman por jugadores que aceptarían negociar contigo (lo mismo que su ficha) y cuyo sueldo te cabe en
+ * lo que tienes para la temporada que viene (con la caja, si usas caja común), y como mucho 4 puntos de media por
+ * encima de tu mejor jugador.
  */
 import { ATTR_KEYS, type Attrs } from './attributes';
 import { type Db, getSetting, setSetting } from './schema';
 import { getUniverse, loadTeam } from './season';
-import { addNews, askSalary } from './market';
+import { addNews, nextSeasonMoney, preInfo } from './market';
 import { playerStepDown } from './transfers';
 import { NCAA } from './leagues';
 import { STYLES, clubStyleWeights, styleFit, styleScores } from './style';
@@ -92,13 +95,25 @@ export function agentOffersDay(db: Db, seed: number): string[] {
      ORDER BY a.ovr DESC LIMIT 120`,
     [season, season, club, season],
   ).filter((c) => !st.ids.includes(c.id));
-  let best: { c: (typeof cands)[number]; i: NonNullable<ReturnType<typeof agentInterest>> } | null = null;
+  // v0.24: solo jugadores que te puedes permitir y que de verdad aceptarían negociar contigo (como en su ficha):
+  // nada de estrellas NBA que valen más que todo tu presupuesto.
+  const room = nextSeasonMoney(db, club).room;
+  const myBest = db.rows<{ o: number | null }>('SELECT MAX(a.ovr) AS o FROM player p JOIN player_attributes a ON a.player_id = p.id AND a.season = ? WHERE p.club_id = ? AND p.retired = 0', [season, club])[0]?.o ?? 70;
+  const scored: { c: (typeof cands)[number]; i: NonNullable<ReturnType<typeof agentInterest>>; v: number }[] = [];
   for (const c of cands) {
+    if (c.ovr > myBest + 4) continue;
     const i = agentInterest(db, c.id, club, season);
     if (!i || i.score < 1.2) continue;
     // Entre los interesados, el que más te aportaría (con algo de azar: no siempre llama el mismo tipo de jugador).
-    const v = i.score + 0.08 * (c.ovr - 70) + rng.next() * 0.6;
-    if (!best || v > best.i.score + 0.08 * (best.c.ovr - 70) + 0.3) best = { c, i };
+    scored.push({ c, i, v: i.score + 0.08 * (c.ovr - 70) + rng.next() * 0.6 });
+  }
+  scored.sort((a, b) => b.v - a.v);
+  let best: { c: (typeof cands)[number]; i: NonNullable<ReturnType<typeof agentInterest>>; ask: number } | null = null;
+  for (const x of scored.slice(0, 12)) {
+    const pi = preInfo(db, x.c.id);
+    if (!pi?.ok || pi.ask > room) continue;
+    best = { c: x.c, i: x.i, ask: pi.ask };
+    break;
   }
   if (!best) {
     st.last = u.game_day; // nadie interesado: no se vuelve a mirar hasta dentro de unos días
@@ -109,8 +124,7 @@ export function agentOffersDay(db: Db, seed: number): string[] {
   st.last = u.game_day;
   st.ids.push(c.id);
   setSetting(db, key, JSON.stringify(st));
-  const ask = askSalary({ ovr: c.ovr, age: i.age, potential_est: c.potential_est, morale: c.morale });
-  const text = `📞 El agente de ${c.name} (${c.pos1}, ${i.age} años, media ${c.ovr}, ${c.club}) te lo ofrece: acaba contrato y cree que tu equipo le conviene porque ${i.why.slice(0, 3).join(', ')}. Pediría unos ${eur(ask)} por temporada. Puedes cerrar un precontrato desde su ficha.`;
+  const text = `El agente de ${c.name} (${c.pos1}, ${i.age} años, media ${c.ovr}, ${c.club}) te lo ofrece: acaba contrato y cree que tu equipo le conviene porque ${i.why.slice(0, 3).join(', ')}. Pediría unos ${eur(best.ask)} por temporada y te cabe en lo que tienes para la que viene. Toca aquí para abrir su ficha y negociar el precontrato («Para la temporada que viene»).`;
   addNews(db, 'agente', text, club, c.id, { type: 'player', id: c.id });
   return [`Te llama el agente de ${c.name}: te lo ofrece para la temporada que viene (mira la bandeja de entrada).`];
 }

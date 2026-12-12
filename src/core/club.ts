@@ -17,7 +17,7 @@ import { type ArchetypeKey, archetypeKeys } from './archetype';
 import { DEFAULT_TACTICS, DEF_C, DEF_SYS, OFF_C, OFF_SYS, type DefSystem, type EnginePlayer, type EngineTeam, type OffSystem, type Pace, type Tactics, defFitOf, offFitOf } from './engine';
 import { type Db, bumpRevision, transaction } from './schema';
 import { COMP, getUniverse, standings } from './season';
-import { addNews, payroll, type MarketResult } from './market';
+import { addNews, payroll, wageLimit, type MarketResult } from './market';
 import { aiRefillNationals, cupoAllowsIn } from './world';
 import { windowState } from './transfers';
 import { leagueRoundPlayed } from './calendar';
@@ -386,6 +386,23 @@ export function loanOut(db: Db, playerId: number, toClub: number): MarketResult 
   });
   return { ok: true, message: `${p.name} se va cedido a ${club}. Allí sería ${ROLE_INFO[opt.role].label.toLowerCase()} (unos ${opt.minutes} minutos).` };
 }
+/**
+ * v0.24: por qué su club no lo cedería (null si lo cede). Lo usan la cesión y los jugadores recomendados, para no
+ * recomendar cesiones que luego su club rechaza.
+ */
+export function loanBlocker(db: Db, playerId: number): string | null {
+  const u = getUniverse(db)!;
+  const p = db.rows<{ club_id: number | null }>('SELECT club_id FROM player WHERE id = ?', [playerId])[0];
+  if (!p || p.club_id === null) return 'No se puede pedir cedido.';
+  if (isNcaaClub(db, p.club_id)) return NCAA_MSG;
+  if (db.rows('SELECT 1 FROM club WHERE id = ? AND competition_id = 12', [p.club_id]).length) return 'Los equipos NBA no ceden jugadores a Europa.';
+  if (db.rows('SELECT 1 FROM loan WHERE player_id = ?', [playerId]).length) return 'Ya está cedido.';
+  const r = roster(db, p.club_id, u.game_season);
+  const rank = r.findIndex((x) => x.id === playerId);
+  if (rank >= 0 && rank < 8) return 'Su club no lo cede: cuenta con él en la rotación.';
+  if (r.length <= 11) return 'Su club no lo cede: se quedaría corto de jugadores.';
+  return null;
+}
 /** Pedir cedido a un jugador de otro club: lo deja si no está entre sus 8 mejores. Tú pagas la parte del sueldo que pidas. */
 export function loanIn(db: Db, playerId: number, share: number): MarketResult {
   const u = getUniverse(db)!;
@@ -393,17 +410,13 @@ export function loanIn(db: Db, playerId: number, share: number): MarketResult {
   if (!w.open) return { ok: false, message: `${w.label}. Las cesiones se hacen con el mercado abierto.` };
   const p = db.rows<{ name: string; club_id: number | null; nationality: string; salary: number | null }>('SELECT p.name, p.club_id, p.nationality, c.salary FROM player p LEFT JOIN contract c ON c.player_id = p.id WHERE p.id = ?', [playerId])[0];
   if (!p || p.club_id === null || p.club_id === u.user_club_id) return { ok: false, message: 'No se puede pedir cedido.' };
-  if (isNcaaClub(db, p.club_id)) return { ok: false, message: NCAA_MSG };
-  if (db.rows('SELECT 1 FROM loan WHERE player_id = ?', [playerId]).length) return { ok: false, message: 'Ya está cedido.' };
-  const r = roster(db, p.club_id, u.game_season);
-  const rank = r.findIndex((x) => x.id === playerId);
-  if (rank >= 0 && rank < 8) return { ok: false, message: 'Su club no lo cede: cuenta con él en la rotación.' };
-  if (r.length <= 11) return { ok: false, message: 'Su club no lo cede: se quedaría corto de jugadores.' };
+  const block = loanBlocker(db, playerId);
+  if (block) return { ok: false, message: block };
   if (share < 0.5) return { ok: false, message: 'Su club pide que pagues al menos la mitad del sueldo.' };
   if (roster(db, u.user_club_id!, u.game_season).length >= 16) return { ok: false, message: 'Tu plantilla ya tiene 16 jugadores.' };
   const cupo = cupoAllowsIn(db, u.user_club_id!, p.nationality);
   if (cupo) return { ok: false, message: cupo };
-  const budget = db.rows<{ budget: number }>('SELECT budget FROM club WHERE id = ?', [u.user_club_id])[0]!.budget;
+  const budget = wageLimit(db, u.user_club_id!);
   if (payroll(db, u.user_club_id!) + (p.salary ?? 0) * share > budget) return { ok: false, message: 'Su parte del sueldo no cabe en tu presupuesto.' };
   transaction(db, () => {
     db.exec('INSERT INTO loan (player_id, owner_id, club_id, season, share, day) VALUES (?,?,?,?,?,?)', [playerId, p.club_id, u.user_club_id, u.game_season, share, u.game_day]);

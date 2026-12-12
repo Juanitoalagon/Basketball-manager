@@ -318,9 +318,43 @@ export function compDays(db: Db, season: number, comp: number): { day: number; s
   ).map((d) => ({ ...d, round: d.stage === 'regular' || d.stage === 'grupos' ? d.round : null, date: (d as { gdate?: string | null }).gdate ?? dateOfDay(season, d.day) }));
 }
 
-export function squad(db: Db, clubId: number, season: number) {
+type PL = ReturnType<typeof playerLines>[number];
+/** v0.24: suma las líneas de un jugador en varias competiciones (los porcentajes, ponderados por minutos). */
+function mergeLines(ls: PL[]): PL {
+  if (ls.length === 1) return ls[0]!;
+  const out = { ...ls[0]! } as PL & Record<string, number>;
+  const SUM = ['gp', 'gs', ...BOX_FIELDS, 'ows', 'dws', 'ws', 'va'] as const;
+  for (const k of SUM) (out as Record<string, number>)[k] = ls.reduce((a, l) => a + Number((l as unknown as Record<string, number>)[k] ?? 0), 0);
+  const sec = out.sec || 1;
+  for (const k of ['usg', 'astPct', 'rebPct'] as const) {
+    const xs = ls.filter((l) => l[k] !== null);
+    (out as Record<string, unknown>)[k] = xs.length ? xs.reduce((a, l) => a + (l[k] ?? 0) * l.sec, 0) / Math.max(1, xs.reduce((a, l) => a + l.sec, 0)) : null;
+  }
+  const line = out as unknown as Line;
+  out.ts = ts(line); out.efg = efg(line); out.pir = pir(line); out.tovPct = tovPct(line);
+  out.ws40 = (out.ws * 2400) / sec;
+  return out;
+}
+
+/** v0.24: competiciones en las que ha jugado un club esta temporada (para filtrar sus estadísticas). */
+export function clubComps(db: Db, clubId: number, season: number) {
+  return db.rows<{ id: number; short: string }>(
+    "SELECT DISTINCT s.competition_id AS id, k.short FROM player_season_stats s JOIN competition k ON k.id = s.competition_id WHERE s.club_id = ? AND s.season = ? AND s.source = 'sim' ORDER BY s.competition_id",
+    [clubId, season],
+  );
+}
+
+export function squad(db: Db, clubId: number, season: number, filter: 'all' | 'liga' | 'po' | number = 'all') {
   const comp = compOfClub(db, clubId);
-  const lines = new Map(playerLines(db, season, comp, 'regular', clubId).map((l) => [l.id, l]));
+  // v0.24: por defecto, todas las competiciones juntas (antes solo la fase regular de la liga).
+  const comps = clubComps(db, clubId, season);
+  const parts: PL[] = filter === 'liga' ? playerLines(db, season, comp, 'regular', clubId)
+    : filter === 'po' ? playerLines(db, season, comp, 'playoffs', clubId)
+    : filter === 'all' ? comps.flatMap((c) => playerLines(db, season, c.id, 'all', clubId))
+    : playerLines(db, season, filter, 'all', clubId);
+  const byId = new Map<number, PL[]>();
+  for (const l of parts) (byId.get(l.id) ?? byId.set(l.id, []).get(l.id)!).push(l);
+  const lines = new Map([...byId].map(([id, ls]) => [id, mergeLines(ls)]));
   const players = db.rows<{ id: number; name: string; number: number | null; nationality: string; birth_year: number; youth: number; origin: string; height_cm: number; pos1: Pos; pos2: Pos | null; potential_est: number; ovr: number; morale: number; injury_games: number; injury: string | null; salary: number | null; until: number | null; wants_out: number; listed: number }>(
     `SELECT p.id, p.name, p.number, p.nationality, p.birth_year, p.youth, p.origin, a.*, p.height_cm, p.pos1, p.pos2, p.potential_est, a.ovr, p.morale, p.injury_games, p.injury, k.salary, k.until, p.wants_out, p.listed
      FROM player p JOIN player_attributes a ON a.player_id = p.id AND a.season = ? LEFT JOIN contract k ON k.player_id = p.id
@@ -332,7 +366,7 @@ export function squad(db: Db, clubId: number, season: number) {
     [COMP_INFO[comp]?.name ?? '', comp, clubId],
   )[0]!;
   return {
-    club, season, cupo: cupoCounts(db, clubId),
+    club, season, cupo: cupoCounts(db, clubId), comps, filter,
     players: players.map((p) => {
       const r = p as unknown as Record<string, number>;
       const attrs = Object.fromEntries(ATTR_KEYS.map((k) => [k, Number(r[k])])) as Attrs;
@@ -374,8 +408,8 @@ export function playerDetail(db: Db, id: number) {
     [id],
   );
   const gameLog = db.rows<Record<string, unknown>>(
-    `SELECT g.id AS game_id, g.day, g.stage, g.home_id, g.away_id, g.home_pts, g.away_pts, h.short AS home_short, a.short AS away_short, b.*
-     FROM game_player_box b JOIN game g ON g.id = b.game_id JOIN club h ON h.id = g.home_id JOIN club a ON a.id = g.away_id
+    `SELECT g.id AS game_id, g.day, g.stage, g.round, g.competition_id, k.short AS comp_short, g.home_id, g.away_id, g.home_pts, g.away_pts, h.short AS home_short, a.short AS away_short, b.*
+     FROM game_player_box b JOIN game g ON g.id = b.game_id JOIN club h ON h.id = g.home_id JOIN club a ON a.id = g.away_id JOIN competition k ON k.id = g.competition_id
      WHERE b.player_id = ? AND g.season = ? ORDER BY g.day DESC`,
     [id, u.game_season],
   ).map((r) => ({ ...r, line: { ...toLine({ ...r, gp: 1 }) } }));
