@@ -49,7 +49,7 @@ export function InboxPanel({ clubId, nav }: { clubId: number; nav: Nav }) {
         {data.unread > 0 && <button className="sec" onClick={async () => { await call('markRead', { clubId }); reload(); }}>Marcar todo como leído</button>}
       </div>
       {data.agents !== undefined && (
-        <label className="row tight small"><input type="checkbox" checked={data.agents} onChange={async (e) => { await call('setAgents', { on: e.target.checked }); reload(); }} /> Que los agentes me ofrezcan jugadores que acaban contrato (como mucho uno cada 12 días)</label>
+        <label className="chk small"><input type="checkbox" checked={data.agents} onChange={async (e) => { await call('setAgents', { on: e.target.checked }); reload(); }} /><span>Que los agentes me ofrezcan jugadores que acaban contrato y te puedes permitir (como mucho uno cada 12 días)</span></label>
       )}
     </section>
   );

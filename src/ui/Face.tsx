@@ -10,18 +10,23 @@
 import { useEffect, useRef } from 'react';
 import type { FaceConfig, Race } from 'facesjs';
 import { Rng } from '../core/rng';
+import { portraitSvg, type Tone } from './portrait';
 
-export type FaceStyle = 'avataaars' | 'personas' | 'facesjs';
+export type FaceStyle = 'retrato' | 'avataaars' | 'personas' | 'facesjs' | 'dorsal';
 export const FACE_STYLES: [FaceStyle, string, string][] = [
+  ['retrato', 'Retrato', 'Dibujo plano y sobrio, propio del juego (por defecto)'],
+  ['dorsal', 'Sin cara', 'Solo la camiseta del club, sin dibujar caras'],
   ['avataaars', 'Ilustración', 'Avataaars de Pablo Stanley (libre uso)'],
   ['personas', 'Plano moderno', 'Personas de Draftbit (CC BY 4.0)'],
   ['facesjs', 'Clásico', 'facesjs, el de versiones anteriores (Apache-2.0)'],
 ];
 let style: FaceStyle = (() => {
   try {
-    return (localStorage.getItem('faceStyle') as FaceStyle | null) ?? 'avataaars';
+    // v0.24: el estilo nuevo pasa a ser el de todos (el que tenía guardado el estilo anterior por defecto, también).
+    const v = localStorage.getItem('faceStyle2') as FaceStyle | null;
+    return v ?? 'retrato';
   } catch {
-    return 'avataaars';
+    return 'retrato';
   }
 })();
 const listeners = new Set<() => void>();
@@ -31,7 +36,7 @@ export function getFaceStyle() {
 export function setFaceStyle(s: FaceStyle) {
   style = s;
   try {
-    localStorage.setItem('faceStyle', s);
+    localStorage.setItem('faceStyle2', s);
   } catch {
     /* sin almacenamiento: vale para esta sesión */
   }
@@ -158,6 +163,13 @@ function makeFace(L: Lib, id: number, nationality: string, age: number, colors: 
   return face;
 }
 
+/** v0.24: estilo «Sin cara»: la camiseta del club. */
+function jerseySvg(c: [string, string, string]): string {
+  const body = c[0].toLowerCase() === '#ffffff' ? c[1] : c[0];
+  const trim = c[0].toLowerCase() === '#ffffff' ? c[0] : c[1];
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 110" width="100%" height="100%"><rect width="100" height="110" rx="14" fill="#1b2230"/><path d="M30 18 Q50 30 70 18 L86 26 L84 58 L74 56 L74 98 L26 98 L26 56 L16 58 L14 26 Z" fill="${body}" stroke="${trim}" stroke-width="2.5" stroke-linejoin="round"/><path d="M38 21 Q50 32 62 21" fill="none" stroke="${trim}" stroke-width="3"/></svg>`;
+}
+
 export function parseColors(c: string | null | undefined): [string, string, string] {
   try {
     const v = c ? (JSON.parse(c) as [string, string, string]) : null;
@@ -185,6 +197,16 @@ export function Face({ id, nationality, age, colors, size = 48, title, styleOver
         return;
       }
       el.innerHTML = '';
+      if (st === 'retrato' || st === 'dorsal') {
+        const rng = new Rng(id * 7919 + 17);
+        const race = pickRace(rng, nationality);
+        const tone: Tone = race === 'black' ? 'dark' : race === 'brown' ? 'mid' : 'light';
+        const svg = st === 'retrato' ? portraitSvg(id, tone, age, tc, true) : jerseySvg(tc);
+        if (svgCache.size > 800) svgCache.clear();
+        svgCache.set(key, svg);
+        el.innerHTML = svg;
+        return;
+      }
       if (st === 'facesjs') {
         void loadFjs().then((L) => {
           if (!alive || !ref.current) return;

@@ -550,6 +550,8 @@ function DataScreen({ st, setSt, onChanged }: { st: Status; setSt: (s: Status) =
       <Toast text={msg} />
       {busy && <p className="muted" role="status">{busy}</p>}
 
+      <SaveSlots busy={!!busy} onSwitched={(s2) => { setSt(s2); onChanged(); }} onNew={() => setNewGame(true)} />
+
       <section>
         <h3>Partida</h3>
         {u && (
@@ -672,9 +674,51 @@ function DataScreen({ st, setSt, onChanged }: { st: Status; setSt: (s: Status) =
         <h3>Empezar de nuevo</h3>
         <div className="row">
           <button className="sec" disabled={!!busy} onClick={() => setNewGame(true)}>Nueva partida</button>
-          <button className="dangerBtn" disabled={!!busy} onClick={() => { if (confirm('Se borrará la partida y todas las copias internas de este dispositivo. ¿Seguro?')) void run('Borrando…', async () => { setSt(await call<Status>('reset')); setRows(null); setResult(null); }); }}>Borrar todo</button>
+          <button className="dangerBtn" disabled={!!busy} onClick={() => { if (confirm('Se borrarán TODAS las partidas guardadas y las copias internas de este dispositivo. ¿Seguro?')) void run('Borrando…', async () => { setSt(await call<Status>('reset')); setRows(null); setResult(null); }); }}>Borrar todo</button>
         </div>
       </section>
     </div>
+  );
+}
+
+/** v0.24: varias partidas en el dispositivo; se cambia de una a otra sin perder ninguna. */
+type SlotInfo = { id: string; name: string; club: string | null; season: number; day: number; phase: string; revision: number; bytes: number; active: boolean };
+function SaveSlots({ busy, onSwitched, onNew }: { busy: boolean; onSwitched: (s: Status) => void; onNew: () => void }) {
+  const [slots, setSlots] = useState<SlotInfo[] | null>(null);
+  const [work, setWork] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const load = useCallback(async () => setSlots(await call<SlotInfo[]>('slots')), []);
+  useEffect(() => { void load(); }, [load]);
+  const go = async (label: string, fn: () => Promise<void>) => {
+    setWork(label);
+    setErr(null);
+    try { await fn(); } catch (e) { setErr((e as Error).message); } finally { setWork(null); }
+  };
+  return (
+    <section>
+      <h3>Tus partidas</h3>
+      {!slots ? <p className="muted">Cargando…</p> : (
+        <ul className="plain slots">
+          {slots.map((x) => (
+            <li key={x.id} className={x.active ? 'on' : ''}>
+              <div>
+                <b>{x.name}</b>{x.active && <span className="tag est"> En juego</span>}
+                <div className="muted small">{x.club ?? 'sin club elegido'} · {seasonLabel(x.season)}{x.phase === 'fin' ? ' (terminada)' : `, día ${x.day}`} · {mb(x.bytes)}</div>
+              </div>
+              {!x.active && (
+                <div className="row tight">
+                  <button disabled={busy || !!work} onClick={() => void go('Cambiando de partida…', async () => { onSwitched(await call<Status>('switchSlot', { id: x.id })); await load(); })}>Jugar esta</button>
+                  <button className="sec" disabled={busy || !!work} onClick={() => { if (confirm(`¿Borrar la partida «${x.name}» de este dispositivo? No se puede deshacer (salvo que tengas una copia exportada).`)) void go('Borrando…', async () => setSlots(await call<SlotInfo[]>('deleteSlot', { id: x.id }))); }}>Borrar</button>
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="row"><button className="sec" disabled={busy || !!work} onClick={onNew}>Empezar otra partida</button></div>
+      <p className="muted small">La partida en juego se guarda sola en su ranura al cambiar a otra, al empezar una nueva o al importar otra distinta: no se pierde ninguna. Para tenerlas a salvo fuera del móvil, exporta una copia de cada una.</p>
+      {work && <p className="muted" role="status">{work}</p>}
+      {err && <p className="error" role="alert">{err}</p>}
+    </section>
   );
 }

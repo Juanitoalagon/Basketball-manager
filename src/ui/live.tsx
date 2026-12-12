@@ -30,13 +30,13 @@ interface Info {
 }
 interface Sim { score: [number, number]; ot: number; pbp: number[][]; timeline: Snapshot[] }
 
-type StopCat = 'parciales' | 'faltas' | 'cuartos' | 'tiempos' | 'avisos';
-const STOP_LABEL: Record<StopCat, string> = { parciales: 'Parciales de 8-0', faltas: '4ª falta de los tuyos', cuartos: 'Inicio de cada cuarto', tiempos: 'Tiempos muertos', avisos: 'Avisos del ayudante' };
-const DEFAULT_STOPS: Record<StopCat, boolean> = { parciales: true, faltas: true, cuartos: false, tiempos: true, avisos: true };
+type StopCat = 'parciales' | 'faltas' | 'cuartos' | 'tiempos' | 'avisos' | 'lesiones';
+const STOP_LABEL: Record<StopCat, string> = { parciales: 'Parciales de 8-0', faltas: '4ª falta de los tuyos', cuartos: 'Inicio de cada cuarto', tiempos: 'Tiempos muertos', avisos: 'Avisos del ayudante', lesiones: 'Lesiones de los tuyos' };
+const DEFAULT_STOPS: Record<StopCat, boolean> = { parciales: true, faltas: true, cuartos: false, tiempos: true, avisos: true, lesiones: true };
 /** Lo destacado para el relato cuando pasa rápido: triples, tapones, robos, tiempos muertos y cambios de periodo. */
 function isHighlight(e: number[]): boolean {
   const t = e[0]!;
-  if (t === EV.START || t === EV.END || t === EV.TIMEOUT) return true;
+  if (t === EV.START || t === EV.END || t === EV.TIMEOUT || t === EV.INJ) return true;
   if (t === EV.MADE) return Math.floor((e[6]! % 100) / 10) === 3;
   if (t === EV.MISS) return Math.floor(e[6]! / 100) % 10 === 1;
   if (t === EV.TOV) return !!e[5];
@@ -263,7 +263,7 @@ function PlayView({ ev, ink, side, people, snap, shorts }: { ev: PlayEv | null; 
   const defId = isShot ? snap.match?.[att]?.[e[4]!] : undefined;
   const dx = sx + (75 - sx) * 0.12;
   const dy = sy + (16 - sy) * 0.18;
-  const label = isShot ? (type === EV.MADE ? `+${pts}` : blocked ? 'TAPÓN' : 'FALLA') : type === EV.FT_MADE ? '+1' : type === EV.FT_MISS ? 'TL fallado' : type === EV.TOV ? 'PÉRDIDA' : type === EV.OREB ? 'REB. OF.' : type === EV.DREB ? 'REBOTE' : type === EV.FOUL ? 'FALTA' : type === EV.TIMEOUT ? 'TIEMPO MUERTO' : type === EV.ADJUST ? 'AJUSTE' : '';
+  const label = isShot ? (type === EV.MADE ? `+${pts}` : blocked ? 'TAPÓN' : 'FALLA') : type === EV.FT_MADE ? '+1' : type === EV.FT_MISS ? 'TL fallado' : type === EV.TOV ? 'PÉRDIDA' : type === EV.OREB ? 'REB. OF.' : type === EV.DREB ? 'REBOTE' : type === EV.FOUL ? 'FALTA' : type === EV.TIMEOUT ? 'TIEMPO MUERTO' : type === EV.ADJUST ? 'AJUSTE' : type === EV.INJ ? 'LESIÓN' : '';
   const good = type === EV.MADE || type === EV.FT_MADE;
   const k = ev.k;
   return (
@@ -613,6 +613,8 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
       prev = t;
     }
     for (const e of sim.pbp) if (e[0] === EV.TIMEOUT) push(e[7]! + 1, 'tiempos', `Tiempo muerto de ${sh[e[3]!]}${e[6] ? ' (automático)' : ''}`);
+    // v0.24: lesiones durante el partido.
+    for (const e of sim.pbp) if (e[0] === EV.INJ && e[3] === side) push(e[7]! + 1, 'lesiones', `🚑 ${nm(e[4]!)} se ha lesionado y no puede seguir`);
     // v0.13: también para cuando el ayudante tiene un aviso nuevo.
     let before = new Set<string>();
     for (const t of sim.timeline) {
@@ -685,8 +687,11 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
   // Banquillo: si has elegido a quién cambiar, primero los de su posición (por su media en ese puesto) y luego el resto por media.
   const pickPos = pick !== null ? [people.get(pick)?.pos1, info.meta[pick]?.pos2].filter(Boolean) as string[] : [];
   const samePos = (id: number) => pickPos.includes(people.get(id)?.pos1 ?? '') || pickPos.includes(info.meta[id]?.pos2 ?? '');
+  // v0.24: lesionados hasta este momento (no pueden volver a entrar).
+  const injured = new Set(sim.pbp.filter((e) => e[0] === EV.INJ && e[7]! < cursor).map((e) => e[4]!));
+  const isOut = (id: number) => (snap.fouls[id] ?? 0) >= 5 || injured.has(id);
   const bench = info.roster[side].filter((id) => !court.includes(id)).sort((a, b) =>
-    Number((snap.fouls[a] ?? 0) >= 5) - Number((snap.fouls[b] ?? 0) >= 5) ||
+    Number(isOut(a)) - Number(isOut(b)) ||
     (pick !== null ? Number(samePos(b)) - Number(samePos(a)) : 0) ||
     (pick !== null && samePos(a) && pickSlot >= 0 ? (info.meta[b]?.atPos[pickSlot] ?? 0) - (info.meta[a]?.atPos[pickSlot] ?? 0) : 0) ||
     (people.get(b)?.ovr ?? 0) - (people.get(a)?.ovr ?? 0));
@@ -818,10 +823,11 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
   const Card = ({ id, size, onClick, sel }: { id: number; size: number; onClick?: () => void; sel?: boolean }) => {
     const p = people.get(id)!;
     const b = box.get(id) ?? zero();
-    const out = (snap.fouls[id] ?? 0) >= 5;
+    const out = isOut(id);
     return (
       <div className={`pc ${sel ? 'sel' : ''}`} style={out ? { opacity: 0.4 } : undefined} onClick={onClick} role="button">
-        {(snap.fouls[id] ?? 0) > 0 && <span className={`fouls ${(snap.fouls[id] ?? 0) >= 4 ? 'bad' : ''}`}>{snap.fouls[id]}f</span>}
+        {injured.has(id) && <span className="fouls bad">🚑</span>}
+        {!injured.has(id) && (snap.fouls[id] ?? 0) > 0 && <span className={`fouls ${(snap.fouls[id] ?? 0) >= 4 ? 'bad' : ''}`}>{snap.fouls[id]}f</span>}
         <PFace p={p} age={age(p)} colors={myColors} size={size} />
         <div className="n" title={p.name}>{shortName(p.name).split(' ').slice(-1)[0]}</div>
         <div className="muted">{p.pos1} · {p.ovr}</div>
@@ -1010,7 +1016,7 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
                 {(Object.keys(SUB_ROLES) as SubRole[]).map((r) => <button key={r} className={subRole === r ? 'on' : ''} aria-pressed={subRole === r} onClick={() => setSubRole(r)}>{SUB_ROLES[r]}</button>)}
               </div>
               <div className="bench oncourt">
-                {bench.map((id) => <Card key={id} id={id} size={34} onClick={() => (snap.fouls[id] ?? 0) < 5 && doSub(id)} />)}
+                {bench.map((id) => <Card key={id} id={id} size={34} onClick={() => !isOut(id) && doSub(id)} />)}
               </div>
               <p className="muted small">{subRole === 'normal' ? 'Juega al menos 2 minutos (salvo faltas o si se funde); luego sigue la rotación automática.' : subRole === 'def' ? 'Juega al menos 2 minutos y se encarga del atacante rival más peligroso que pueda defender. En un final igualado puede salir antes, cuando os toque atacar.' : 'Juega al menos 2 minutos y busca más el tiro. En un final igualado puede salir antes, cuando os toque defender.'} Los cambios automáticos siguen activos.</p>
             </div>

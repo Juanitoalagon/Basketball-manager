@@ -290,7 +290,9 @@ function OtherClub({ clubId, nav, onBack }: { clubId: number; nav: Nav; onBack?:
 }
 
 function SquadTable({ clubId, nav, onBack, tabs }: { clubId: number; nav: Nav; onBack?: () => void; tabs?: React.ReactNode }) {
-  const { data, error } = useData<SquadData>('squad', { clubId }, [clubId]);
+  const [filter, setFilter] = useSticky<string>('squad.filter', 'all');
+  const fv: 'all' | 'liga' | 'po' | number = filter === 'all' || filter === 'liga' || filter === 'po' ? filter : Number(filter);
+  const { data, error } = useData<SquadData>('squad', { clubId, filter: fv }, [clubId, filter]);
   const [group, setGroup] = useSticky<Group>('squad.group', 'basic');
   if (!data) return <Loading error={error} />;
   const L = (r: SquadRow) => r.line;
@@ -362,8 +364,19 @@ function SquadTable({ clubId, nav, onBack, tabs }: { clubId: number; nav: Nav; o
       </section>
       {tabs}
       <Tabs<Group> small value={group} onChange={setGroup} options={[['basic', 'Básicas'], ['shoot', 'Tiro'], ['adv', 'Avanzadas'], ['bio', 'Ficha']]} />
+      {group !== 'bio' && (
+        <label className="row tight small">
+          Estadísticas de{' '}
+          <select value={filter} onChange={(e) => setFilter(e.target.value)}>
+            <option value="all">todas las competiciones</option>
+            <option value="liga">la liga (fase regular)</option>
+            <option value="po">los playoffs de liga</option>
+            {data.comps.map((c) => <option key={c.id} value={String(c.id)}>{c.short}</option>)}
+          </select>
+        </label>
+      )}
       <Table id={`squad2-${group}`} cols={[...base, ...groups[group]]} rows={data.players} rowKey={(r) => r.id} onRow={(r) => nav.player(r.id)} defaultSort={{ key: 'pos', desc: false }} />
-      <p className="muted">Por partido, fase regular. <Tag kind="sim" /> Toca un jugador para ver su ficha.</p>
+      <p className="muted">Por partido{filter === 'all' ? ', sumando liga, copa y Europa' : ''}. <Tag kind="sim" /> Toca un jugador para ver su ficha.</p>
       {group === 'adv' && <Glossary />}
     </div>
   );
@@ -633,7 +646,7 @@ export function PlayerScreen({ id, nav, myClub, onChanged }: { id: number; nav: 
         <section>
           <Table
             cols={[
-              { key: 'd', label: 'Día', left: true, value: (r) => Number(r.day), render: (r) => (r.stage === 'playoffs' ? `PO ${r.day}` : `J${r.day}`) },
+              { key: 'd', label: 'Fecha', left: true, value: (r) => Number(r.day), render: (r) => <span><span className={`compbadge c${r.competition_id}`}>{String(r.comp_short)}</span> {r.stage === 'playoffs' ? 'PO' : r.stage === 'regular' || r.stage === 'grupos' ? (r.round ? `J${r.round}` : '') : r.stage === 'copa' ? '' : String(r.stage)}</span> },
               { key: 'rival', label: 'Partido', left: true, value: (r) => `${r.home_short}-${r.away_short}`, render: (r) => `${r.home_short} ${r.home_pts}-${r.away_pts} ${r.away_short}` },
               { key: 'min', label: 'MIN', value: (r) => r.line.sec, render: (r) => mins(r.line.sec) },
               { key: 'pts', label: 'PTS', value: (r) => r.line.pts },
@@ -645,7 +658,7 @@ export function PlayerScreen({ id, nav, myClub, onChanged }: { id: number; nav: 
               { key: 'pir', label: 'VAL', value: (r) => pir(r.line) },
               { key: 'pm', label: '+/-', value: (r) => r.line.pm, render: (r) => signed(r.line.pm) },
             ]}
-            rows={data.gameLog as (Record<string, unknown> & { line: Line; day: number; stage: string; home_short: string; away_short: string; home_pts: number; away_pts: number; game_id: number })[]}
+            rows={data.gameLog as (Record<string, unknown> & { line: Line; day: number; stage: string; round: number | null; competition_id: number; comp_short: string; home_short: string; away_short: string; home_pts: number; away_pts: number; game_id: number })[]}
             rowKey={(r) => r.game_id}
             onRow={(r) => nav.game(r.game_id)}
           />
@@ -838,6 +851,7 @@ export function pbpText(e: number[], names: Record<number, string>): string {
     case EV.FOUL: return `Falta${extra ? ' en el tiro' : ''} de ${n(p1)} sobre ${n(p2)}`;
     case EV.SUB: return `Cambio: entra ${n(p1)} por ${n(p2)}`;
     case EV.TIMEOUT: return 'Tiempo muerto';
+    case EV.INJ: return `🚑 ${n(p1)} se lesiona y se retira`;
     case EV.ADJUST: return extra === ADJ.MATCH ? `Ajuste defensivo: ${n(p1)} pasa a defender a ${n(p2)}` : extra === ADJ.DENY ? `Ajuste del descanso: niegan el balón a ${n(p2)}` : extra === ADJ.DOUBLE ? `Ajuste del descanso: 2 contra 1 a ${n(p2)}` : `Ajuste defensivo: ayudas sobre ${n(p2)}`;
     default: return '';
   }

@@ -756,3 +756,11 @@ details.stopcfg label.kmode { display: flex; margin: 4px 0; }
 .pending ul li.urgent { border-left: 3px solid var(--warn); padding-left: 6px; }
 /* v0.23: titulares en la hoja del partido, en el color del juego (la negrita sola casi no se veía en modo oscuro) */
 .starter { color: var(--accent); font-weight: 700; }
+/* v0.24: ranuras de partidas */
+.slots li { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.slots li.on b { color: var(--accent); }
+.extras { margin: 6px 0; }
+.extras summary { cursor: pointer; padding: 4px 0; }
+.chk { display: flex; gap: 10px; align-items: flex-start; margin: 6px 0; }
+.chk input { flex: none; margin-top: 2px; }
+.chk span { flex: 1; }

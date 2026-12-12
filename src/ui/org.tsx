@@ -21,6 +21,7 @@ export function OrgPanel({ clubId }: { clubId: number }) {
     setMsg(r);
     if (r.ok) { reload(); notifyChange(); }
   };
+  const o = data.outlook;
   const fansLabel = data.arena.fans >= 75 ? 'Entusiasmada' : data.arena.fans >= 55 ? 'Contenta' : data.arena.fans >= 40 ? 'Normal' : data.arena.fans >= 25 ? 'Descontenta' : 'Enfadada';
   return (
     <>
@@ -41,19 +42,35 @@ export function OrgPanel({ clubId }: { clubId: number }) {
       </section>
       <section>
         <h3>Pabellón y afición</h3>
+        <label className="chk small"><input type="checkbox" checked={data.auto} onChange={(e) => void run('setArenaAuto', { on: e.target.checked })} /><span><b>Gestión automática</b>: el club pone los precios y hace obras cuando se pagan solas en pocas temporadas</span></label>
         <div className="kvgrid small">
-          <span>Pabellón</span><b>nivel {data.arena.arena} de 5</b>
+          <span>Pabellón</span><b>nivel {data.arena.arena} de 5 · unas {data.seats.toLocaleString('es-ES')} plazas</b>
+          <span>Palcos y servicios</span><b>nivel {data.arena.vip} de 3</b>
           <span>Afición</span><b>{fansLabel} ({Math.round(data.arena.fans)})</b>
+          {o && <><span>Demanda de entradas</span><b className={o.demand > o.capacity ? 'warn' : ''}>{Math.round((o.demand / o.capacity) * 100)} % del aforo{o.demand > o.capacity ? ' · te quedas sin entradas' : ''}</b></>}
+          {o && <><span>Taquilla por partido en casa</span><b>{eur(o.gate)} <small className="muted">(entradas {o.ticket === 'alto' ? 'caras' : o.ticket === 'bajo' ? 'baratas' : 'normales'})</small></b></>}
           <span>Taquilla esta temporada</span><b>{eur(data.gate)}</b>
         </div>
-        <div className="slot"><span className="sl">Entradas</span>
-          <Tabs<O.Ticket> small value={data.arena.ticket} onChange={(t) => void run('setTicket', { ticket: t })} options={[['auto', 'Automático'], ['bajo', 'Baratas'], ['normal', 'Normales'], ['alto', 'Caras']]} />
-        </div>
-        <p className="muted small">Baratas: más gente y la afición contenta. Caras: más dinero por entrada pero menos público y la afición se enfada poco a poco. Automático: caras si se llena, baratas si está medio vacío. La afición sube con las victorias y da algo más de ventaja en casa.</p>
-        {data.arenaCost !== null && (
-          <div className="row"><button className="sec" disabled={data.cash < data.arenaCost} onClick={() => void run('expandArena', {})}>Ampliar pabellón ({eur(data.arenaCost)})</button></div>
+        {!data.auto && (
+          <div className="slot"><span className="sl">Entradas</span>
+            <Tabs<O.Ticket> small value={data.arena.ticket} onChange={(t) => void run('setTicket', { ticket: t })} options={[['auto', 'Automático'], ['bajo', 'Baratas'], ['normal', 'Normales'], ['alto', 'Caras']]} />
+          </div>
         )}
-        <p className="muted small">Cada nivel de pabellón sube la taquilla un 15 %.</p>
+        <p className="muted small">Baratas: más gente y la afición contenta. Caras: más dinero por entrada, menos público y la afición se enfada poco a poco. Automático: el precio que más recauda con la demanda y el aforo que tienes. La afición sube con las victorias y da algo más de ventaja en casa.</p>
+        <h4>Obras</h4>
+        {data.arenaCost !== null && o?.expand && (
+          <div className="staffrow">
+            <div><b>Ampliar el pabellón</b> <span className="muted small">{eur(data.arenaCost)}</span><br /><small className="muted">{o.expand.gain > 0 ? `Unos ${eur(o.expand.gain)} más al año: se paga en ${o.expand.payback!.toFixed(1).replace('.', ',')} temporadas.` : 'Ahora no te daría nada: no llenas el pabellón que tienes.'}</small></div>
+            {!data.auto && <button className="sec" disabled={data.cash < data.arenaCost} onClick={() => void run('expandArena', {})}>Ampliar</button>}
+          </div>
+        )}
+        {data.vipCost !== null && o?.vip && (
+          <div className="staffrow">
+            <div><b>Palcos y servicios</b> <span className="muted small">{eur(data.vipCost)}</span><br /><small className="muted">Cada entrada deja un 6 % más: unos {eur(o.vip.gain)} al año{o.vip.payback !== null ? `, se paga en ${o.vip.payback.toFixed(1).replace('.', ',')} temporadas` : ''}.</small></div>
+            {!data.auto && <button className="sec" disabled={data.cash < data.vipCost} onClick={() => void run('upgradeVip', {})}>Mejorar</button>}
+          </div>
+        )}
+        <p className="muted small">{data.auto ? 'Con la gestión automática, al acabar cada temporada el club amplía si se paga en 6 temporadas o menos (palcos, en 5) y tiene en caja vez y media lo que cuesta.' : 'Ampliar solo da dinero si te quedas sin entradas; los palcos suben lo que deja cada entrada.'}</p>
       </section>
     </>
   );
