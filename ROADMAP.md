@@ -38,3 +38,11 @@
 - Comprobar el número de extracomunitarios permitido en la Primera FEB con una fuente oficial.
 - Liga U: los ~50 jugadores con menos valoración (la fuente solo muestra 100 sin cargar más) y datos personales con fuente (edad, altura, nacionalidad) del resto.
 - Los hijos de Zaza Pachulia (Davit y Saba): no hay fuente que los sitúe en una cantera ACB.
+
+## Apuntado en v0.23
+
+- Varias partidas a la vez dentro del juego (ranuras), además de exportar e importar copias.
+- Negociación más rica: bonus por objetivos, opción de salida, sueldo escalonado, cláusula del jugador, agentes con su carácter.
+- Avatares generados más variados (peinados, barba, gafas, complexión según peso y altura).
+- Pabellón: precios por tipo de entrada y competición, abonos, zonas VIP y ampliaciones con obra.
+- Valoración defensiva individual completa (puntos encajados por posesión con él en pista).

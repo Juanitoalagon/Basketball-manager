@@ -216,7 +216,8 @@ function dayOf(season: number, date: string): number {
 
 /** Partidos de la fase regular de las ligas extranjeras (si aún no existen para la temporada). */
 export function scheduleFast(db: Db, season: number, seed: number): void {
-  if (db.rows("SELECT 1 FROM game WHERE season = ? AND competition_id >= 7 LIMIT 1", [season]).length) return;
+  // v0.23: solo las ligas rápidas (7 a 13); la NBA Europe (14) se programa antes y no debe cortar esto.
+  if (db.rows('SELECT 1 FROM game WHERE season = ? AND competition_id BETWEEN 7 AND 13 LIMIT 1', [season]).length) return;
   const cal = seasonCalendar(season);
   const rng = new Rng(mixSeed(seed, season * 4091));
   const sat = (r: number) => dateOfDay(season, cal.league[r]!)!;
@@ -290,7 +291,9 @@ function distribute(acc: Acc, comp: number, stage: string, t: FTeam, L: LeagueDe
   const rebW = share((p) => Math.exp(0.025 * ((p.a.oreb + p.a.dreb) / 2 + (p.h - 200) / 2 - 60)));
   const astW = share((p) => Math.exp(0.04 * ((p.a.pas + p.a.vis) / 2 - 60)));
   const stlW = share((p) => Math.exp(0.05 * (p.a.stl - 60)));
-  const blkW = share((p) => Math.exp(0.07 * (p.a.blk - 55)));
+  // v0.23: los tapones se reparten como en el motor (protección del aro: tapón, intimidación, defensa interior,
+  // anticipación, ayudas y, sobre todo, la altura), no solo por el atributo de tapón.
+  const blkW = share((p) => Math.pow(Math.max(5, 0.4 * p.a.blk + 0.2 * p.a.intim + 0.15 * p.a.intd + 0.1 * p.a.ant + 0.15 * p.a.hlpd + 0.85 * (p.h - 200) * 0.6) / 50, 4));
   const tovW = share((p, i) => scorer[i]! * 4 + Math.exp(0.03 * (60 - p.a.hdl)));
   const nba = L.id === NBA ? 1 : 0;
   const teamReb = (36 + nba * 8) + gauss(rng) * 5;

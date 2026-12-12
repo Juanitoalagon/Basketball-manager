@@ -5,7 +5,7 @@ import { ATTR_KEYS } from './attributes';
  * Regla: nunca se edita una migración ya publicada; se añade otra al final.
  */
 
-export const APP_VERSION = '0.15.0';
+export const APP_VERSION = '0.23.0';
 export const FORMAT_VERSION = 1;
 /** Hasta la fase 3 no hay motor real: los partidos de prueba son sintéticos. */
 export const ENGINE_VERSION = '0.1';
@@ -436,6 +436,44 @@ MIGRATIONS.push({
       uses INTEGER NOT NULL DEFAULT 0, pts INTEGER NOT NULL DEFAULT 0,
       PRIMARY KEY (player_id, season, club_id, action)
     ) WITHOUT ROWID;
+  `,
+});
+
+MIGRATIONS.push({
+  version: 15,
+  name: 'retiradas anunciadas y contratos temporales',
+  sql: `
+    ALTER TABLE player ADD COLUMN retiring INTEGER;       -- temporada al final de la cual se retira (anunciado)
+    ALTER TABLE contract ADD COLUMN until_date TEXT;      -- contrato temporal: fecha en que termina
+  `,
+});
+
+MIGRATIONS.push({
+  version: 16,
+  name: 'longevidad',
+  sql: `
+    ALTER TABLE player ADD COLUMN longevity INTEGER NOT NULL DEFAULT -1; -- años que tarda de más en notar la edad (-1: sin asignar)
+  `,
+});
+
+MIGRATIONS.push({
+  version: 17,
+  name: 'canteras, personalidad y selecciones',
+  sql: `
+    ALTER TABLE club ADD COLUMN academy INTEGER NOT NULL DEFAULT 0;   -- nivel de la cantera (1-5; 0: sin asignar)
+    ALTER TABLE player ADD COLUMN youth_since INTEGER;                 -- temporada en que entró en una cantera española
+    ALTER TABLE player ADD COLUMN traits TEXT;                         -- rasgos de personalidad (JSON; NULL: sin asignar)
+    ALTER TABLE player ADD COLUMN traits_known INTEGER NOT NULL DEFAULT 0; -- cuántos rasgos conoce el usuario
+    CREATE TABLE nt_game (
+      id INTEGER PRIMARY KEY, season INTEGER NOT NULL, tag TEXT NOT NULL, stage TEXT NOT NULL,
+      home TEXT NOT NULL, away TEXT NOT NULL, home_pts INTEGER NOT NULL, away_pts INTEGER NOT NULL
+    );
+    CREATE TABLE nt_box (
+      game_id INTEGER NOT NULL, player_id INTEGER NOT NULL, nation TEXT NOT NULL,
+      min REAL NOT NULL, pts INTEGER NOT NULL, reb INTEGER NOT NULL, ast INTEGER NOT NULL, pir INTEGER NOT NULL,
+      PRIMARY KEY (game_id, player_id)
+    ) WITHOUT ROWID;
+    CREATE INDEX nt_box_player ON nt_box(player_id);
   `,
 });
 
