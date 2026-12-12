@@ -86,9 +86,12 @@ describe('v0.10', () => {
     expect(expandArena(db, ME).ok).toBe(true);
     expect(organization(db, ME).arena.arena).toBe(before.arena.arena + 1);
     // Entradas: caras dan más por entrada pero menos gente; automático elige caras si se llena.
-    expect(gateAdjust({ arena: 3, ticket: 'auto', fans: 50 }, 1).ticket).toBe('alto');
-    expect(gateAdjust({ arena: 3, ticket: 'auto', fans: 50 }, 0.4).ticket).toBe('bajo');
-    expect(gateAdjust({ arena: 4, ticket: 'normal', fans: 50 }, 0.7).mult).toBeCloseTo(1.15);
+    expect(gateAdjust({ arena: 3, ticket: 'auto', fans: 50, vip: 0 }, 1).ticket).toBe('alto');
+    expect(gateAdjust({ arena: 3, ticket: 'auto', fans: 50, vip: 0 }, 0.4).ticket).toBe('bajo');
+    expect(gateAdjust({ arena: 4, ticket: 'normal', fans: 50, vip: 0 }, 0.7).mult).toBeCloseTo(1.05);
+    // v0.24: ampliar solo da dinero si te quedas sin entradas.
+    expect(gateAdjust({ arena: 3, ticket: 'normal', fans: 50, vip: 0 }, 1.3).fill).toBeCloseTo(1.05);
+    expect(gateAdjust({ arena: 4, ticket: 'normal', fans: 50, vip: 0 }, 1.3).fill).toBeCloseTo(1.2);
     setTicket(db, ME, 'auto');
   });
 
