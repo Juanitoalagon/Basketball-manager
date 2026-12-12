@@ -163,6 +163,71 @@ async function snapshot(reason: string): Promise<void> {
   for (const old of listSnapshots().slice(MAX_SNAPSHOTS)) pool.unlink(old.name);
 }
 
+/**
+ * v0.24: ranuras de partidas. La partida en juego vive en MAIN; las demás, cada una en /slot-<id de su universo>.sqlite.
+ * Al cambiar de partida (o al empezar una nueva o importar otra) la actual se guarda en su ranura, así nunca se pierde.
+ */
+const SLOT_PREFIX = '/slot-';
+const slotFile = (id: string) => `${SLOT_PREFIX}${id.replace(/[^\w-]/g, '')}.sqlite`;
+async function ensureCapacity(extra = 3): Promise<void> {
+  try { await pool.reserveMinimumCapacity(pool.getFileCount() + extra); } catch { /* el navegador no deja ampliar: se intenta igual */ }
+}
+async function storeActiveSlot(): Promise<void> {
+  const u = getUniverse(db);
+  if (!u) return;
+  await ensureCapacity();
+  const name = slotFile(u.id);
+  const bytes: Uint8Array = pool.exportFile(MAIN);
+  if (pool.getFileNames().includes(name)) pool.unlink(name);
+  await pool.importDb(name, bytes);
+}
+interface SlotInfo { id: string; name: string; club: string | null; season: number; day: number; phase: string; revision: number; bytes: number; active: boolean }
+function readSlot(file: string): SlotInfo | null {
+  let r: any = null;
+  try {
+    r = new pool.OpfsSAHPoolDb(file);
+    const d = wrapDb(r);
+    const u = getUniverse(d);
+    if (!u) return null;
+    const club = u.user_club_id ? d.rows<{ name: string }>('SELECT name FROM club WHERE id = ?', [u.user_club_id])[0]?.name ?? null : null;
+    return { id: u.id, name: u.name, club, season: u.game_season, day: u.game_day, phase: u.phase, revision: Number(getSetting(d, 'revision') ?? '0'), bytes: dbSize(d), active: false };
+  } catch {
+    return null;
+  } finally {
+    try { r?.close(); } catch { /* nada */ }
+  }
+}
+function listSlots(): SlotInfo[] {
+  const out: SlotInfo[] = [];
+  const u = getUniverse(db);
+  if (u) {
+    const club = u.user_club_id ? db.rows<{ name: string }>('SELECT name FROM club WHERE id = ?', [u.user_club_id])[0]?.name ?? null : null;
+    out.push({ id: u.id, name: u.name, club, season: u.game_season, day: u.game_day, phase: u.phase, revision: Number(getSetting(db, 'revision') ?? '0'), bytes: dbSize(db), active: true });
+  }
+  for (const f of (pool.getFileNames() as string[]).filter((n) => n.startsWith(SLOT_PREFIX))) {
+    const info = readSlot(f);
+    if (info && info.id !== u?.id) out.push(info);
+  }
+  return out;
+}
+async function switchSlot(id: string): Promise<Status> {
+  const u = getUniverse(db);
+  if (u?.id === id) return status();
+  const file = slotFile(id);
+  if (!pool.getFileNames().includes(file)) throw new Error('Esa partida ya no está en el dispositivo.');
+  const target: Uint8Array = pool.exportFile(file);
+  await storeActiveSlot();
+  await replaceMain(target);
+  pool.unlink(file);
+  return status();
+}
+function deleteSlot(id: string): SlotInfo[] {
+  if (getUniverse(db)?.id === id) throw new Error('No puedes borrar la partida en juego: cambia antes a otra.');
+  const file = slotFile(id);
+  if (pool.getFileNames().includes(file)) pool.unlink(file);
+  return listSlots();
+}
+
 async function replaceMain(bytes: Uint8Array): Promise<void> {
   raw.close();
   pool.unlink(MAIN);
@@ -345,6 +410,8 @@ async function importCheck(zipBytes: Uint8Array): Promise<ImportReport> {
 async function importCommit(): Promise<Status> {
   if (!pendingImport || !pool.getFileNames().includes(INCOMING)) throw new Error('No hay ninguna importación pendiente.');
   await snapshot('antes-de-importar');
+  // v0.24: si es otra partida, la actual se queda en su ranura.
+  if (getUniverse(db) && getUniverse(db)!.id !== pendingImport.universeId) await storeActiveSlot();
   const bytes: Uint8Array = pool.exportFile(INCOMING);
   await replaceMain(bytes);
   pool.unlink(INCOMING);
@@ -368,6 +435,7 @@ const ops: Record<string, (a: any) => unknown> = {
       if (bad) throw new Error(bad);
     }
     await snapshot('antes-de-nueva-partida');
+    await storeActiveSlot();
     createUniverse(db, { name, seed, id: crypto.randomUUID(), pack: p });
     return status();
   },
@@ -387,6 +455,7 @@ const ops: Record<string, (a: any) => unknown> = {
   createReal: async ({ name, seed, fileName }: { name: string; seed: number; fileName: string }) => {
     if (!pendingReal) throw new Error('Primero elige el zip de datos.');
     await snapshot('antes-de-nueva-partida');
+    await storeActiveSlot();
     createRealUniverse(db, pendingReal, { name, seed, id: crypto.randomUUID(), fileName });
     pendingReal = null;
     return status();
@@ -442,6 +511,8 @@ const ops: Record<string, (a: any) => unknown> = {
   setStaff: ({ clubId, role, level }: { clubId: number; role: ORG.StaffRole; level: number }) => ORG.setStaff(db, clubId, role, level),
   setTicket: ({ clubId, ticket }: { clubId: number; ticket: ORG.Ticket }) => ORG.setTicket(db, clubId, ticket),
   expandArena: ({ clubId }: { clubId: number }) => ORG.expandArena(db, clubId),
+  upgradeVip: ({ clubId }: { clubId: number }) => ORG.upgradeVip(db, clubId),
+  setArenaAuto: ({ on }: { on: boolean }) => ORG.setArenaAuto(db, on),
   hallOfFame: () => ORG.hallOfFame(db),
   clubLegends: ({ clubId }: { clubId: number }) => ORG.clubLegends(db, clubId),
   press: ({ limit }: { limit?: number }) => PRESS.pressFeed(db, limit ?? 30),
@@ -472,8 +543,8 @@ const ops: Record<string, (a: any) => unknown> = {
   market: ({ id }: { id: number }) => M.marketInfo(db, id),
   offers: ({ id }: { id: number }) => M.offersFor(db, id),
   finances: ({ clubId }: { clubId: number }) => M.finances(db, clubId),
-  sign: ({ clubId, id, salary, years, clause, promise }: { clubId: number; id: number; salary: number; years: number; clause?: number | null; promise?: PromiseTerms | null }) => M.signFreeAgent(db, clubId, id, salary, years, clause ?? null, promise ?? null),
-  buy: ({ clubId, id, fee, salary, years, clause, promise }: { clubId: number; id: number; fee: number; salary: number; years: number; clause?: number | null; promise?: PromiseTerms | null }) => M.buyPlayer(db, clubId, id, fee, salary, years, clause ?? null, promise ?? null),
+  sign: ({ clubId, id, salary, years, clause, promise, extras }: { clubId: number; id: number; salary: number; years: number; clause?: number | null; promise?: PromiseTerms | null; extras?: TR.Extras | null }) => deal(id, extras, () => M.signFreeAgent(db, clubId, id, salary, years, clause ?? null, promise ?? null)),
+  buy: ({ clubId, id, fee, salary, years, clause, promise, extras }: { clubId: number; id: number; fee: number; salary: number; years: number; clause?: number | null; promise?: PromiseTerms | null; extras?: TR.Extras | null }) => deal(id, extras, () => M.buyPlayer(db, clubId, id, fee, salary, years, clause ?? null, promise ?? null)),
   marketOverview: () => TR.marketOverview(db),
   inbox: ({ clubId }: { clubId: number }) => ({ ...Q.inbox(db, clubId), agents: AG.agentsEnabled(db) }),
   setAgents: ({ on }: { on: boolean }) => AG.setAgents(db, on),
@@ -491,7 +562,7 @@ const ops: Record<string, (a: any) => unknown> = {
   loans: ({ clubId }: { clubId: number }) => CL.loansOf(db, clubId),
   precontracts: ({ clubId }: { clubId: number }) => M.precontractView(db, clubId),
   signTemporary: ({ clubId, id, salary, days }: { clubId: number; id: number; salary: number; days: number }) => M.signTemporary(db, clubId, id, salary, days),
-  signPrecontract: ({ clubId, id, salary, years }: { clubId: number; id: number; salary: number; years: number }) => M.signPrecontract(db, clubId, id, salary, years),
+  signPrecontract: ({ clubId, id, salary, years, extras }: { clubId: number; id: number; salary: number; years: number; extras?: TR.Extras | null }) => deal(id, extras, () => M.signPrecontract(db, clubId, id, salary, years)),
   cancelPrecontract: ({ clubId, id }: { clubId: number; id: number }) => M.cancelPrecontract(db, clubId, id),
   training: ({ clubId }: { clubId: number }) => CL.trainingOverview(db, clubId),
   setPlan: ({ id, clubId, plan }: { id: number; clubId: number; plan: string | null }) => CL.setIndividualPlan(db, id, clubId, plan),
@@ -504,10 +575,18 @@ const ops: Record<string, (a: any) => unknown> = {
     const c = db.rows<{ cash: number; budget: number; budget_extra: number }>('SELECT cash, budget, budget_extra FROM club WHERE id = ?', [clubId])[0]!;
     const u = getUniverse(db)!;
     // v0.16: en verano (temporada terminada), lo de la temporada que viene.
-    if (u.phase === 'fin') { const nm = M.nextSeasonMoney(db, clubId); return { cash: c.cash, budget: nm.budget, extra: 0, payroll: nm.payroll, next: true }; }
-    return { cash: c.cash, budget: c.budget, extra: c.budget_extra, payroll: M.payroll(db, clubId), next: false };
+    // v0.24: con caja común, el margen incluye la caja (y en verano, la caja prevista al cerrar la temporada).
+    const auto = M.cashAuto(db);
+    if (u.phase === 'fin') {
+      const nm = M.nextSeasonMoney(db, clubId);
+      const cashEnd = M.seasonForecast(db, clubId, u.game_season).cashEnd;
+      return { cash: cashEnd, budget: nm.budget, extra: 0, payroll: nm.payroll, next: true, auto, room: nm.budget - nm.payroll + (auto ? Math.max(0, cashEnd) : 0) };
+    }
+    const pay = M.payroll(db, clubId);
+    return { cash: c.cash, budget: c.budget, extra: c.budget_extra, payroll: pay, next: false, auto, room: c.budget - pay + (auto ? Math.max(0, c.cash) : 0) };
   },
   moveCash: ({ clubId, amount }: { clubId: number; amount: number }) => M.moveCash(db, clubId, amount),
+  setCashAuto: ({ on }: { on: boolean }) => M.setCashAuto(db, on),
   awards: ({ season }: { season?: number }) => {
     const seasons = AW.awardSeasons(db);
     const sel = season ?? seasons[0] ?? getUniverse(db)!.game_season;
@@ -533,7 +612,7 @@ const ops: Record<string, (a: any) => unknown> = {
   restoreClubName: ({ clubId }: { clubId: number }) => transaction(db, () => { const n = ORG.restoreClubName(db, clubId); bumpRevision(db); return n; }),
   sell: ({ id, toClub }: { id: number; toClub: number }) => M.sellPlayer(db, id, toClub),
   release: ({ id }: { id: number }) => M.releasePlayer(db, id),
-  renew: ({ id, salary, years, clause, promise }: { id: number; salary: number; years: number; clause?: number | null; promise?: PromiseTerms | null }) => M.renewPlayer(db, id, salary, years, clause ?? null, promise ?? null),
+  renew: ({ id, salary, years, clause, promise, extras }: { id: number; salary: number; years: number; clause?: number | null; promise?: PromiseTerms | null; extras?: TR.Extras | null }) => deal(id, extras, () => M.renewPlayer(db, id, salary, years, clause ?? null, promise ?? null)),
   scoutRival: ({ gameId }: { gameId: number }) => SC.scoutRival(db, gameId),
   applyAdvice: ({ clubId, advice }: { clubId?: number; advice: SC.Advice }) => SC.applyAdvice(db, clubId ?? getUniverse(db)!.user_club_id!, advice),
   units: ({ clubId }: { clubId: number }) => SC.lineupUnits(db, clubId, getUniverse(db)!.game_season),
@@ -569,7 +648,7 @@ const ops: Record<string, (a: any) => unknown> = {
     await snapshot('antes-de-nueva-temporada');
     return startNewSeason(db);
   },
-  squad: ({ clubId }: { clubId: number }) => Q.squad(db, clubId, getUniverse(db)!.game_season),
+  squad: ({ clubId, filter }: { clubId: number; filter?: 'all' | 'liga' | 'po' | number }) => Q.squad(db, clubId, getUniverse(db)!.game_season, filter ?? 'all'),
   player: ({ id }: { id: number }) => Q.playerDetail(db, id),
   projection: ({ id }: { id: number }) => projection(db, id),
   shotZones: ({ id, season, last }: { id: number; season: number; last?: number }) => Q.shotZones(db, id, season, last),
@@ -589,6 +668,9 @@ const ops: Record<string, (a: any) => unknown> = {
     if (pool.getFileNames().includes(INCOMING)) pool.unlink(INCOMING);
     return status();
   },
+  slots: () => listSlots(),
+  switchSlot: ({ id }: { id: string }) => switchSlot(id),
+  deleteSlot: ({ id }: { id: string }) => deleteSlot(id),
   snapshotNow: async () => {
     await snapshot('manual');
     return status();
@@ -608,6 +690,13 @@ const ops: Record<string, (a: any) => unknown> = {
   },
 };
 
+/** v0.24: un acuerdo con prima u opción de salida: el jugador las tiene en cuenta y, si firma, se guardan. */
+function deal<T extends { ok: boolean }>(playerId: number, extras: TR.Extras | null | undefined, fn: () => T): T {
+  const r = TR.withExtras(extras ?? null, fn);
+  if (r.ok) M.applyDealExtras(db, playerId, extras ?? null);
+  return r;
+}
+
 let queue: Promise<unknown> = Promise.resolve();
 self.onmessage = (ev: MessageEvent) => {
   const { id, op, args } = ev.data as { id: number; op: string; args: unknown };
@@ -620,6 +709,10 @@ self.onmessage = (ev: MessageEvent) => {
       const fn = ops[op];
       if (!fn) throw new Error(`Operación desconocida: ${op}`);
       const result = await fn(args);
+      // v0.24: caja común: tras un fichaje o una renovación, la caja cubre lo que no quepa en el presupuesto salarial.
+      if (result && typeof result === 'object' && (result as { ok?: unknown }).ok === true && op !== 'moveCash') {
+        try { if (db) M.settleWages(db); } catch { /* sin partida */ }
+      }
       postMessage({ id, ok: true, result });
     } catch (e) {
       postMessage({ id, ok: false, error: (e as Error).message ?? String(e) });
