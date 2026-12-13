@@ -42,6 +42,7 @@
 ## Apuntado en v0.23
 
 - (Hecho en 0.24: ranuras de partidas, prima por objetivos y opción de salida, caras «Retrato», pabellón con aforo, palcos y gestión automática.)
+- (Hecho en 0.25: VA en estadísticas, paradas por parcial configurable, defensa rival visible y adaptación de la IA, «Flotar», cesiones a ligas europeas, NBA Europe con nombres reales y Madrid = Real Madrid, filtros en Próxima temporada, pasaportes más difíciles con arraigo, bolsa de libres que se repone, más asistencias de pívots y aleros pasadores.)
 - Negociación: sueldo escalonado, agentes con su carácter.
 - Pabellón: abonos y precios por competición.
 - Valoración defensiva individual completa (puntos encajados por posesión con él en pista).
