@@ -98,7 +98,9 @@ describe('v0.12: emparejamientos y desajustes', () => {
       help += a.pbp!.filter((e) => e[0] === EV.ADJUST && e[6] === ADJ.HELP && e[5] === C.id).length;
     }
     if (process.env.SHOW) console.log('MM', fgaF, fgaN, ptsF, ptsN, help);
-    expect(fgaF).toBeGreaterThan(fgaN * 1.1);
+    // v0.25: un pívot que pasa bien reparte más desde el codo, así que tira algo menos: el desajuste sigue dándole
+    // un 6 % más de tiros (y más de un 10 % más de puntos).
+    expect(fgaF).toBeGreaterThan(fgaN * 1.06);
     expect(ptsF).toBeGreaterThan(ptsN * 1.1);
     expect(help).toBeGreaterThan(0);
   });

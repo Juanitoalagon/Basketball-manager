@@ -79,7 +79,7 @@ describe('v0.8', () => {
   it('todos los arquetipos nuevos existen en el universo', () => {
     const seen = new Set(allPlayers(db).flatMap((p) => p.archs));
     for (const k of ['pivotpasador', 'media', 'atleta', 'lider', 'cerrador'] as const) expect(seen.has(k)).toBe(true);
-    expect(ARCHETYPES.length).toBe(17);
+    expect(ARCHETYPES.length).toBe(18); // v0.25: + «Alero generador»
   });
 
   it('el verano cura las lesiones y el presupuesto nuevo no arrastra la caja pasada a salarios', () => {

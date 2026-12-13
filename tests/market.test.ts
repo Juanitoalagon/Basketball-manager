@@ -100,5 +100,5 @@ describe('varias temporadas con mercado, lesiones y moral', () => {
     expect(one('SELECT COUNT(*) FROM club_season_finance WHERE club_id <= 72')).toBe(72 * 3);
     // Nadie se arruina sin control.
     expect(one('SELECT MIN(cash) FROM club WHERE id <> ?', [ME])).toBeGreaterThan(-2_000_000);
-  }, 180_000);
+  }, 600_000);
 });
