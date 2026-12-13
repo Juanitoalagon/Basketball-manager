@@ -171,7 +171,7 @@ function CompactSeasons({ seasons }: { seasons: [number, CareerRow[]][] }) {
         <h4>{title}</h4>
         <div className="tbl">
           <table>
-            <thead><tr><th className="l">Temp.</th><th className="l">Club</th><th>PJ</th><th>MIN</th><th>PTS</th><th>REB</th><th>AST</th><th>ROB</th><th>TAP</th><th>PÉR</th><th>VAL</th><th>T2%</th><th>T3%</th><th>T1%</th><th>TS%</th><th>±/40</th></tr></thead>
+            <thead><tr><th className="l">Temp.</th><th className="l">Club</th><th>PJ</th><th>MIN</th><th>PTS</th><th>REB</th><th>AST</th><th>ROB</th><th>TAP</th><th>PÉR</th><th>VAL</th><th>T2%</th><th>T3%</th><th>T1%</th><th>TS%</th><th>±/40</th><th title="Victorias añadidas sobre un jugador de reemplazo">VA</th></tr></thead>
             <tbody>
               {rows.map(([s, rs]) => {
                 const l = sumLines(rs.map((r) => r.line));
@@ -183,6 +183,7 @@ function CompactSeasons({ seasons }: { seasons: [number, CareerRow[]][] }) {
                     <td>{l.gp}</td><td>{mins(l.sec, l.gp)}</td><td>{f1(l.pts / g)}</td><td>{f1(reb(l) / g)}</td><td>{f1(l.ast / g)}</td><td>{f1(l.stl / g)}</td><td>{f1(l.blk / g)}</td><td>{f1(l.tov / g)}</td><td>{f1(pir(l) / g)}</td>
                     <td>{pc(l.fga2 ? l.fgm2 / l.fga2 : null)}</td><td>{pc(l.fga3 ? l.fgm3 / l.fga3 : null)}</td><td>{pc(l.fta ? l.ftm / l.fta : null)}</td><td>{pc(l.fga2 + l.fga3 + l.fta ? l.pts / (2 * (l.fga2 + l.fga3 + 0.44 * l.fta)) : null)}</td>
                     <td>{l.sec >= 600 ? signed(Math.round((l.pm * 2400) / l.sec)) : '—'}</td>
+                    <td>{f1(rs.reduce((a, r) => a + (Number((r.line as { va?: number }).va) || 0), 0))}</td>
                   </tr>
                 );
               })}

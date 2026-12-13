@@ -446,7 +446,7 @@ function attrClass(v: number) {
   return v >= 80 ? 'a4' : v >= 65 ? 'a3' : v >= 50 ? 'a2' : v >= 35 ? 'a1' : 'a0';
 }
 
-type PassInfo = { has: string | null; ext: boolean; young: boolean; pending: string | null; offers: { code: string; name: string }[]; options: { code: string; name: string; why: string | null; chance: number }[]; cost: number } | null;
+type PassInfo = { has: string | null; ext: boolean; young: boolean; roots: string | null; pending: string | null; offers: { code: string; name: string }[]; options: { code: string; name: string; why: string | null; chance: number; cost: number }[]; cost: number } | null;
 /** v0.19: pasaporte (para extracomunitarios de tu plantilla): ofertas de selecciones y solicitudes. */
 function PassportBox({ id, clubId, onDone }: { id: number; clubId: number; onDone: () => void }) {
   const { data, reload } = useData<PassInfo>('passportInfo', { id }, [id]);
@@ -464,6 +464,7 @@ function PassportBox({ id, clubId, onDone }: { id: number; clubId: number; onDon
           <button className="sec" onClick={() => void run('answerPassport', { code: o.code, accept: false })}>Rechazar</button>
         </div>
       ))}
+      {data.roots && <p className="muted">🌍 Tiene raíces en {data.roots}: puede pedir ese pasaporte (acuerdo de Cotonú) sin ocupar el hueco de nacionalizado de ninguna selección.</p>}
       {data.young && !data.pending ? <span className="muted">🛂 Con menos de 22 años no se puede pedir el pasaporte. Si destaca mucho, alguna selección podría ofrecérselo.</span> : data.pending ? <span className="muted">🛂 Pasaporte pedido a {data.pending}: se resuelve en la próxima ventana FIBA.</span> : (
         <button className="link" onClick={() => setOpen(!open)}>🛂 Pedir pasaporte{ok.length ? ` (${ok.length} ${ok.length === 1 ? 'opción' : 'opciones'})` : ' (ninguna selección ahora)'}</button>
       )}
@@ -472,7 +473,7 @@ function PassportBox({ id, clubId, onDone }: { id: number; clubId: number; onDon
           {data.options.map((o) => (
             <li key={o.code} className="row tight">
               <span>{o.name}{o.why ? <span className="muted"> · {o.why}</span> : <span className="muted"> · {Math.round(o.chance * 100)} % de que se lo den</span>}</span>
-              {!o.why && <button className="sec" onClick={() => void run('requestPassport', { code: o.code })}>Pedir ({eur(data.cost)})</button>}
+              {!o.why && <button className="sec" onClick={() => void run('requestPassport', { code: o.code })}>Pedir ({eur(o.cost)})</button>}
             </li>
           ))}
         </ul>
@@ -852,7 +853,14 @@ export function pbpText(e: number[], names: Record<number, string>): string {
     case EV.SUB: return `Cambio: entra ${n(p1)} por ${n(p2)}`;
     case EV.TIMEOUT: return 'Tiempo muerto';
     case EV.INJ: return `🚑 ${n(p1)} se lesiona y se retira`;
-    case EV.ADJUST: return extra === ADJ.MATCH ? `Ajuste defensivo: ${n(p1)} pasa a defender a ${n(p2)}` : extra === ADJ.DENY ? `Ajuste del descanso: niegan el balón a ${n(p2)}` : extra === ADJ.DOUBLE ? `Ajuste del descanso: 2 contra 1 a ${n(p2)}` : `Ajuste defensivo: ayudas sobre ${n(p2)}`;
+    case EV.ADJUST: return extra === ADJ.MATCH ? `Ajuste defensivo: ${n(p1)} pasa a defender a ${n(p2)}` : extra === ADJ.DENY ? `Ajuste del descanso: niegan el balón a ${n(p2)}` : extra === ADJ.DOUBLE ? `Ajuste del descanso: 2 contra 1 a ${n(p2)}`
+      : extra === ADJ.PERIM ? 'Cambio de defensa: salen a los tiradores (cierran el perímetro)'
+      : extra === ADJ.PAINT ? 'Cambio de defensa: cierran la pintura'
+      : extra === ADJ.ZONE ? 'Cambio de defensa: zona 2-3 para cerrar la pintura'
+      : extra === ADJ.SWITCH ? 'Cambio de defensa: presión alta y cambios en todos los bloqueos'
+      : extra === ADJ.PRESS ? 'Cambio de defensa: presión fuerte para remontar'
+      : extra === ADJ.CALM ? 'Cambio de defensa: bajan la presión para no desgastarse'
+      : `Ajuste defensivo: ayudas sobre ${n(p2)}`;
     default: return '';
   }
 }

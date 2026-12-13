@@ -37,6 +37,23 @@ export function useSticky<T>(key: string, init: T): [T, (v: T) => void] {
   return [v, set];
 }
 
+/** v0.25: como useSticky, pero se guarda en el dispositivo (sobrevive a cerrar la app). */
+export function usePersist<T>(key: string, init: T): [T, (v: T) => void] {
+  const [v, setV] = useState<T>(() => {
+    try {
+      const raw = localStorage.getItem(`bm.${key}`);
+      return raw === null ? init : (JSON.parse(raw) as T);
+    } catch {
+      return init;
+    }
+  });
+  const set = useCallback((x: T) => {
+    try { localStorage.setItem(`bm.${key}`, JSON.stringify(x)); } catch { /* sin almacenamiento */ }
+    setV(x);
+  }, [key]);
+  return [v, set];
+}
+
 /** Aviso global de «algo ha cambiado» (fichajes, ventas…) para que se refresquen el dinero y similares. */
 const changeListeners = new Set<() => void>();
 export function notifyChange() {

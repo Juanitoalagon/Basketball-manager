@@ -764,3 +764,8 @@ details.stopcfg label.kmode { display: flex; margin: 4px 0; }
 .chk { display: flex; gap: 10px; align-items: flex-start; margin: 6px 0; }
 .chk input { flex: none; margin-top: 2px; }
 .chk span { flex: 1; }
+.rivaldef { margin: 4px 0 8px; }
+.prefilters { margin: 6px 0; } .prefilters input[type=text] { width: 100%; margin: 6px 0; }
+.fgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; margin: 6px 0; }
+.fgrid label { display: flex; flex-direction: column; gap: 2px; color: var(--muted); }
+.targets .olabel { display: inline; }
