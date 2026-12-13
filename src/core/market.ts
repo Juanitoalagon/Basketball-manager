@@ -425,10 +425,26 @@ export const CASH_AUTO = 'cash.auto';
 export function cashAuto(db: Db): boolean {
   return getSetting(db, CASH_AUTO) !== '0';
 }
+/** v0.25: lo que la caja común ha pasado sola al presupuesto esta temporada (para deshacerlo al separar). */
+const autoKey = (db: Db) => `cash.autoMoved.${getUniverse(db)?.game_season ?? 0}`;
 export function setCashAuto(db: Db, on: boolean): MarketResult {
+  if (cashAuto(db) === on) return { ok: true, message: on ? 'La caja común ya estaba activada.' : 'Ya estaban separadas.' };
   setSetting(db, CASH_AUTO, on ? '1' : '0');
-  if (on) settleWages(db);
-  return { ok: true, message: on ? 'Caja común: la caja cubrirá sola lo que no quepa en el presupuesto salarial.' : 'Caja y presupuesto salarial separados: pasa tú el dinero con ⇄.' };
+  if (on) {
+    settleWages(db);
+    return { ok: true, message: 'Caja común: la caja cubrirá sola lo que no quepa en el presupuesto salarial.' };
+  }
+  // v0.25: al separar, lo que pasó la caja común vuelve a la caja (como si nunca se hubiera juntado): el margen puede
+  // quedar en negativo y entonces eres tú quien decide cuánto pasar con «Pasar a salarios».
+  const u = getUniverse(db);
+  const moved = Number(getSetting(db, autoKey(db)) ?? '0');
+  if (u?.user_club_id && moved > 0) {
+    const extra = db.rows<{ budget_extra: number }>('SELECT budget_extra FROM club WHERE id = ?', [u.user_club_id])[0]?.budget_extra ?? 0;
+    const back = Math.max(0, Math.min(moved, extra));
+    if (back > 0) db.exec('UPDATE club SET cash = cash + ?, budget = budget - ?, budget_extra = budget_extra - ? WHERE id = ?', [back, back, back, u.user_club_id]);
+    setSetting(db, autoKey(db), '0');
+  }
+  return { ok: true, message: 'Caja y presupuesto salarial separados: lo que había pasado la caja común vuelve a la caja. Pasa tú el dinero con «Pasar a salarios».' };
 }
 const isUserClub = (db: Db, clubId: number) => getUniverse(db)?.user_club_id === clubId;
 /** Lo máximo que puede sumar en sueldos un club ahora (tu club con caja común: presupuesto + caja). */
@@ -445,7 +461,10 @@ export function settleWages(db: Db): void {
   const over = payroll(db, u.user_club_id) - c.budget;
   if (over <= 0 || c.cash <= 0) return;
   const amount = Math.min(Math.ceil(over / 5_000) * 5_000, Math.floor(c.cash / 5_000) * 5_000);
-  if (amount > 0) db.exec('UPDATE club SET cash = cash - ?, budget = budget + ?, budget_extra = budget_extra + ? WHERE id = ?', [amount, amount, amount, u.user_club_id]);
+  if (amount > 0) {
+    db.exec('UPDATE club SET cash = cash - ?, budget = budget + ?, budget_extra = budget_extra + ? WHERE id = ?', [amount, amount, amount, u.user_club_id]);
+    setSetting(db, autoKey(db), String(Number(getSetting(db, autoKey(db)) ?? '0') + amount));
+  }
 }
 
 /**

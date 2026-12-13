@@ -8,7 +8,7 @@ import type { Attrs, AttrKey, Pos } from './attributes';
 export type ArchetypeKey =
   | 'anotador' | 'tirador' | '3d' | 'director' | 'penetrador' | 'defensor' | 'protector'
   | 'reboteador' | 'poste' | 'abierto' | 'todoterreno'
-  | 'pivotpasador' | 'media' | 'atleta' | 'lider' | 'cerrador' | 'rol';
+  | 'pivotpasador' | 'generador' | 'media' | 'atleta' | 'lider' | 'cerrador' | 'rol';
 
 export interface Archetype { key: ArchetypeKey; label: string; hint: string }
 
@@ -24,7 +24,9 @@ const DEF: Record<ArchetypeKey, { label: string; hint: string; keys: AttrKey[]; 
   poste: { label: 'Poste bajo', hint: 'Juega de espaldas y castiga cerca del aro', keys: ['post', 'post', 'str', 'fin'], thr: 66, ok: (_a, p) => p === 'PF' || p === 'C' || p === 'SF' },
   abierto: { label: 'Pívot abierto', hint: 'Interior que abre el campo con su tiro', keys: ['sht3', 'sht2', 'offb'], thr: 57, ok: (_a, p) => p === 'PF' || p === 'C' },
   todoterreno: { label: 'Todoterreno', hint: 'Aporta en ataque y en defensa', keys: ['cre', 'sht2', 'pas', 'perd', 'intd', 'dreb', 'iq'], thr: 60, ok: (a) => Math.min(a.perd, a.sht2, a.pas) >= 52 },
-  pivotpasador: { label: 'Pívot pasador', hint: 'Interior que reparte desde el poste alto: pase, visión e IQ', keys: ['pas', 'vis', 'iq', 'post'], thr: 52, ok: (a, p) => (p === 'PF' || p === 'C') && a.pas >= 50 },
+  // v0.25: solo pívots de verdad (C, o ala-pívot de 2,05 o más) y con más exigencia (antes salía a aleros como Paul George).
+  pivotpasador: { label: 'Pívot pasador', hint: 'Interior que reparte desde el poste alto: pase, visión e IQ', keys: ['pas', 'vis', 'iq', 'post'], thr: 60, ok: (a, p, h) => (p === 'C' || (p === 'PF' && h >= 205)) && a.pas >= 60 },
+  generador: { label: 'Alero generador', hint: 'Alero o ala-pívot que crea juego para los demás (point forward)', keys: ['pas', 'vis', 'hdl', 'iq'], thr: 62, ok: (a, p, h) => (p === 'SF' || (p === 'PF' && h < 205)) && a.pas >= 62 },
   media: { label: 'Tirador de media', hint: 'Castiga la media distancia tras bote o bloqueo', keys: ['sht2', 'sht2', 'cre', 'cons'], thr: 62, ok: (a) => a.sht2 >= 64 },
   atleta: { label: 'Atleta', hint: 'Velocidad, salto y resistencia por encima de todos', keys: ['spd', 'jmp', 'agi', 'sta'], thr: 64 },
   lider: { label: 'Líder', hint: 'Veterano que ordena al equipo: liderazgo, experiencia e IQ', keys: ['lead', 'exp', 'iq', 'disc'], thr: 62, ok: (a) => a.lead >= 64 },

@@ -4,7 +4,7 @@
  */
 import { deflateSync, strToU8 } from 'fflate';
 import { academyDev } from './academy';
-import { nbaeDecide, nbaeSetup } from './nbaeurope';
+import { nbaeDecide, nbaeHandover, nbaeSetup } from './nbaeurope';
 import { bloomChance, bloomScores } from './bloom';
 import { setBudgetAnchor } from './market';
 import { workEthic, clutchOf, assignTraits, revealSeason, revealAfterGame } from './personality';
@@ -975,7 +975,7 @@ export function startNewSeason(db: Db): { season: number; retired: number; prosp
     scheduleSeason(db, season, u.seed);
     setupWorld(db);
     // v0.21: NBA Europe (los candidatos deciden en el verano de 2029; desde 2030, miembros de cada temporada).
-    events.push(...nbaeDecide(db, season, u.seed, u.user_club_id), ...nbaeSetup(db, season, u.user_club_id));
+    events.push(...nbaeDecide(db, season, u.seed, u.user_club_id), ...nbaeHandover(db), ...nbaeSetup(db, season, u.user_club_id));
     scheduleEurope(db, season, u.seed);
     scheduleFast(db, season, u.seed);
     db.exec("UPDATE universe SET game_season = ?, game_day = 0, phase = 'regular'", [season]);

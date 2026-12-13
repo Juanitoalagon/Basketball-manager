@@ -17,7 +17,7 @@ import { CLUB_COLORS, COMP_INFO, CUPO_RULES, FOREIGN_CLUBS, type Cupo, cupoOf, m
 import { Rng, mixSeed } from './rng';
 import { type Db, bumpRevision, getSetting, setSetting, transaction } from './schema';
 import { COMP, getUniverse, insertPlayer, refreshAiTactics, freeNumber, roundRobin, scheduleKnockout, standings, type StandingRow } from './season';
-import { MIN_SALARY, rookieSalaryOf, addNews, askSalary, payroll, type MarketResult } from './market';
+import { MIN_SALARY, rookieSalaryOf, addFreeAgents, addNews, askSalary, payroll, type MarketResult } from './market';
 import { aiMarketDay } from './transfers';
 import { agentOffersDay } from './agents';
 import { assistantReport, updateChemistry } from './club';
@@ -320,6 +320,10 @@ export function aiInSeason(db: Db, season: number, seed: number) {
       if (msg) addNews(db, 'fichaje', msg, c.id);
     }
   }
+  // v0.25: siempre hay jugadores sin equipo (de ligas menores, que vuelven de lesión…): la bolsa no baja de 30.
+  // Antes, a mitad de temporada quedaban uno o dos agentes libres porque la IA los fichaba a todos.
+  const left = db.rows<{ n: number }>('SELECT COUNT(*) AS n FROM player WHERE club_id IS NULL AND retired = 0 AND youth = 0')[0]!.n;
+  if (left < 30) addFreeAgents(db, rng, 30 - left, season);
 }
 
 /** Puestos con menos de dos jugadores en plantilla (por posición principal; los lesionados cuentan). */

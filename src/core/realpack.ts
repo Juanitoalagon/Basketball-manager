@@ -16,6 +16,7 @@ import { assignTraits } from './personality';
 import { REAL_YOUTH } from '../data/youth2026';
 import { LIGAU, LIGAU_KNOWN, LIGAU_SOURCE } from '../data/ligau2026';
 import { assignAcademies } from './academy';
+import { nbaeFixups } from './nbaeurope';
 import { ATTRS, ATTR_KEYS, PROFILE, type AttrKey, type Attrs, type NewPlayer, type Pos, generatePlayer, makePotential, overall, overallFit } from './attributes';
 import { cupoOf } from './names';
 import { Rng, mixSeed } from './rng';
@@ -335,6 +336,7 @@ export function addLigaU(db: Db): void {
 
 export function applyDataFixes(db: Db): void {
   applyUserTweaks(db);
+  nbaeFixups(db);
   recomputeOvrV018(db);
   // v0.19: la altura deja de inflar la media fuera de su puesto (de nuevo, una vez).
   recomputeOvrV018(db, 'datafix.v019ovr');

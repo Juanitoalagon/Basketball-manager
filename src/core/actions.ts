@@ -96,7 +96,9 @@ const PRIOR: Record<Pos, Partial<Record<ActionKey, number>>> = {
 
 /** Las tres acciones automáticas: las que mejor le encajan para su puesto (rebote y contra solo si destaca mucho). */
 export function autoActions(fit: Record<ActionKey, number>, pos1: Pos): ActionKey[] {
-  const score = (k: ActionKey) => fit[k] + (PRIOR[pos1][k] ?? 0);
+  // v0.25: un interior que pasa muy bien (Jokić, Sabonis) dirige desde el codo aunque sea pívot.
+  const hub = (k: ActionKey) => (k === 'codo' && (pos1 === 'C' || pos1 === 'PF') ? Math.max(0, fit.codo - 75) / 1.5 : 0);
+  const score = (k: ActionKey) => fit[k] + (PRIOR[pos1][k] ?? 0) + hub(k);
   const half = ACTION_KEYS.filter((k) => ACTIONS[k].half).sort((x, y) => score(y) - score(x) || ACTION_KEYS.indexOf(x) - ACTION_KEYS.indexOf(y));
   const out = half.slice(0, 3);
   const habit = (['rebote', 'contra'] as const).filter((k) => fit[k] >= 75).sort((x, y) => fit[y] - fit[x])[0];

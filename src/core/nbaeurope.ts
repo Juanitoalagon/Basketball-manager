@@ -12,7 +12,10 @@
  *   ganancia = dinero de NBA Europe (12 M€ al año) ÷ su presupuesto (tope 1)
  *   probabilidad de ir = 25 % + 55 % × ganancia − 15 % si tiene licencia de EuroLeague + 3 % por cada candidato que ya
  *   haya dicho que sí (efecto arrastre); entre 5 % y 90 %.
- * Si nadie de una ciudad acepta, entra una franquicia nueva (simulada, con plantilla inventada y mucho dinero).
+ * v0.25: si en una ciudad hay candidatos, la franquicia es de uno de ellos (si todos dudan, el más interesado acaba
+ * aceptando): no puede haber un «Madrid de NBA Europe» además del Real Madrid. Solo si no hay ningún club candidato
+ * (Roma, Londres, Mánchester) o el único es el tuyo, entra un club nuevo, con nombre de club real de la ciudad (London
+ * Lions, Manchester Giants, Virtus Roma) o uno inventado sin «(NBA Europe)».
  *
  * Plazas por méritos (cada temporada): campeón de la Champions (FIBA), campeón de la ACB, invitación al mejor de la
  * fase regular de la EuroLeague que no esté ya, y el mejor de las demás ligas. Si alguno ya está, pasa al siguiente.
@@ -32,6 +35,21 @@ import { askSalary } from './market';
 export const NBAE = 14;
 export const NBAE_START = 2027;
 export const NBAE_TV = { permanent: 12_000_000, merit: 6_000_000 };
+/** v0.25: nombres de los clubes nuevos (sin «(NBA Europe)»): reales donde los hay, inventados si no. */
+const NEW_NAMES: Record<string, { name: string; short: string; colors: [string, string, string] }> = {
+  Londres: { name: 'London Lions', short: 'LDN', colors: ['#111111', '#d4af37', '#ffffff'] },
+  'Mánchester': { name: 'Manchester Giants', short: 'MCR', colors: ['#0b3d91', '#ffffff', '#f2a900'] },
+  Roma: { name: 'Virtus Roma', short: 'ROM', colors: ['#8b1e3f', '#f2c14e', '#ffffff'] },
+  Madrid: { name: 'Madrid Capital', short: 'MCA', colors: ['#1d2b64', '#e4002b', '#ffffff'] },
+  Barcelona: { name: 'Barcelona Ciutat', short: 'BCI', colors: ['#00205b', '#ffcd00', '#ffffff'] },
+  'Milán': { name: 'Milano Navigli', short: 'MNV', colors: ['#004b87', '#ffffff', '#c8102e'] },
+  'París': { name: 'Paris Seine', short: 'PSE', colors: ['#0a2240', '#e1000f', '#ffffff'] },
+  Lyon: { name: 'Lyon Rhône', short: 'LRH', colors: ['#c8102e', '#ffffff', '#002654'] },
+  'Berlín': { name: 'Berlin Spree', short: 'BSP', colors: ['#f2a900', '#111111', '#ffffff'] },
+  'Múnich': { name: 'München Isar', short: 'MIS', colors: ['#0066b2', '#ffffff', '#111111'] },
+  Atenas: { name: 'Athens Acropolis', short: 'ACR', colors: ['#0d5eaf', '#ffffff', '#111111'] },
+  Estambul: { name: 'Istanbul Bosphorus', short: 'BOS', colors: ['#e30a17', '#ffffff', '#111111'] },
+};
 const CITIES: { city: string; country: string; cands: string[]; short: string }[] = [
   { city: 'Madrid', country: 'ES', cands: ['Real Madrid'], short: 'MAD' },
   { city: 'Barcelona', country: 'ES', cands: ['Barça', 'FC Barcelona'], short: 'BCN' },
@@ -68,31 +86,47 @@ export function nbaeDecide(db: Db, season: number, seed: number, userClub: numbe
   let yes = 0;
   for (const c of CITIES) {
     let chosen: number | null = null;
+    let existing = false;
+    const options: { id: number; name: string; p: number }[] = [];
     for (const name of c.cands) {
-      const short = name === 'Real Madrid' ? 'RMA' : name.startsWith('Barça') || name === 'FC Barcelona' ? 'FCB' : null;
-      const club = db.rows<{ id: number; budget: number }>("SELECT id, budget FROM club WHERE name = ? OR (country = 'ES' AND short = ?)", [name, short ?? '-'])[0];
+      const club = candidateClub(db, name);
       if (!club) continue;
       // Tu club decide por sí mismo (si fuese candidato): no se le mete sin preguntar.
       if (club.id === userClub) continue;
       const gain = Math.min(1, NBAE_TV.permanent / Math.max(1, club.budget || 8_000_000));
       const p = Math.max(0.05, Math.min(0.9, 0.25 + 0.55 * gain - (LICENSE_CLUBS.has(name) ? 0.15 : 0) + 0.03 * yes));
-      if (rng.chance(p)) { chosen = club.id; yes++; ev.push(`${name} acepta una franquicia permanente de NBA Europe (${c.city}).`); break; }
-      ev.push(`${name} rechaza NBA Europe y se queda donde está.`);
+      options.push({ id: club.id, name, p });
+      if (rng.chance(p)) { chosen = club.id; existing = true; yes++; ev.push(`${name} acepta una franquicia permanente de NBA Europe (${c.city}).`); break; }
+      ev.push(`${name} duda y negocia con NBA Europe.`);
+    }
+    // v0.25: si todos dudan, el más interesado acaba aceptando (la franquicia de la ciudad es suya).
+    if (chosen === null && options.length) {
+      const best = options.sort((a, b) => b.p - a.p)[0]!;
+      chosen = best.id;
+      existing = true;
+      yes++;
+      ev.push(`${best.name} acaba aceptando la franquicia de ${c.city} tras negociar.`);
     }
     if (chosen === null) {
       chosen = newFranchise(db, c, season, rng);
-      ev.push(`NBA Europe crea una franquicia nueva en ${c.city}.`);
+      ev.push(`NBA Europe da la plaza de ${c.city} a un club nuevo: ${NEW_NAMES[c.city]?.name ?? c.city}.`);
     }
-    out.push({ city: c.city, clubId: chosen, existing: !!c.cands.length });
+    out.push({ city: c.city, clubId: chosen, existing });
   }
   setSetting(db, 'nbae.perm', JSON.stringify(out));
   return [`🌍 NBA Europe arranca esta temporada (${season}-${String(season + 1).slice(2)}) con 16 equipos: 12 permanentes y 4 por méritos.`, ...ev];
 }
 
+function candidateClub(db: Db, name: string) {
+  const short = name === 'Real Madrid' ? 'RMA' : name.startsWith('Barça') || name === 'FC Barcelona' ? 'FCB' : null;
+  return db.rows<{ id: number; budget: number }>("SELECT id, budget FROM club WHERE name = ? OR (country = 'ES' AND short = ?)", [name, short ?? '-'])[0] ?? null;
+}
+
 function newFranchise(db: Db, c: (typeof CITIES)[number], season: number, rng: Rng): number {
   const id = Number(db.rows<{ m: number }>('SELECT MAX(id) AS m FROM club')[0]!.m) + 1;
+  const nn = NEW_NAMES[c.city] ?? { name: c.city, short: c.short, colors: ['#0b2a6b', '#ffffff', '#c8102e'] as [string, string, string] };
   db.exec('INSERT INTO club (id, name, short, city, country, reputation, budget, competition_id, cash, colors, facilities, scouting, training) VALUES (?,?,?,?,?,?,?,NULL,?,?,?,?,?)', [
-    id, `${c.city} (NBA Europe)`, c.short, c.city, c.country, 72, 20_000_000, 5_000_000, JSON.stringify(['#0b2a6b', '#ffffff', '#c8102e']), 5, 4, '{"focus":"equilibrado","intensity":"normal"}',
+    id, nn.name, nn.short, c.city, c.country, 72, 20_000_000, 5_000_000, JSON.stringify(nn.colors), 5, 4, '{"focus":"equilibrado","intensity":"normal"}',
   ]);
   const used = new Set(db.rows<{ name: string }>('SELECT name FROM player').map((p) => p.name));
   const nums = new Set<number>();
@@ -152,4 +186,61 @@ export function answerNbae(db: Db, clubId: number, accept: boolean): { ok: boole
   if (u.phase !== 'fin' || !nbaeOffer(db, clubId, u.s)) return { ok: false, message: 'Ahora no tienes una plaza de NBA Europe.' };
   setSetting(db, `nbae.accept.${u.s + 1}`, accept ? '1' : '0');
   return { ok: true, message: accept ? 'Jugarás NBA Europe la temporada que viene (12 equipos permanentes y 4 por méritos).' : 'Rechazas la plaza de NBA Europe.' };
+}
+
+/**
+ * v0.25: arreglos en partidas ya empezadas (una vez): los clubes nuevos pierden el «(NBA Europe)» y toman su nombre
+ * (London Lions, Manchester Giants, Virtus Roma…); y donde se creó un club nuevo habiendo candidatos de la ciudad
+ * (p. ej. «Madrid (NBA Europe)» con el Real Madrid), la franquicia pasa al candidato el verano siguiente.
+ */
+export function nbaeFixups(db: Db): void {
+  if (getSetting(db, 'datafix.v025nbae')) return;
+  setSetting(db, 'datafix.v025nbae', '1');
+  const p = perms(db);
+  if (!p.length) return;
+  for (const x of p) {
+    const c = CITIES.find((k) => k.city === x.city);
+    const nn = NEW_NAMES[x.city];
+    if (!c || !nn) continue;
+    const club = db.rows<{ name: string }>('SELECT name FROM club WHERE id = ?', [x.clubId])[0];
+    if (club && club.name.endsWith('(NBA Europe)')) db.exec('UPDATE club SET name = ?, short = ?, colors = ? WHERE id = ?', [nn.name, nn.short, JSON.stringify(nn.colors), x.clubId]);
+  }
+  // La plaza pasa al candidato de la ciudad (si lo hay y no es tu club): se aplica al empezar la temporada siguiente.
+  const user = db.rows<{ u: number | null }>('SELECT user_club_id AS u FROM universe')[0]?.u ?? null;
+  let changed = false;
+  for (const x of p) {
+    const c = CITIES.find((k) => k.city === x.city);
+    const cands = (c?.cands ?? []).map((n) => candidateClub(db, n));
+    if (cands.some((k) => k?.id === x.clubId)) continue; // la plaza ya es de un club de la ciudad
+    const cand = cands.find((k) => k && k.id !== user);
+    if (!cand) continue;
+    setSetting(db, `nbae.handover.${x.clubId}`, String(cand.id));
+    changed = true;
+  }
+  if (changed) setSetting(db, 'nbae.handoverPending', '1');
+}
+
+/**
+ * v0.25: traspaso de la plaza al empezar la temporada: el candidato entra en NBA Europe y el club que se creó de más
+ * desaparece de las competiciones (sus jugadores quedan libres).
+ */
+export function nbaeHandover(db: Db): string[] {
+  if (getSetting(db, 'nbae.handoverPending') !== '1') return [];
+  setSetting(db, 'nbae.handoverPending', '0');
+  const p = perms(db);
+  const ev: string[] = [];
+  for (const x of p) {
+    const to = Number(getSetting(db, `nbae.handover.${x.clubId}`) ?? '0');
+    if (!to) continue;
+    const from = x.clubId;
+    const names = db.rows<{ id: number; name: string }>('SELECT id, name FROM club WHERE id IN (?, ?)', [from, to]);
+    x.clubId = to;
+    x.existing = true;
+    db.exec('DELETE FROM contract WHERE club_id = ?', [from]);
+    db.exec('UPDATE player SET club_id = NULL WHERE club_id = ?', [from]);
+    db.exec('UPDATE club SET competition_id = NULL WHERE id = ?', [from]);
+    ev.push(`NBA Europe: la plaza de ${x.city} pasa a ${names.find((n) => n.id === to)?.name ?? '¿?'}; ${names.find((n) => n.id === from)?.name ?? 'el club nuevo'} desaparece y sus jugadores quedan libres.`);
+  }
+  setSetting(db, 'nbae.perm', JSON.stringify(p));
+  return ev;
 }
