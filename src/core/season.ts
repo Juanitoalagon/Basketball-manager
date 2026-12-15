@@ -20,9 +20,9 @@ import { autoArenas, creditGate } from './finance';
 import { pressAfterDay } from './press';
 import { unitBonusOf } from './scouting';
 import { welcomeHome } from './legends';
-import { anniversary, crowdBoost, devFactor, evolveWorld, inductRetired, injuryFactor, injuryLength, recoveryBase, staffOf, updateFans } from './organization';
+import { anniversary, clubRecordNews, crowdBoost, devFactor, evolveWorld, inductRetired, injuryFactor, injuryLength, recoveryBase, staffOf, updateFans } from './organization';
 import { type RosterPack, addLigaU, addRealYouth, applyPackAbroad, insertRealRoster } from './realpack';
-import { NBA, NCAA, collegeExit, leaguesRefill, progressFast, scheduleFast } from './leagues';
+import { NBA, NCAA, collegeExit, gleagueRefill, leaguesRefill, progressFast, scheduleFast } from './leagues';
 import { addFreeAgents, addNews, assignClauses, ensureEconomy, ensureFreeAgentPool, expireTemporary, offseason, rookieContract, settleWages, closeSeasonDeals } from './market';
 import { INTENSITY, aiFillNeeds, aiSignFreeAgent, isSpanishClub, positionNeeds, afterDay, fixRosterCupos, getTraining, scheduleEurope, setupWorld, trainingBonus, youthOffseason } from './world';
 import { Rng, mixSeed } from './rng';
@@ -465,6 +465,7 @@ export function advanceDay(db: Db, opts: { interventions?: Intervention[]; liveG
       addFatigue(db, r.box);
       stagesPlayed.add(g.stage);
       compsPlayed.add(g.competition_id);
+      if (isUser && u.user_club_id) events.push(...clubRecordNews(db, g.id, u.user_club_id));
       if (isUser) {
         userGame = { id: g.id, home: names.get(g.home_id)!, away: names.get(g.away_id)!, homePts: r.score[0], awayPts: r.score[1], comp: g.competition_id };
         userGames.push(userGame);
@@ -656,6 +657,28 @@ function saveGame(db: Db, g: GameRow, season: number, r: ReturnType<typeof simul
       db.exec(
         'INSERT INTO lineup_unit (season, club_id, five, sec, pf, pa, games) VALUES (?,?,?,?,?,?,1) ON CONFLICT(season, club_id, five) DO UPDATE SET sec = sec + excluded.sec, pf = pf + excluded.pf, pa = pa + excluded.pa, games = games + 1',
         [season, clubOf(sd), five, Math.round(sec!), pf, pa],
+      );
+    }
+  }
+  // v0.26: puntos a favor y en contra con cada jugador en pista (para su net rating).
+  for (const sd of [0, 1] as const) {
+    if (!r.units) break;
+    const acc = new Map<number, [number, number, number]>();
+    let tot = 0;
+    for (const [five, [sec, pf, pa]] of r.units[sd]) {
+      tot += sec!;
+      for (const id of five.split(',')) {
+        const a = acc.get(Number(id)) ?? [0, 0, 0];
+        a[0] += sec!; a[1] += pf!; a[2] += pa!;
+        acc.set(Number(id), a);
+      }
+    }
+    if (tot <= 0) continue;
+    for (const [pid, [sec, pf, pa]] of acc) {
+      db.exec(
+        `INSERT INTO player_onoff (season, competition_id, player_id, club_id, sec, poss, pf, pa) VALUES (?,?,?,?,?,?,?,?)
+         ON CONFLICT(season, competition_id, player_id, club_id) DO UPDATE SET sec = sec + excluded.sec, poss = poss + excluded.poss, pf = pf + excluded.pf, pa = pa + excluded.pa`,
+        [season, g.competition_id, pid, clubOf(sd), sec, (r.poss[sd] * sec) / tot, pf, pa],
       );
     }
   }
@@ -934,6 +957,7 @@ export function startNewSeason(db: Db): { season: number; retired: number; prosp
     // v0.20: al cambiar de categoría cambia el tamaño natural del club.
     for (const x of [...ups, ...downs]) setBudgetAnchor(db, x.club_id, db.rows<{ b: number }>('SELECT budget AS b FROM club WHERE id = ?', [x.club_id])[0]!.b);
     leaguesRefill(db, season, rng);
+    gleagueRefill(db, season, rng);
     youthOffseason(db, season, u.user_club_id, rng, events);
     aiFillNeeds(db, season, u.user_club_id, rng, events);
     // v0.20: antes de inventar jóvenes, los clubes de la IA con menos de 12 fichan agentes libres (antes se rellenaba
@@ -965,9 +989,10 @@ export function startNewSeason(db: Db): { season: number; retired: number; prosp
        AND p.id NOT IN (SELECT player_id FROM precontract) ORDER BY a.ovr DESC LIMIT -1 OFFSET 150`,
       [season, season],
     );
+    // v0.26: si no tiene atributos de otra temporada, se queda con los de esta (antes su ficha daba error).
     for (const x of extra) {
       db.exec('UPDATE player SET retired = 1 WHERE id = ?', [x.id]);
-      db.exec('DELETE FROM player_attributes WHERE player_id = ? AND season = ?', [x.id, season]);
+      db.exec('DELETE FROM player_attributes WHERE player_id = ? AND season = ? AND EXISTS (SELECT 1 FROM player_attributes WHERE player_id = ? AND season < ?)', [x.id, season, x.id, season]);
     }
     // Que siempre quede un mercado de agentes libres con el que trabajar.
     const left = db.rows<{ n: number }>('SELECT COUNT(*) AS n FROM player WHERE club_id IS NULL AND retired = 0 AND youth = 0')[0]!.n;

@@ -42,6 +42,8 @@ export const NATIONS: Nation[] = [
 ];
 export const PASSPORT_COST = 300_000;
 export const ROOTS_COST = 80_000;
+/** v0.26: probabilidad de que salga (antes 60 %). */
+export const ROOTS_CHANCE = 0.35;
 const ROOTS: { code: string; name: string; w: number }[] = [
   { code: 'NG', name: 'Nigeria', w: 40 }, { code: 'JM', name: 'Jamaica', w: 15 }, { code: 'BS', name: 'Bahamas', w: 10 }, { code: 'DO', name: 'República Dominicana', w: 10 },
   { code: 'HT', name: 'Haití', w: 10 }, { code: 'CV', name: 'Cabo Verde', w: 5 }, { code: 'SN', name: 'Senegal', w: 5 }, { code: 'CM', name: 'Camerún', w: 5 },
@@ -51,8 +53,9 @@ export function rootsOf(pid: number, nationality: string): { code: string; name:
   const base = nationality.split('+')[0]!;
   if (base !== 'US' && base !== 'CA') return null;
   const h = ((pid * 2654435761) >>> 0) % 1000;
-  if (h >= 120) return null;
-  let x = h % 100;
+  // v0.26: solo 1 de cada 25 estadounidenses o canadienses (antes 12 de cada 100).
+  if (h >= 40) return null;
+  let x = ((pid * 40503 + 7) >>> 0) % 100;
   for (const r of ROOTS) { if ((x -= r.w) < 0) return { code: r.code, name: r.name }; }
   return ROOTS[0]!;
 }
@@ -141,7 +144,7 @@ export function passportInfo(db: Db, pid: number) {
   const roots = rootsOf(pid, p.nationality);
   if (ext && !has && roots) {
     const age = u.s - p.birth_year;
-    options.unshift({ code: `R:${roots.code}`, name: `${roots.name} (por sus raíces: Cotonú)`, why: age < 20 ? 'Con menos de 20 años no se puede pedir.' : null, chance: 0.6, cost: ROOTS_COST });
+    options.unshift({ code: `R:${roots.code}`, name: `${roots.name} (por sus raíces: Cotonú)`, why: age < 20 ? 'Con menos de 20 años no se puede pedir.' : null, chance: ROOTS_CHANCE, cost: ROOTS_COST });
   }
   const pend = pending ? (pending.code.startsWith('R:') ? ROOTS.find((r) => r.code === pending.code.slice(2))?.name ?? pending.code : NATIONS.find((n) => n.code === pending.code)?.name ?? pending.code) : null;
   return { has, ext, young: young && !roots, roots: roots?.name ?? null, pending: pend, offers: offer, options, cost: PASSPORT_COST };
@@ -235,7 +238,7 @@ export function fibaWindow(db: Db, season: number, tag: string, seed: number, us
       // v0.25: por raíces.
       const name = ROOTS.find((r) => r.code === q.code.slice(2))?.name ?? q.code.slice(2);
       if (cupoOf(p.nationality) !== 'EXT') continue;
-      if (rng.chance(0.6)) {
+      if (rng.chance(ROOTS_CHANCE)) {
         grant(db, p, { code: q.code });
         if (p.club_id === userClub) { addNews(db, 'club', `🛂 ${p.name} obtiene el pasaporte de ${name} por sus raíces (Cotonú): ya cuenta como comunitario.`, userClub, p.id, { type: 'player', id: p.id }); ev.push(`${p.name} obtiene el pasaporte de ${name}.`); }
       } else if (p.club_id === userClub) addNews(db, 'club', `${name} todavía no reconoce las raíces de ${p.name}. Puedes volver a pedirlo.`, userClub, p.id, { type: 'player', id: p.id });

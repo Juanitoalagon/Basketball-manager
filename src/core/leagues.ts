@@ -21,6 +21,8 @@ import { creditGate } from './finance';
 
 export const NBA = 12;
 export const NCAA = 13;
+/** v0.26: la liga de desarrollo de la NBA, con un equipo afiliado a cada franquicia. */
+export const GLEAGUE = 15;
 
 interface ClubSeed { name: string; short: string; city: string; strength: number; colors: [string, string, string] }
 export interface LeagueDef {
@@ -126,7 +128,33 @@ export const LEAGUES: LeagueDef[] = [
       C('Louisville', 'LOU', 'Louisville', 2, '#ad0000', '#111111'), C('Texas', 'TEX', 'Austin', 3, '#bf5700'),
     ],
   },
+  {
+    id: GLEAGUE, name: 'NBA G League', short: 'GL', country: 'US', po: 8, bestOf: [1, 1, 3], pts: 114, minutes: 240, home: 2, local: 0.85, dates: 'libre',
+    clubs: [
+      C('College Park Skyhawks', 'CPS', 'College Park', 0, '#e03a3e', '#111111'), C('Maine Celtics', 'MAI', 'Portland (Maine)', 1, '#007a33'),
+      C('Long Island Nets', 'LIN', 'Uniondale', 0, '#111111', '#ffffff'), C('Greensboro Swarm', 'GBO', 'Greensboro', 0, '#1d1160', '#00788c'),
+      C('Windy City Bulls', 'WCB', 'Hoffman Estates', 0, '#ce1141', '#111111'), C('Cleveland Charge', 'CCH', 'Cleveland', 1, '#860038', '#fdbb30'),
+      C('Texas Legends', 'TXL', 'Frisco', 0, '#00538c', '#b8c4ca'), C('Grand Rapids Gold', 'GRG', 'Grand Rapids', 0, '#0e2240', '#fec524'),
+      C('Motor City Cruise', 'MCC', 'Detroit', 0, '#c8102e', '#1d42ba'), C('Santa Cruz Warriors', 'SCW', 'Santa Cruz', 1, '#1d428a', '#ffc72c'),
+      C('Rio Grande Valley Vipers', 'RGV', 'Edinburg', 1, '#ce1141', '#ffffff'), C('Noblesville Boom', 'NOB', 'Noblesville', 0, '#002d62', '#fdbb30'),
+      C('San Diego Clippers', 'SDC', 'San Diego', 0, '#c8102e', '#1d428a'), C('South Bay Lakers', 'SBL', 'El Segundo', 1, '#552583', '#fdb927'),
+      C('Memphis Hustle', 'MHU', 'Southaven', 0, '#5d76a9', '#12173f'), C('Sioux Falls Skyforce', 'SFS', 'Sioux Falls', 1, '#98002e', '#f9a01b'),
+      C('Wisconsin Herd', 'WIH', 'Oshkosh', 0, '#00471b', '#eee1c6'), C('Iowa Wolves', 'IAW', 'Des Moines', 0, '#0c2340', '#78be20'),
+      C('Birmingham Squadron', 'BIR', 'Birmingham', 0, '#0c2340', '#c8102e'), C('Westchester Knicks', 'WKN', 'White Plains', 1, '#006bb6', '#f58426'),
+      C('Oklahoma City Blue', 'OKB', 'Oklahoma City', 1, '#007ac1', '#ef3b24'), C('Osceola Magic', 'OSC', 'Kissimmee', 1, '#0077c0', '#c4ced4'),
+      C('Delaware Blue Coats', 'DBC', 'Wilmington', 0, '#006bb6', '#ed174c'), C('Valley Suns', 'VSU', 'Phoenix', 0, '#1d1160', '#e56020'),
+      C('Rip City Remix', 'RCR', 'Portland', 0, '#e03a3e', '#111111'), C('Stockton Kings', 'STK', 'Stockton', 1, '#5a2d81', '#63727a'),
+      C('Austin Spurs', 'AUS', 'Austin', 1, '#111111', '#c4ced4'), C('Raptors 905', 'R90', 'Mississauga', 1, '#ce1141', '#111111'),
+      C('Salt Lake City Stars', 'SLC', 'Salt Lake City', 0, '#002b5c', '#f9a01b'), C('Capital City Go-Go', 'CGG', 'Washington', 0, '#002b5c', '#e31837'),
+    ],
+  },
 ];
+/** v0.26: afiliación G League → NBA (mismo orden que los equipos NBA de arriba). */
+export const GL_AFFILIATE: Record<string, string> = {
+  CPS: 'ATL', MAI: 'BOS', LIN: 'BKN', GBO: 'CHA', WCB: 'CHI', CCH: 'CLE', TXL: 'DAL', GRG: 'DEN', MCC: 'DET', SCW: 'GSW',
+  RGV: 'HOU', NOB: 'IND', SDC: 'LAC', SBL: 'LAL', MHU: 'MEM', SFS: 'MIA', WIH: 'MKE', IAW: 'MIN', BIR: 'NOP', WKN: 'NYK',
+  OKB: 'OKC', OSC: 'ORL', DBC: 'PHI', VSU: 'PHX', RCR: 'POR', STK: 'SAC', AUS: 'SPU', R90: 'TOR', SLC: 'UTA', CGG: 'WAS',
+};
 export const LEAGUE_BY_ID = new Map(LEAGUES.map((l) => [l.id, l]));
 /** Equipos que juegan los playoffs en cada liga extranjera (para la clasificación). */
 export const PO_SIZE: Record<number, number> = Object.fromEntries(LEAGUES.map((l) => [l.id, l.po]));
@@ -165,6 +193,7 @@ export function setupLeagues(db: Db): void {
   if (!u) return;
   for (const L of LEAGUES) db.exec('INSERT OR IGNORE INTO competition (id, name, short, kind, country, tier) VALUES (?,?,?,?,?,1)', [L.id, L.name, L.short, 'extranjera', L.country]);
   if (!db.rows('SELECT 1 FROM club WHERE competition_id = ? LIMIT 1', [NBA]).length) createLeagueClubs(db);
+  ensureGLeague(db);
   scheduleFast(db, u.game_season, u.seed);
 }
 
@@ -175,6 +204,7 @@ function createLeagueClubs(db: Db): void {
   const shorts = new Set(db.rows<{ short: string }>('SELECT short FROM club').map((c) => c.short));
   let id = Number(db.rows<{ m: number }>('SELECT MAX(id) AS m FROM club')[0]!.m);
   for (const L of LEAGUES) {
+    if (L.id === GLEAGUE) continue;
     // Los que ya jugaban en Europa entran en la liga de su país.
     if (L.country !== 'US') db.exec("UPDATE club SET competition_id = ? WHERE country = ? AND competition_id IS NULL", [L.id, L.country]);
     for (const seed of L.clubs) {
@@ -217,19 +247,24 @@ function dayOf(season: number, date: string): number {
 /** Partidos de la fase regular de las ligas extranjeras (si aún no existen para la temporada). */
 export function scheduleFast(db: Db, season: number, seed: number): void {
   // v0.23: solo las ligas rápidas (7 a 13); la NBA Europe (14) se programa antes y no debe cortar esto.
-  if (db.rows('SELECT 1 FROM game WHERE season = ? AND competition_id BETWEEN 7 AND 13 LIMIT 1', [season]).length) return;
   const cal = seasonCalendar(season);
   const rng = new Rng(mixSeed(seed, season * 4091));
   const sat = (r: number) => dateOfDay(season, cal.league[r]!)!;
   for (const L of LEAGUES) {
+    // v0.26: liga a liga (la G League puede llegar a mitad de temporada en partidas ya empezadas).
+    if (db.rows('SELECT 1 FROM game WHERE season = ? AND competition_id = ? LIMIT 1', [season, L.id]).length) continue;
     const ids = db.rows<{ id: number }>('SELECT id FROM club WHERE competition_id = ? ORDER BY id', [L.id]).map((c) => c.id);
     if (ids.length < 4) continue;
-    const games = roundRobin(ids, rng);
+    // La G League juega 24 jornadas (cada uno contra 24 de los 29 rivales), no una liga entera de 58.
+    const games = L.id === GLEAGUE ? roundRobin(ids, rng).filter((g) => g[0] <= 24) : roundRobin(ids, rng);
     const R = Math.max(...games.map((g) => g[0]));
     // Europa juega los miércoles: las ligas europeas, en los sábados de la ACB (repartidos entre las 34 jornadas).
     // La NBA y la NCAA, en fechas propias: la NBA de octubre a mediados de abril; la NCAA, de noviembre a principios de marzo.
-    const start = L.id === NCAA ? addDays(sat(1), 35) : L.id === NBA ? addDays(sat(1), 17) : sat(1);
-    const end = L.id === NCAA ? addDays(start, 120) : L.id === NBA ? addDays(start, 175) : sat(34);
+    const today = dateOfDay(season, Math.max(1, getUniverse(db)?.game_day ?? 1)) ?? sat(1);
+    const start0 = L.id === NCAA ? addDays(sat(1), 35) : L.id === NBA ? addDays(sat(1), 17) : L.id === GLEAGUE ? addDays(sat(1), 45) : sat(1);
+    // Si se crea a mitad de temporada (partidas viejas), empieza dentro de unos días.
+    const start = L.id === GLEAGUE && today > start0 ? addDays(today, 3) : start0;
+    const end = L.id === NCAA ? addDays(start, 120) : L.id === NBA ? addDays(start, 175) : L.id === GLEAGUE ? (addDays(sat(1), 165) > addDays(start, 40) ? addDays(sat(1), 165) : addDays(start, 40)) : sat(34);
     const span = (Date.parse(end) - Date.parse(start)) / 86_400_000;
     const dateOf = (r: number) => (L.dates === 'sabados' ? sat(Math.min(34, Math.round(1 + ((r - 1) * 33) / Math.max(1, R - 1)))) : addDays(start, Math.round(((r - 1) * span) / Math.max(1, R - 1))));
     for (const [r, h, a] of games) {
@@ -606,4 +641,119 @@ export function draftView(db: Db, season?: number) {
     [s, s, s],
   );
   return { seasons, season: s, picks, undrafted };
+}
+
+
+/* ───────────── G League (v0.26) ───────────── */
+
+const GL_AGES = [20, 21, 21, 22, 22, 22, 23, 23, 24, 24, 25, 26, 27];
+/** Jugador de G League: de 20 a 27 años, nivel de ACB baja o Primera FEB alta y margen para crecer. */
+function gleaguePlayer(rng: Rng, pos: Pos, age: number, strength: number, season: number, used: Set<string>): NewPlayer {
+  const nat = rng.chance(0.85) ? 'US' : rng.pick(INTL);
+  return generatePlayer(rng, { pos, quality: 58 + strength + (rng.next() - 0.3) * 10 + (age >= 24 ? 2 : 0), age, season, nationality: nat, name: makeName(rng, nat, used) });
+}
+/** Contrato de G League: sueldo bajo y una cláusula de salida que cualquier club puede pagar. */
+export function gleagueContract(db: Db, pid: number, club: number, season: number, rng: Rng) {
+  const a = db.rows<{ ovr: number; potential_est: number }>('SELECT a.ovr, p.potential_est FROM player p JOIN player_attributes a ON a.player_id = p.id AND a.season = ? WHERE p.id = ?', [season, pid])[0];
+  const ovr = a?.ovr ?? 55, pot = a?.potential_est ?? ovr;
+  const salary = Math.round((50_000 + Math.max(0, ovr - 50) * 6_000) / 5_000) * 5_000;
+  const clause = Math.round((80_000 + Math.max(0, ovr - 52) * 18_000 + Math.max(0, pot - ovr) * 9_000) / 10_000) * 10_000;
+  db.exec('INSERT OR REPLACE INTO contract (player_id, club_id, salary, until, clause) VALUES (?,?,?,?,?)', [pid, club, salary, season + rng.int(0, 1), clause]);
+}
+
+/** Crea la G League si no existe (partidas nuevas y viejas): 30 equipos, uno por franquicia NBA. */
+export function ensureGLeague(db: Db): void {
+  const u = getUniverse(db);
+  if (!u) return;
+  const L = LEAGUE_BY_ID.get(GLEAGUE)!;
+  db.exec('INSERT OR IGNORE INTO competition (id, name, short, kind, country, tier) VALUES (?,?,?,?,?,1)', [L.id, L.name, L.short, 'extranjera', L.country]);
+  if (db.rows('SELECT 1 FROM club WHERE competition_id = ? LIMIT 1', [GLEAGUE]).length) return;
+  if (!db.rows('SELECT 1 FROM club WHERE competition_id = ? LIMIT 1', [NBA]).length) return;
+  const rng = new Rng(mixSeed(u.seed, 1515));
+  const used = new Set(db.rows<{ name: string }>('SELECT name FROM player').map((p) => p.name));
+  const shorts = new Set(db.rows<{ short: string }>('SELECT short FROM club').map((c) => c.short));
+  let id = Number(db.rows<{ m: number }>('SELECT MAX(id) AS m FROM club')[0]!.m);
+  const aff: Record<number, number> = {};
+  for (const seed of L.clubs) {
+    id++;
+    let short = seed.short;
+    for (let k = 2; shorts.has(short); k++) short = seed.short.slice(0, 2) + k;
+    shorts.add(short);
+    insertClub(db, id, { ...seed, short }, GLEAGUE, 'US', 66 + seed.strength * 2);
+    const nba = db.rows<{ id: number }>("SELECT id FROM club WHERE competition_id = ? AND name = ?", [NBA, LEAGUES.find((x) => x.id === NBA)!.clubs.find((c) => c.short === GL_AFFILIATE[seed.short])?.name ?? ''])[0];
+    if (nba) aff[id] = nba.id;
+    const nums = new Set<number>();
+    const pos = rng.shuffle([...POSITIONS, ...POSITIONS, rng.pick(POSITIONS), rng.pick(POSITIONS), rng.pick(POSITIONS)]);
+    GL_AGES.forEach((age, i) => {
+      const pid = insertPlayer(db, gleaguePlayer(rng, pos[i]!, age, seed.strength, u.game_season, used), id, freeNumber(rng, nums), u.game_season);
+      gleagueContract(db, pid, id, u.game_season, rng);
+    });
+  }
+  db.exec("INSERT OR REPLACE INTO settings (key, value) VALUES ('gl.aff', ?)", [JSON.stringify(aff)]);
+}
+
+/** Afiliación: id del equipo G League → id de su franquicia NBA. */
+export function gleagueAffiliates(db: Db): Map<number, number> {
+  const raw = db.rows<{ value: string }>("SELECT value FROM settings WHERE key = 'gl.aff'")[0]?.value;
+  return new Map(Object.entries(raw ? (JSON.parse(raw) as Record<string, number>) : {}).map(([k, v]) => [Number(k), v]));
+}
+
+/**
+ * Cada semana: la franquicia NBA que se queda corta (menos de 12 sanos o de 13 en total) sube al mejor de su
+ * afiliado; la que tiene más de 15 baja a su afiliado al más joven de los que no juegan (del 13.º hacia abajo).
+ * Los que suben cobran el mínimo NBA (600.000 €) hasta final de temporada.
+ */
+export function gleagueMoves(db: Db, season: number, userClub: number | null): string[] {
+  const ev: string[] = [];
+  for (const [gl, nba] of gleagueAffiliates(db)) {
+    if (nba === userClub || gl === userClub) continue;
+    const size = (c: number, healthy = false) => db.rows<{ n: number }>(`SELECT COUNT(*) AS n FROM player WHERE club_id = ? AND retired = 0${healthy ? ' AND injury_games = 0' : ''}`, [c])[0]!.n;
+    if ((size(nba, true) < 12 || size(nba) < 13) && size(gl) >= 10) {
+      const up = db.rows<{ id: number; name: string }>('SELECT p.id, p.name FROM player p JOIN player_attributes a ON a.player_id = p.id AND a.season = ? WHERE p.club_id = ? AND p.retired = 0 AND p.injury_games = 0 AND p.id NOT IN (SELECT player_id FROM loan) ORDER BY a.ovr DESC LIMIT 1', [season, gl])[0];
+      if (up) {
+        db.exec('UPDATE player SET club_id = ?, number = NULL WHERE id = ?', [nba, up.id]);
+        db.exec('UPDATE contract SET club_id = ?, salary = MAX(salary, 600000), clause = NULL WHERE player_id = ?', [nba, up.id]);
+        db.exec('DELETE FROM lineup WHERE player_id = ?', [up.id]);
+        db.exec("INSERT INTO transfer (season, day, player_id, from_club, to_club, fee, salary, until, kind) VALUES (?,(SELECT game_day FROM universe),?,?,?,0,600000,?,'gleague')", [season, up.id, gl, nba, season]);
+        ev.push(up.name);
+      }
+    }
+    if (size(nba) > 15) {
+      const rows = db.rows<{ id: number; age: number }>('SELECT p.id, ? - p.birth_year AS age FROM player p JOIN player_attributes a ON a.player_id = p.id AND a.season = ? WHERE p.club_id = ? AND p.retired = 0 ORDER BY a.ovr DESC', [season, season, nba]);
+      const down = rows.slice(12).filter((r) => r.age <= 25).sort((a, b) => a.age - b.age)[0];
+      if (down && size(gl) < 14) {
+        db.exec('UPDATE player SET club_id = ?, number = NULL WHERE id = ?', [gl, down.id]);
+        db.exec('UPDATE contract SET club_id = ? WHERE player_id = ?', [gl, down.id]);
+        db.exec('DELETE FROM lineup WHERE player_id = ?', [down.id]);
+        db.exec("INSERT INTO transfer (season, day, player_id, from_club, to_club, fee, salary, until, kind) VALUES (?,(SELECT game_day FROM universe),?,?,?,0,NULL,NULL,'gleague')", [season, down.id, nba, gl]);
+      }
+    }
+  }
+  return ev;
+}
+
+/** En verano: cada equipo de G League completa 12 con universitarios sin draft o agentes libres jóvenes, o con jugadores nuevos. */
+export function gleagueRefill(db: Db, season: number, rng: Rng): void {
+  const used = new Set(db.rows<{ name: string }>('SELECT name FROM player').map((p) => p.name));
+  for (const c of db.rows<{ id: number; reputation: number }>('SELECT id, reputation FROM club WHERE competition_id = ?', [GLEAGUE])) {
+    const nums = new Set(db.rows<{ number: number }>('SELECT number FROM player WHERE club_id = ? AND retired = 0 AND number IS NOT NULL', [c.id]).map((x) => x.number));
+    let n = db.rows<{ n: number }>('SELECT COUNT(*) AS n FROM player WHERE club_id = ? AND retired = 0', [c.id])[0]!.n;
+    while (n < 12) {
+      const fa = db.rows<{ id: number }>(
+        `SELECT p.id FROM player p JOIN player_attributes a ON a.player_id = p.id AND a.season = ? WHERE p.club_id IS NULL AND p.retired = 0 AND p.youth = 0
+         AND ? - p.birth_year <= 23 AND p.potential_est >= 62 AND a.ovr BETWEEN 50 AND 66 AND p.id NOT IN (SELECT player_id FROM precontract) ORDER BY p.potential_est DESC LIMIT 1`,
+        [season, season],
+      )[0];
+      let pid: number;
+      if (fa && rng.chance(0.7)) {
+        pid = fa.id;
+        db.exec('UPDATE player SET club_id = ?, number = ? WHERE id = ?', [c.id, freeNumber(rng, nums), pid]);
+        db.exec("INSERT INTO transfer (season, day, player_id, from_club, to_club, fee, salary, until, kind) VALUES (?,0,?,NULL,?,0,NULL,NULL,'libre')", [season, pid, c.id]);
+      } else {
+        pid = insertPlayer(db, gleaguePlayer(rng, rng.pick(POSITIONS), rng.pick([20, 21, 22, 22, 23, 24]), (c.reputation - 66) / 2, season, used), c.id, freeNumber(rng, nums), season);
+      }
+      gleagueContract(db, pid, c.id, season, rng);
+      n++;
+    }
+  }
 }

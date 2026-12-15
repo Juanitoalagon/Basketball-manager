@@ -272,9 +272,55 @@ export function hallOfFame(db: Db) {
  *   + defensa (0,05 por robo o tapón y 0,01 por rebote defensivo) + títulos con 10 o más partidos esa temporada en el
  *   club (liga o Europa 15, Copa 8, otros 10).
  */
-export function legendRanking(db: Db, clubId: number) {
-  const rows = db.rows<{ player_id: number; name: string; seasons: number; gp: number; pts: number; pir: number; stl: number; blk: number; drb: number }>(
-    `SELECT s.player_id, p.name, COUNT(DISTINCT s.season) AS seasons, SUM(s.gp) AS gp, SUM(s.pts) AS pts, SUM(s.stl) AS stl, SUM(s.blk) AS blk, SUM(s.drb) AS drb,
+/** v0.26: récords de un club en un solo partido (todo lo jugado en esta partida, todas las competiciones). */
+const PIR_B = '(b.pts + b.orb + b.drb + b.ast + b.stl + b.blk + b.fd - (b.fga2 + b.fga3 - b.fgm2 - b.fgm3) - (b.fta - b.ftm) - b.tov - b.pf - b.blka)';
+export const CLUB_GAME_RECS: [string, string, string][] = [
+  ['pts', 'Puntos', 'b.pts'], ['reb', 'Rebotes', 'b.orb + b.drb'], ['ast', 'Asistencias', 'b.ast'], ['val', 'Valoración', PIR_B],
+  ['t3', 'Triples', 'b.fgm3'], ['stl', 'Robos', 'b.stl'], ['blk', 'Tapones', 'b.blk'],
+];
+/** Dobles-dobles y triples-dobles: dos (o tres) de puntos, rebotes, asistencias, robos y tapones con 10 o más. */
+const TENS = '((b.pts >= 10) + (b.orb + b.drb >= 10) + (b.ast >= 10) + (b.stl >= 10) + (b.blk >= 10))';
+
+export function clubGameRecords(db: Db, clubId: number, limit = 5) {
+  const out: Record<string, { v: number; player_id: number; name: string; season: number; game_id: number; rival: string }[]> = {};
+  for (const [k, , expr] of CLUB_GAME_RECS) {
+    out[k] = db.rows(
+      `SELECT ${expr} AS v, b.player_id, p.name, g.season, g.id AS game_id,
+         (SELECT short FROM club WHERE id = CASE WHEN g.home_id = b.club_id THEN g.away_id ELSE g.home_id END) AS rival
+       FROM game_player_box b JOIN game g ON g.id = b.game_id JOIN player p ON p.id = b.player_id WHERE b.club_id = ? ORDER BY v DESC, g.id LIMIT ?`,
+      [clubId, limit],
+    );
+  }
+  return out;
+}
+
+/** Dobles-dobles y triples-dobles con el club, por jugador. */
+export function clubDoubles(db: Db, clubId: number, limit = 5) {
+  const q = (min: number) => db.rows<{ player_id: number; name: string; v: number; seasons: number }>(
+    `SELECT b.player_id, p.name, COUNT(*) AS v, COUNT(DISTINCT g.season) AS seasons FROM game_player_box b JOIN game g ON g.id = b.game_id JOIN player p ON p.id = b.player_id
+     WHERE b.club_id = ? AND ${TENS} >= ? GROUP BY b.player_id ORDER BY v DESC LIMIT ?`,
+    [clubId, min, limit],
+  );
+  return { dd: q(2), td: q(3) };
+}
+
+/**
+ * Quién tiene ahora mismo un récord del club (el primero de cada lista de partido o de totales). Se calcula cada vez:
+ * si alguien lo supera, la insignia pasa al nuevo dueño.
+ */
+function recordHolders(db: Db, clubId: number, totals: Record<string, { player_id: number; v: number }[]>) {
+  const games = clubGameRecords(db, clubId, 1);
+  const holders = new Map<number, string[]>();
+  const put = (pid: number | undefined, label: string) => { if (pid !== undefined) holders.set(pid, [...(holders.get(pid) ?? []), label]); };
+  for (const [k, label] of CLUB_GAME_RECS) { const r = games[k]?.[0]; if (r && r.v > 0) put(r.player_id, `${label} en un partido (${Math.round(r.v)})`); }
+  const TOT: Record<string, string> = { points: 'Puntos', pir: 'Valoración', games: 'Partidos', rebounds: 'Rebotes', assists: 'Asistencias', dd: 'Dobles-dobles', td: 'Triples-dobles' };
+  for (const [k, rows] of Object.entries(totals)) { const r = rows[0]; if (r && r.v > 0) put(r.player_id, `${TOT[k] ?? k} con el club (${Math.round(r.v)})`); }
+  return holders;
+}
+
+export function legendRanking(db: Db, clubId: number, limit = 20, holders?: Map<number, string[]>) {
+  const rows = db.rows<{ player_id: number; name: string; seasons: number; gp: number; pts: number; pir: number; stl: number; blk: number; drb: number; retired: number }>(
+    `SELECT s.player_id, p.name, p.retired, COUNT(DISTINCT s.season) AS seasons, SUM(s.gp) AS gp, SUM(s.pts) AS pts, SUM(s.stl) AS stl, SUM(s.blk) AS blk, SUM(s.drb) AS drb,
        SUM(s.pts + s.orb + s.drb + s.ast + s.stl + s.blk + s.fd - (s.fga2 + s.fga3 - s.fgm2 - s.fgm3) - (s.fta - s.ftm) - s.tov - s.blka - s.pf) AS pir
      FROM player_season_stats s JOIN player p ON p.id = s.player_id WHERE s.club_id = ? AND s.source = 'sim' GROUP BY s.player_id HAVING gp >= 10`,
     [clubId],
@@ -282,30 +328,66 @@ export function legendRanking(db: Db, clubId: number) {
   const titles = db.rows<{ season: number; competition_id: number }>('SELECT season, competition_id FROM season_result WHERE champion_id = ?', [clubId]);
   const played = new Map<string, number>();
   for (const r of db.rows<{ player_id: number; season: number; gp: number }>("SELECT player_id, season, SUM(gp) AS gp FROM player_season_stats WHERE club_id = ? AND source = 'sim' GROUP BY player_id, season", [clubId])) played.set(`${r.player_id}|${r.season}`, r.gp);
+  const h = holders ?? new Map<number, string[]>();
   return rows.map((r) => {
     const won = titles.filter((t) => (played.get(`${r.player_id}|${t.season}`) ?? 0) >= 10);
     const tScore = won.reduce((a, t) => a + (t.competition_id === 3 ? 8 : [1, 4, 5, 6, 14].includes(t.competition_id) ? 15 : 10), 0);
-    const score = 6 * r.seasons + 0.15 * r.gp + 0.02 * r.pir + 0.005 * r.pts + 0.05 * (r.stl + r.blk) + 0.01 * r.drb + tScore;
-    return { player_id: r.player_id, name: r.name, seasons: r.seasons, gp: r.gp, pts: r.pts, pir: r.pir, titles: won.length, score: Math.round(score) };
-  }).sort((a, b) => b.score - a.score).slice(0, 20);
+    // v0.26: +1 por cada récord del club que tenga ahora mismo (se pierde si se lo quitan).
+    const recs = h.get(r.player_id) ?? [];
+    const score = 6 * r.seasons + 0.15 * r.gp + 0.02 * r.pir + 0.005 * r.pts + 0.05 * (r.stl + r.blk) + 0.01 * r.drb + tScore + recs.length;
+    return { player_id: r.player_id, name: r.name, seasons: r.seasons, gp: r.gp, pts: r.pts, pir: r.pir, titles: won.length, records: recs, retired: r.retired, score: Math.round(score) };
+  }).sort((a, b) => b.score - a.score).slice(0, limit);
 }
 
-export function clubLegends(db: Db, clubId: number) {
+export function clubLegends(db: Db, clubId: number, limit = 20) {
   const top = (expr: string) =>
     db.rows<{ player_id: number; name: string; v: number; gp: number; seasons: number }>(
       `SELECT s.player_id, p.name, SUM(${expr}) AS v, SUM(s.gp) AS gp, COUNT(DISTINCT s.season) AS seasons FROM player_season_stats s JOIN player p ON p.id = s.player_id
-       WHERE s.club_id = ? GROUP BY s.player_id ORDER BY v DESC LIMIT 5`,
+       WHERE s.club_id = ? AND s.source = 'sim' GROUP BY s.player_id ORDER BY v DESC LIMIT 5`,
       [clubId],
     );
-  return {
+  const doubles = clubDoubles(db, clubId);
+  const totals = {
     points: top('s.pts'),
     games: top('s.gp'),
     rebounds: top('s.orb + s.drb'),
     assists: top('s.ast'),
     pir: top('s.pts + s.orb + s.drb + s.ast + s.stl + s.blk + s.fd - (s.fga2 + s.fga3 - s.fgm2 - s.fgm3) - (s.fta - s.ftm) - s.tov - s.blka - s.pf'),
-    ranking: legendRanking(db, clubId),
+    dd: doubles.dd,
+    td: doubles.td,
+  };
+  const holders = recordHolders(db, clubId, totals);
+  return {
+    ...totals,
+    gameRecords: clubGameRecords(db, clubId),
+    ranking: legendRanking(db, clubId, limit, holders),
     numbers: db.rows<{ number: number; player_id: number; name: string; season: number }>('SELECT r.number, r.player_id, p.name, r.season FROM retired_number r JOIN player p ON p.id = r.player_id WHERE r.club_id = ? ORDER BY r.number', [clubId]),
   };
+}
+
+/**
+ * v0.26: tras cada partido de tu club, si alguien de los tuyos bate un récord del club en un partido, la prensa lo cuenta.
+ * Solo a partir de que el club lleve una temporada de partidos en esta partida (antes cualquier cosa sería récord).
+ */
+export function clubRecordNews(db: Db, gameId: number, clubId: number): string[] {
+  const played = db.rows<{ n: number }>('SELECT COUNT(*) AS n FROM game_team_box WHERE club_id = ? AND game_id <> ?', [clubId, gameId])[0]!.n;
+  if (played < 30) return [];
+  const out: string[] = [];
+  for (const [k, label, expr] of CLUB_GAME_RECS) {
+    const best = db.rows<{ v: number; name: string }>(
+      `SELECT ${expr} AS v, p.name FROM game_player_box b JOIN player p ON p.id = b.player_id WHERE b.club_id = ? AND b.game_id <> ? ORDER BY v DESC LIMIT 1`,
+      [clubId, gameId],
+    )[0];
+    const now = db.rows<{ v: number; name: string; player_id: number }>(
+      `SELECT ${expr} AS v, p.name, b.player_id FROM game_player_box b JOIN player p ON p.id = b.player_id WHERE b.club_id = ? AND b.game_id = ? ORDER BY v DESC LIMIT 1`,
+      [clubId, gameId],
+    )[0];
+    if (!best || !now || now.v <= best.v || now.v < (k === 'pts' ? 25 : k === 'val' ? 30 : 5)) continue;
+    const txt = `🏅 Récord del club: ${now.name} firma ${Math.round(now.v)} de ${label.toLowerCase()} en un partido (el anterior era de ${best.name}, ${Math.round(best.v)}). Sube en el ranking de leyendas.`;
+    db.exec("INSERT INTO news (season, day, club_id, player_id, kind, text, read) VALUES (?,?,?,?,'prensa',?,0)", [getUniverse(db)!.game_season, getUniverse(db)!.game_day, clubId, now.player_id, txt]);
+    out.push(txt);
+  }
+  return out;
 }
 
 /**
@@ -358,4 +440,27 @@ export function restoreClubName(db: Db, clubId: number): string | null {
   const n = originalClubName(db, clubId);
   if (n) db.exec('UPDATE club SET name = ? WHERE id = ?', [n, clubId]);
   return n;
+}
+
+/**
+ * v0.26: títulos de tu club que aún no has celebrado (el cartel de campeón sale una vez por título).
+ * En partidas anteriores, los títulos que ya tenías no salen.
+ */
+export function pendingTitles(db: Db): { season: number; competition_id: number; club: string }[] {
+  const u = getUniverse(db);
+  if (!u?.user_club_id) return [];
+  const all = db.rows<{ season: number; competition_id: number; club: string }>(
+    'SELECT r.season, r.competition_id, c.name AS club FROM season_result r JOIN club c ON c.id = r.champion_id WHERE r.champion_id = ? ORDER BY r.season, r.competition_id',
+    [u.user_club_id],
+  );
+  const raw = getSetting(db, 'celebrated');
+  if (raw === null) { setSetting(db, 'celebrated', JSON.stringify(all.map((t) => `${t.season}|${t.competition_id}`))); return []; }
+  const seen = new Set(JSON.parse(raw) as string[]);
+  return all.filter((t) => !seen.has(`${t.season}|${t.competition_id}`));
+}
+export function markCelebrated(db: Db) {
+  const raw = getSetting(db, 'celebrated');
+  const seen = new Set(raw ? (JSON.parse(raw) as string[]) : []);
+  for (const t of pendingTitles(db)) seen.add(`${t.season}|${t.competition_id}`);
+  setSetting(db, 'celebrated', JSON.stringify([...seen]));
 }

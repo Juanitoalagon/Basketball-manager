@@ -22,7 +22,8 @@ import { cupoOf } from './names';
 import { Rng, mixSeed } from './rng';
 import { type Db, getSetting, setSetting } from './schema';
 import { insertPlayer, freeNumber } from './season';
-import { ACB_ROSTERS, ACB_ROW_SOURCES, ACB_SOURCE, USER_TWEAKS, USER_TWEAKS_V016, USER_TWEAKS_V023, type RealProf, type RealRow } from '../data/acb2026';
+import { ACB_ROSTERS, ACB_ROW_SOURCES, ACB_SOURCE, REAL_MOVES_V026, USER_TWEAKS, USER_TWEAKS_V016, USER_TWEAKS_V023, type RealProf, type RealRow } from '../data/acb2026';
+import { askSalary } from './market';
 import { FREE_AGENTS, FREE_AGENTS_SOURCE, FREE_ROW_SOURCES, WORLD_ROSTERS, WORLD_SOURCE } from '../data/world2026';
 /** Fuente propia de algunos jugadores (fichajes y agentes libres comprobados aparte). */
 const ROW_SOURCES: Record<string, string> = { ...ACB_ROW_SOURCES, ...FREE_ROW_SOURCES };
@@ -470,9 +471,62 @@ export function applyUserTweaks(db: Db): void {
     setSetting(db, 'datafix.v023nogues', '1');
     for (const [name, at] of Object.entries(USER_TWEAKS_V023)) tweak(name, at, {}, '12-12-2026');
   }
+  // v0.26: fichajes, cesiones y bajas reales de diciembre de 2026.
+  if (!getSetting(db, 'datafix.v026moves')) {
+    setSetting(db, 'datafix.v026moves', '1');
+    if (u.s === 2026) realMovesV026(db, u.s);
+  }
   // v0.16: Miguel González, algo más de tiro exterior.
   if (!getSetting(db, 'datafix.v016')) {
     setSetting(db, 'datafix.v016', '1');
     for (const [name, at] of Object.entries(USER_TWEAKS_V016)) tweak(name, at, {}, '6-12-2026');
+  }
+}
+
+/**
+ * v0.26: aplica el mercado real de diciembre (REAL_MOVES_V026). No toca a tu club: si el jugador es tuyo o el destino
+ * es tu club, no se mueve (y si es un fichaje de fuera, queda como agente libre para que puedas ficharlo tú).
+ */
+function realMovesV026(db: Db, season: number) {
+  const uc = db.rows<{ c: number | null; d: number; seed: number }>('SELECT user_club_id AS c, game_day AS d, seed FROM universe')[0]!;
+  const clubOf = (short: string | null) => (short ? db.rows<{ id: number; name: string }>("SELECT id, name FROM club WHERE short = ? AND country = 'ES'", [short])[0] ?? null : null);
+  const rng = new Rng(uc.seed ^ 0x2626);
+  for (const [name, fromS, toS, kind, row] of REAL_MOVES_V026) {
+    const from = clubOf(fromS), to = clubOf(toS);
+    let p = db.rows<{ id: number; club_id: number | null }>("SELECT id, club_id FROM player WHERE name = ? AND retired = 0", [name])[0];
+    if (!p && row) {
+      const used = new Set<string>();
+      insertRealRoster(db, rng, null, [row], season, used, ROW_SOURCES[name] ?? '');
+      p = db.rows<{ id: number; club_id: number | null }>('SELECT id, club_id FROM player WHERE name = ? AND retired = 0', [name])[0];
+    }
+    if (!p) continue;
+    if (p.club_id !== null && p.club_id === uc.c) continue;
+    if (from && p.club_id !== from.id) continue;
+    if (db.rows('SELECT 1 FROM loan WHERE player_id = ?', [p.id]).length) continue;
+    const src = ROW_SOURCES[name] ?? '';
+    db.exec('DELETE FROM lineup WHERE player_id = ?', [p.id]);
+    db.exec('DELETE FROM precontract WHERE player_id = ?', [p.id]);
+    if (kind === 'baja' || !to || to.id === uc.c) {
+      db.exec('DELETE FROM contract WHERE player_id = ?', [p.id]);
+      db.exec('UPDATE player SET club_id = NULL, number = NULL WHERE id = ?', [p.id]);
+      if (from) db.exec("INSERT INTO transfer (season, day, player_id, from_club, to_club, fee, salary, until, kind) VALUES (?,?,?,?,NULL,0,NULL,NULL,'rescision')", [season, uc.d, p.id, from.id]);
+      if (kind === 'baja' && from) db.exec('INSERT INTO news (season, day, kind, text, club_id, player_id) VALUES (?,?,?,?,?,?)', [season, uc.d, 'fichaje', `Mercado real: ${name} deja ${from.name} y queda libre.`, from.id, p.id]);
+      continue;
+    }
+    const nums = new Set(db.rows<{ number: number }>('SELECT number FROM player WHERE club_id = ? AND number IS NOT NULL', [to.id]).map((x) => x.number));
+    let n = 1; while (nums.has(n)) n++;
+    if (kind === 'cesion' && from) {
+      db.exec('INSERT INTO loan (player_id, owner_id, club_id, season, share, day) VALUES (?,?,?,?,?,?)', [p.id, from.id, to.id, season, 0.75, uc.d]);
+      db.exec('UPDATE player SET club_id = ?, number = ? WHERE id = ?', [to.id, n, p.id]);
+      db.exec("INSERT INTO transfer (season, day, player_id, from_club, to_club, fee, salary, until, kind) VALUES (?,?,?,?,?,0,NULL,NULL,'cesion')", [season, uc.d, p.id, from.id, to.id]);
+      db.exec('INSERT INTO news (season, day, kind, text, club_id, player_id) VALUES (?,?,?,?,?,?)', [season, uc.d, 'cesion', `Mercado real: ${name} se va cedido de ${from.name} a ${to.name} hasta final de temporada (${src}).`, to.id, p.id]);
+      continue;
+    }
+    const a = db.rows<{ ovr: number; birth_year: number; potential_est: number }>('SELECT a.ovr, p.birth_year, p.potential_est FROM player p JOIN player_attributes a ON a.player_id = p.id AND a.season = ? WHERE p.id = ?', [season, p.id])[0];
+    const salary = a ? Math.round(askSalary({ ovr: a.ovr, age: season - a.birth_year, potential_est: a.potential_est, morale: 70 }) / 5000) * 5000 : 100_000;
+    db.exec('UPDATE player SET club_id = ?, number = ? WHERE id = ?', [to.id, n, p.id]);
+    db.exec('INSERT OR REPLACE INTO contract (player_id, club_id, salary, until) VALUES (?,?,?,?)', [p.id, to.id, salary, season]);
+    db.exec("INSERT INTO transfer (season, day, player_id, from_club, to_club, fee, salary, until, kind) VALUES (?,?,?,?,?,0,?,?,'libre')", [season, uc.d, p.id, from?.id ?? null, to.id, salary, season]);
+    db.exec('INSERT INTO news (season, day, kind, text, club_id, player_id) VALUES (?,?,?,?,?,?)', [season, uc.d, 'fichaje', `Mercado real: ${name} ficha por ${to.name} hasta final de temporada (${src}).`, to.id, p.id]);
   }
 }

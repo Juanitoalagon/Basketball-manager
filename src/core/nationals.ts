@@ -38,7 +38,7 @@ interface NT { code: string; strength: number; rows: Row[] }
 function squads(db: Db, season: number): NT[] {
   const natz = JSON.parse(getSetting(db, 'natz') ?? '{}') as Record<number, string>;
   const rows = db.rows<Row>(
-    `SELECT p.id, p.nationality, p.pos1, p.pos2, p.height_cm, p.wingspan_cm, p.morale, p.traits, a.* FROM player p JOIN player_attributes a ON a.player_id = p.id AND a.season = ?
+    `SELECT p.id, p.name, p.club_id, p.birth_year, p.nationality, p.pos1, p.pos2, p.height_cm, p.wingspan_cm, p.morale, p.traits, a.* FROM player p JOIN player_attributes a ON a.player_id = p.id AND a.season = ?
      WHERE p.retired = 0 AND p.youth = 0 AND p.club_id IS NOT NULL AND p.injury_games = 0 ORDER BY a.ovr DESC`,
     [season],
   );
@@ -239,4 +239,33 @@ export function playerNational(db: Db, pid: number) {
     return { name, g: e.g, pts: e.pts, reb: e.reb, ast: e.ast, result };
   });
   return { ...r, nationName: nationName(r.nation), medals, events };
+}
+
+/**
+ * v0.26: las selecciones por dentro: ranking por fuerza (media de sus 8 mejores), balance de partidos en la partida y
+ * la convocatoria actual (los 12 que irían ahora, con el nacionalizado si lo hay).
+ */
+export function nationalTeams(db: Db) {
+  const season = db.rows<{ s: number }>('SELECT game_season AS s FROM universe')[0]?.s ?? 2026;
+  const natz = JSON.parse(getSetting(db, 'natz') ?? '{}') as Record<number, string>;
+  const rec = new Map<string, { w: number; l: number }>();
+  for (const g of db.rows<{ home: string; away: string; home_pts: number; away_pts: number }>('SELECT home, away, home_pts, away_pts FROM nt_game')) {
+    const h = rec.get(g.home) ?? { w: 0, l: 0 }, a = rec.get(g.away) ?? { w: 0, l: 0 };
+    if (g.home_pts > g.away_pts) { h.w++; a.l++; } else { a.w++; h.l++; }
+    rec.set(g.home, h); rec.set(g.away, a);
+  }
+  const clubs = new Map(db.rows<{ id: number; short: string; name: string }>('SELECT id, short, name FROM club').map((c) => [c.id, c]));
+  const medals = db.rows<{ season: number; tag: string; stage: string; home: string; away: string; home_pts: number; away_pts: number }>("SELECT season, tag, stage, home, away, home_pts, away_pts FROM nt_game WHERE stage IN ('final', 'tercer puesto')");
+  return squads(db, season).map((nt, i) => ({
+    code: nt.code, name: nationName(nt.code), rank: i + 1, strength: Math.round(nt.strength * 10) / 10,
+    w: rec.get(nt.code)?.w ?? 0, l: rec.get(nt.code)?.l ?? 0,
+    medals: medals.filter((m) => m.home === nt.code || m.away === nt.code).map((m) => {
+      const won = (m.home === nt.code) === (m.home_pts > m.away_pts);
+      return `${m.stage === 'final' ? (won ? '🥇' : '🥈') : won ? '🥉' : ''} ${summerEvent(m.season)?.name ?? m.season}`;
+    }).filter((x) => !x.startsWith(' ')),
+    players: nt.rows.map((r) => {
+      const c = clubs.get(Number(r.club_id));
+      return { id: Number(r.id), name: String(r.name), age: season - Number(r.birth_year), pos1: String(r.pos1), ovr: Number(r.ovr), natz: !!natz[Number(r.id)], club: c?.name ?? '' };
+    }),
+  }));
 }

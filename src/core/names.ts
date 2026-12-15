@@ -353,4 +353,5 @@ export const COMP_INFO: Record<number, { name: string; short: string; kind: stri
   12: { name: 'NBA', short: 'NBA', kind: 'extranjera' },
   13: { name: 'NCAA', short: 'NCAA', kind: 'extranjera' },
   14: { name: 'NBA Europe', short: 'NBAE', kind: 'europea' },
+  15: { name: 'NBA G League', short: 'GL', kind: 'extranjera' },
 };

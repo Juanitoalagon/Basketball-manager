@@ -138,12 +138,18 @@ export function records(db: Db) {
      FROM player_season_stats s JOIN player p ON p.id = s.player_id
      WHERE s.source = 'sim' AND (s.competition_id <= 6 OR s.competition_id = 14) GROUP BY s.player_id ORDER BY v DESC LIMIT 10`,
   );
+  // v0.26: dobles-dobles y triples-dobles en toda su carrera en esta partida.
+  const tens = (min: number) => db.rows<{ v: number; player_id: number; name: string; gp: number; seasons: number; retired: number }>(
+    `SELECT COUNT(*) AS v, b.player_id, p.name, 0 AS gp, COUNT(DISTINCT g.season) AS seasons, p.retired FROM game_player_box b JOIN game g ON g.id = b.game_id JOIN player p ON p.id = b.player_id
+     WHERE ((b.pts >= 10) + (b.orb + b.drb >= 10) + (b.ast >= 10) + (b.stl >= 10) + (b.blk >= 10)) >= ? GROUP BY b.player_id ORDER BY v DESC LIMIT 10`,
+    [min],
+  );
   return {
     game: {
       pts: game('b.pts'), reb: game('b.orb + b.drb'), ast: game('b.ast'), stl: game('b.stl'), blk: game('b.blk'), t3: game('b.fgm3'), val: game(PIR_SQL),
     },
     season: { pts: seasonAvg('SUM(s.pts)'), reb: seasonAvg('SUM(s.orb + s.drb)'), ast: seasonAvg('SUM(s.ast)'), val: seasonAvg('SUM(' + PIR_SQL.replaceAll('b.', 's.') + ')') },
-    career: { pts: career('SUM(s.pts)'), reb: career('SUM(s.orb + s.drb)'), ast: career('SUM(s.ast)'), gp: career('SUM(s.gp)'), t3: career('SUM(s.fgm3)') },
+    career: { pts: career('SUM(s.pts)'), reb: career('SUM(s.orb + s.drb)'), ast: career('SUM(s.ast)'), gp: career('SUM(s.gp)'), t3: career('SUM(s.fgm3)'), dd: tens(2), td: tens(3) },
   };
 }
 void BOX_FIELDS;

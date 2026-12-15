@@ -352,7 +352,7 @@ export function loanOptions(db: Db, playerId: number) {
   const u = getUniverse(db)!;
   const p = db.rows<{ ovr: number; nationality: string; pos1: string; club_id: number | null }>('SELECT a.ovr, p.nationality, p.pos1, p.club_id FROM player p JOIN player_attributes a ON a.player_id = p.id AND a.season = ? WHERE p.id = ?', [u.game_season, playerId])[0];
   if (!p) return [];
-  const out: { club_id: number; name: string; comp: number; compShort: string; rank: number; role: RoleKey; minutes: number; share: number }[] = [];
+  const out: { club_id: number; name: string; comp: number; compShort: string; rank: number; role: RoleKey; minutes: number; share: number; teamOvr: number }[] = [];
   // v0.25: también clubes de las ligas europeas (Francia, Italia, Alemania, Turquía y Grecia), no solo España.
   for (const c of db.rows<{ id: number; name: string; competition_id: number; country: string; short: string }>(
     "SELECT c.id, c.name, c.competition_id, c.country, k.short FROM club c JOIN competition k ON k.id = c.competition_id WHERE c.competition_id IN (1, 2, 7, 8, 9, 10, 11) AND c.id <> ? ORDER BY c.competition_id, c.reputation DESC",
@@ -363,10 +363,48 @@ export function loanOptions(db: Db, playerId: number) {
     const rank = r.filter((x) => x.ovr > p.ovr).length;
     if (rank > 9) continue; // allí no jugaría
     const role = expectedRole(rank, 25);
-    out.push({ club_id: c.id, name: c.name, comp: c.competition_id, compShort: c.short, rank: rank + 1, role, minutes: ROLE_INFO[role].min, share: rank < 5 ? 1 : rank < 8 ? 0.75 : 0.5 });
+    const top = r.slice(0, 8);
+    const teamOvr = top.length ? top.reduce((a, x) => a + x.ovr, 0) / top.length : 0;
+    out.push({ club_id: c.id, name: c.name, comp: c.competition_id, compShort: c.short, rank: rank + 1, role, minutes: ROLE_INFO[role].min, share: rank < 5 ? 1 : rank < 8 ? 0.75 : 0.5, teamOvr: Math.round(teamOvr * 10) / 10 });
   }
-  // Los que más minutos le darían primero; a igualdad, los españoles (cupo de formación y cerca).
-  return out.sort((a, b) => a.rank - b.rank || Number(a.comp > 2) - Number(b.comp > 2)).slice(0, 14);
+  // v0.26: arriba los que le darían más minutos en el equipo de más nivel (un minuto vale lo que 1 punto de media del
+  // equipo); ya no van primero los españoles.
+  const score = (o: (typeof out)[number]) => o.minutes + (o.teamOvr - 65);
+  return out.sort((a, b) => score(b) - score(a)).slice(0, 20);
+}
+/**
+ * v0.26: los clubes de la IA también ceden: con el mercado abierto, un joven (23 años o menos) que en su club no entra
+ * en los 8 primeros se va cedido, a veces, a otro club donde jugaría 15 minutos o más. Como mucho 3 cesiones cada vez.
+ */
+export function aiLoans(db: Db, rng: Rng, userClub: number | null, max = 3): string[] {
+  const u = getUniverse(db)!;
+  const out: string[] = [];
+  const cands = db.rows<{ id: number; name: string; club_id: number; ovr: number }>(
+    `SELECT p.id, p.name, p.club_id, a.ovr FROM player p JOIN player_attributes a ON a.player_id = p.id AND a.season = ? JOIN club c ON c.id = p.club_id
+     WHERE c.competition_id IN (1, 2, 7, 8, 9, 10, 11) AND p.club_id IS NOT ? AND p.retired = 0 AND p.injury_games = 0 AND ? - p.birth_year <= 23 AND a.ovr >= 55
+       AND p.id NOT IN (SELECT player_id FROM loan) AND p.id NOT IN (SELECT player_id FROM precontract) ORDER BY p.potential_est DESC`,
+    [u.game_season, userClub, u.game_season],
+  );
+  for (const p of cands) {
+    if (out.length >= max) break;
+    if (!rng.chance(0.3)) continue;
+    const r = roster(db, p.club_id, u.game_season);
+    const rank = r.findIndex((x) => x.id === p.id);
+    if (rank < 8 || r.length < 13) continue;
+    const opt = loanOptions(db, p.id).find((o) => o.club_id !== userClub && o.minutes >= 15);
+    if (!opt) continue;
+    db.exec('INSERT INTO loan (player_id, owner_id, club_id, season, share, day) VALUES (?,?,?,?,?,?)', [p.id, p.club_id, opt.club_id, u.game_season, opt.share, u.game_day]);
+    db.exec("INSERT INTO transfer (season, day, player_id, from_club, to_club, fee, salary, until, kind) VALUES (?,?,?,?,?,0,NULL,NULL,'cesion')", [u.game_season, u.game_day, p.id, p.club_id, opt.club_id]);
+    db.exec('UPDATE player SET club_id = ? WHERE id = ?', [opt.club_id, p.id]);
+    db.exec('DELETE FROM lineup WHERE player_id = ?', [p.id]);
+    const from = db.rows<{ name: string; country: string }>('SELECT name, country FROM club WHERE id = ?', [p.club_id])[0]!;
+    if (from.country === 'ES' || opt.comp <= 2) {
+      const msg = `${p.name} se va cedido de ${from.name} a ${opt.name} hasta final de temporada.`;
+      addNews(db, 'cesion', msg, opt.club_id, p.id, { type: 'player', id: p.id });
+      out.push(msg);
+    }
+  }
+  return out;
 }
 export function loanOut(db: Db, playerId: number, toClub: number): MarketResult {
   const u = getUniverse(db)!;

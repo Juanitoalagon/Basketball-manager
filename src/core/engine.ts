@@ -184,7 +184,7 @@ export type DefSystem = 'individual' | 'zona23' | 'zona32' | 'zona131' | 'switch
 export type Pace = 'lento' | 'normal' | 'rapido';
 /** Marcaje especial a un rival: negarle el balón o dos contra uno. */
 /** v0.25: «flotar» = dejarle tirar (a un mal tirador) para ayudar dentro. */
-export interface Special { id: number; mode: 'negar' | 'dos' | 'flotar' }
+export interface Special { id: number; mode: 'negar' | 'dos' | 'flotar'; /** v0.26: lo puso el ayudante solo. */ auto?: boolean }
 export interface Defense {
   pressure: Level;
   focus: DefFocus;
@@ -286,6 +286,8 @@ export interface Tactics {
   spacing?: Spacing;
   /** v0.16: el ayudante ajusta la defensa en el descanso, como hace la IA (por defecto, sí). */
   assistant?: boolean;
+  /** v0.26: el ayudante flota solo a los malos tiradores rivales cuando no hay otro marcaje especial (por defecto, sí). */
+  autoFloat?: boolean;
   /** v0.16: gestión de cargas contra rivales claramente peores (por defecto, sí). */
   loadMgmt?: boolean;
 }
@@ -1023,8 +1025,27 @@ export function simulateGame(home: EngineTeam, away: EngineTeam, seed: number, o
   const specialOf = (d: number): Special | null => {
     const df = defs[d]!;
     const sp = df.special ?? (df.mark ? { id: df.mark, mode: 'negar' as const } : null);
-    if (!sp) return null;
-    return sides[1 - d]!.court.some((l) => l.p.id === sp.id) ? sp : null;
+    if (!sp) return floatPick(d);
+    return sides[1 - d]!.court.some((l) => l.p.id === sp.id) ? sp : floatPick(d);
+  };
+  /**
+   * v0.26: flotar automático. Sin otro marcaje especial, la defensa deja tirar al peor tirador exterior rival que esté
+   * en pista, base, escolta o alero (tiro de tres por debajo de 50, o 0 de 4 o peor en el partido con menos de 58) y usa a su defensor para
+   * ayudar dentro. La IA lo hace siempre; tu ayudante, si no lo desactivas en Táctica.
+   */
+  const floatPick = (d: number): Special | null => {
+    if (!(isAI[d] || ([home, away][d]!.tactics?.autoFloat ?? true))) return null;
+    let best: Live | null = null;
+    let bestV = 99;
+    for (const l of sides[1 - d]!.court) {
+      // Solo exteriores: a los pívots que no tiran ya se les flota siempre (está en la base del motor).
+      if (l.p.pos1 === 'C' || l.p.pos1 === 'PF') continue;
+      const a3 = l.box[F.fga3]!, m3 = l.box[F.fgm3]!;
+      const cold = a3 >= 4 && m3 / a3 <= 0.15 && l.r.three < 58;
+      const v = l.r.three - (cold ? 10 : 0);
+      if ((l.r.three < 50 || cold) && v < bestV) { best = l; bestV = v; }
+    }
+    return best ? { id: best.p.id, mode: 'flotar', auto: true } : null;
   };
   /** Estilo de un atacante: qué parte de sus tiros son exteriores, penetraciones o juego al poste. */
   const styleOf = (a: Live) => {
@@ -1724,7 +1745,7 @@ export function simulateGame(home: EngineTeam, away: EngineTeam, seed: number, o
   };
   const defSnap = (d: number) => {
     const x = defs[d]!;
-    return { system: x.system ?? 'individual', pressure: x.pressure, focus: x.focus, special: x.special ?? (x.mark ? { id: x.mark, mode: 'negar' as const } : null) };
+    return { system: x.system ?? 'individual', pressure: x.pressure, focus: x.focus, special: specialOf(d) };
   };
 
   /** Emparejamientos de la defensa d como objeto (atacante → defensor) para la pantalla. */

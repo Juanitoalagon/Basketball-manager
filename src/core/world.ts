@@ -18,12 +18,12 @@ import { Rng, mixSeed } from './rng';
 import { type Db, bumpRevision, getSetting, setSetting, transaction } from './schema';
 import { COMP, getUniverse, insertPlayer, refreshAiTactics, freeNumber, roundRobin, scheduleKnockout, standings, type StandingRow } from './season';
 import { MIN_SALARY, rookieSalaryOf, addFreeAgents, addNews, askSalary, payroll, type MarketResult } from './market';
-import { aiMarketDay } from './transfers';
+import { aiMarketDay, windowState } from './transfers';
 import { agentOffersDay } from './agents';
-import { assistantReport, updateChemistry } from './club';
+import { aiLoans, assistantReport, updateChemistry } from './club';
 import { euroV3, nextKoDay, seasonCalendar } from './calendar';
 import { BCL_P1_ROUNDS, afterDayEuroV3, phase2Groups, scheduleEuropeV3, tableOf } from './europe';
-import { NCAA, setupLeagues } from './leagues';
+import { NCAA, gleagueMoves, setupLeagues } from './leagues';
 
 export const EURO = [4, 5, 6] as const;
 const EUROLEAGUE_LICENSES = ['RMA', 'FCB', 'BAS', 'VBC'];
@@ -320,6 +320,10 @@ export function aiInSeason(db: Db, season: number, seed: number) {
       if (msg) addNews(db, 'fichaje', msg, c.id);
     }
   }
+  // v0.26: las franquicias NBA suben y bajan jugadores de su equipo de G League.
+  gleagueMoves(db, season, u.user_club_id);
+  // v0.26: la IA también cede a sus jóvenes sin minutos (con el mercado abierto).
+  if (windowState(db).open) aiLoans(db, rng, u.user_club_id);
   // v0.25: siempre hay jugadores sin equipo (de ligas menores, que vuelven de lesión…): la bolsa no baja de 30.
   // Antes, a mitad de temporada quedaban uno o dos agentes libres porque la IA los fichaba a todos.
   const left = db.rows<{ n: number }>('SELECT COUNT(*) AS n FROM player WHERE club_id IS NULL AND retired = 0 AND youth = 0')[0]!.n;

@@ -11,7 +11,7 @@ import { COMP, type StandingRow, getUniverse, impactOf, loadTeam, matchTeams, st
 import { type Db } from './schema';
 import { askSalary, marketValue } from './market';
 import { COMP_INFO } from './names';
-import { FAST_COMPS } from './leagues';
+import { FAST_COMPS, gleagueAffiliates } from './leagues';
 import { promiseOf } from './promises';
 import { dateOfDay, leagueRoundPlayed } from './calendar';
 import { expectedRole } from './club';
@@ -87,6 +87,10 @@ export interface PlayerLine extends Line {
   ws: number;
   ws40: number;
   va: number;
+  /** v0.26: con él en pista, puntos por 100 posesiones a favor (ORtg), en contra (DRtg) y la diferencia (net). */
+  onOrtg: number | null;
+  onDrtg: number | null;
+  onNet: number | null;
 }
 
 /** Líneas de temporada de todos los jugadores de una competición, con estadísticas avanzadas. */
@@ -108,6 +112,8 @@ export function playerLines(db: Db, season: number, comp: number, stage: Stage, 
     (byTeam.get(club) ?? byTeam.set(club, []).get(club)!).push(l);
     return { r, l, club };
   });
+  const onoff = new Map<string, { poss: number; pf: number; pa: number }>();
+  for (const o of db.rows<{ player_id: number; club_id: number; poss: number; pf: number; pa: number }>('SELECT player_id, club_id, poss, pf, pa FROM player_onoff WHERE season = ? AND competition_id = ?', [season, comp])) onoff.set(`${o.player_id}|${o.club_id}`, o);
   const ws = new Map<number, { ows: number; dws: number; ws: number }>();
   for (const [club, ls] of byTeam) {
     const t = teams.get(club);
@@ -136,6 +142,11 @@ export function playerLines(db: Db, season: number, comp: number, stage: Stage, 
         ...w,
         ws40: l.sec > 0 ? (w.ws * 2400) / l.sec : 0,
         va: t ? winsAdded(w.ws, l.sec, t.gp, t.sec) : 0,
+        ...(() => {
+          const o = onoff.get(`${l.id}|${club}`);
+          if (!o || o.poss < 20) return { onOrtg: null, onDrtg: null, onNet: null };
+          return { onOrtg: (100 * o.pf) / o.poss, onDrtg: (100 * o.pa) / o.poss, onNet: (100 * (o.pf - o.pa)) / o.poss };
+        })(),
       };
     });
 }
@@ -365,8 +376,12 @@ export function squad(db: Db, clubId: number, season: number, filter: 'all' | 'l
     'SELECT c.id, c.name, c.short, COALESCE(k.name, ?) AS comp, COALESCE(c.competition_id, ?) AS competition_id, c.country, c.colors FROM club c LEFT JOIN competition k ON k.id = c.competition_id WHERE c.id = ?',
     [COMP_INFO[comp]?.name ?? '', comp, clubId],
   )[0]!;
+  // v0.26: equipo afiliado (NBA ↔ G League).
+  const aff = gleagueAffiliates(db);
+  const affId = aff.get(clubId) ?? [...aff.entries()].find(([, n]) => n === clubId)?.[0] ?? null;
+  const affiliate = affId ? db.rows<{ id: number; name: string }>('SELECT id, name FROM club WHERE id = ?', [affId])[0] ?? null : null;
   return {
-    club, season, cupo: cupoCounts(db, clubId), comps, filter,
+    club, season, cupo: cupoCounts(db, clubId), comps, filter, affiliate,
     players: players.map((p) => {
       const r = p as unknown as Record<string, number>;
       const attrs = Object.fromEntries(ATTR_KEYS.map((k) => [k, Number(r[k])])) as Attrs;
@@ -385,7 +400,8 @@ export function playerDetail(db: Db, id: number) {
   if (!p) throw new Error('Jugador no encontrado.');
   const attrRows = db.rows<Record<string, number>>('SELECT * FROM player_attributes WHERE player_id = ? ORDER BY season', [id]);
   const toAttrs = (r: Record<string, number>) => Object.fromEntries(ATTR_KEYS.map((k) => [k, r[k]])) as Attrs;
-  const current = attrRows[attrRows.length - 1]!;
+  // v0.26: un retirado sin atributos guardados (los agentes libres que se van) no rompe la ficha.
+  const current = attrRows[attrRows.length - 1] ?? ({ ...Object.fromEntries(ATTR_KEYS.map((k) => [k, 40])), ovr: 0 } as Record<string, number>);
   const previous = attrRows.length > 1 ? attrRows[attrRows.length - 2]! : null;
   const attrs = toAttrs(current);
   const posOvr = POSITIONS.map((pos) => ({ pos, ovr: Math.max(1, overallAt(attrs, { pos1: p.pos1 as Pos, pos2: (p.pos2 as Pos | null) ?? null, height_cm: Number(p.height_cm) }, pos)) }));
@@ -437,6 +453,8 @@ export function playerDetail(db: Db, id: number) {
     career,
     moves,
     gameLog,
+    /** v0.26: dónde fue elegido en el draft (si lo fue en esta partida). */
+    draft: db.rows<{ season: number; pick: number; club: string; club_id: number }>('SELECT d.season, d.pick, c.name AS club, d.club_id FROM draft_pick d JOIN club c ON c.id = d.club_id WHERE d.player_id = ?', [id])[0] ?? null,
     /** v0.17: vínculos con clubes (leyenda o exjugador). */
     ties: tiesOf(db, id),
     /** v0.19: longevo (solo se ve desde los 32 años). */
