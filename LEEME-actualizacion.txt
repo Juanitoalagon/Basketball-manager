@@ -1,11 +1,20 @@
-Basketball Manager Advanced — actualización 0.26.0 (desde 0.25.0)
+Basketball Manager Advanced — actualización 0.26.1 (desde 0.26.0)
 
 CÓMO APLICARLA
 1. Descomprime este zip encima de la carpeta del proyecto (sobrescribe).
 2. Borra de docs/assets los archivos viejos de la lista de abajo.
-3. Sube los cambios a GitHub (commit + push). GitHub Pages publica la carpeta docs/.
+3. Sube los cambios a GitHub (commit + push).
 
 ARCHIVOS NUEVOS
+- docs/assets/build-B0A9JEGG.js
+- docs/assets/index-BFYVNjKt.css
+- docs/assets/index-CrKwS81j.js
+- docs/assets/lib-DNdoqv_M.js
+- docs/assets/lib-QVY_k4U5.js
+- docs/assets/lib-lrhiglAW.js
+- docs/assets/worker-BQwtLjlT.js
+
+ARCHIVOS A BORRAR (docs/assets de la 0.26.0)
 - docs/assets/build-Ts3dH1JS.js
 - docs/assets/index-BLE3z2_w.css
 - docs/assets/index-BOeABNxB.js
@@ -13,33 +22,19 @@ ARCHIVOS NUEVOS
 - docs/assets/lib-CrQs4D7B.js
 - docs/assets/lib-pycgiurE.js
 - docs/assets/worker-CZXy7if7.js
-- tests/v026.test.ts
-
-ARCHIVOS A BORRAR (docs/assets de la 0.25)
-- docs/assets/build-DW2HGZsn.js
-- docs/assets/index-ClPppzQ5.js
-- docs/assets/index-D2TTjI1V.css
-- docs/assets/lib-CFJuNgev.js
-- docs/assets/lib-COpWOlhG.js
-- docs/assets/lib-ClZ6qPvl.js
-- docs/assets/worker-CL5g-WGD.js
 
 LISTA FINAL DE docs/assets (debe quedar exactamente así)
-- build-Ts3dH1JS.js
-- index-BLE3z2_w.css
-- index-BOeABNxB.js
-- lib-C3MXsFGQ.js
-- lib-CrQs4D7B.js
-- lib-pycgiurE.js
+- build-B0A9JEGG.js
+- index-BFYVNjKt.css
+- index-CrKwS81j.js
+- lib-DNdoqv_M.js
+- lib-QVY_k4U5.js
+- lib-lrhiglAW.js
 - sqlite3-k2cTanUO.wasm
 - sqlite3-opfs-async-proxy-DeAec6oc.js
 - sqlite3-worker1-BnPkHvZV.js
 - workbox-window.prod.es5-Bd17z0YL.js
-- worker-CZXy7if7.js
+- worker-BQwtLjlT.js
 
 NOTAS
-- Las partidas guardadas se migran solas al abrir la app (tabla nueva para el net rating en pista).
-- En partidas ya empezadas, la G League se crea al abrir la app y empieza su temporada unos días después.
-- El mercado real de diciembre se aplica una vez al abrir la partida (si estás en la temporada 2026-27). No toca a tu club.
-- El net rating en pista cuenta desde esta versión (los partidos ya jugados no lo tienen).
-- Los récords del club y los dobles-dobles se calculan con todo lo ya jugado.
+- No cambia la partida guardada: el ranking de leyendas se recalcula al abrirlo (Luwawu-Cabarrot y otros que faltaban aparecen solos).
