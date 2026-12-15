@@ -774,7 +774,7 @@ details.stopcfg label.kmode { display: flex; margin: 4px 0; }
 .targets .olabel { display: inline; }
 
 .lsum-notes2 { margin-top: 8px; display: grid; gap: 3px; }
-.lsum-notes2 .nl { display: inline-block; min-width: 92px; margin-right: 6px; color: var(--muted); font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.02em; }
+.lsum-notes2 .nl { display: inline-block; margin-right: 6px; color: var(--muted); font-size: 0.75rem; }
 .recb { font-size: 0.85rem; } .recs { display: block; color: var(--muted); margin-top: 2px; }
 .row.between { justify-content: space-between; align-items: center; }
 
@@ -790,3 +790,4 @@ details.stopcfg label.kmode { display: flex; margin: 4px 0; }
 @keyframes cpop { from { transform: scale(0.6); opacity: 0; } to { transform: scale(1); opacity: 1; } }
 @keyframes cbounce { 50% { transform: translateY(-8px) rotate(-6deg); } }
 @keyframes cfade { from { opacity: 0; } }
+.legrank li { display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; } .legrank li > span { flex: 1; min-width: 0; } .legrank li > b { flex-shrink: 0; }

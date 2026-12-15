@@ -451,9 +451,9 @@ function LiveSummary({ box, roster, people, snap, side, shorts, ink, pbp }: { bo
       </div>
       {(danger.length > 0 || cold.length > 0 || watch.length > 0) && (
         <div className="lsum-notes2 small">
-          {danger.length > 0 && <div><span className="nl">Les hace daño</span>{danger.map((id, i) => <span key={id}>{i > 0 && ' · '}<b>{nm(id)}</b> {b(id).pts} <small className="muted">({b(id).m2 + b(id).m3}/{b(id).a2 + b(id).a3}{b(id).a3 ? `, ${b(id).m3}/${b(id).a3} T3` : ''})</small>{(st.get(id) ?? 0) >= 3 ? ' 🔥' : ''}</span>)}</div>}
-          {cold.length > 0 && <div><span className="nl">No le entra</span>{cold.map((id, i) => <span key={id}>{i > 0 && ' · '}<b>{nm(id)}</b> <small className="muted">{b(id).m2 + b(id).m3}/{b(id).a2 + b(id).a3}</small> 🧊</span>)}</div>}
-          {watch.length > 0 && <div><span className="nl">Ojo</span>{watch.map((id, i) => <span key={id}>{i > 0 && ' · '}<b>{nm(id)}</b> <small className="muted">{(snap.fouls[id] ?? 0) >= 3 ? `${snap.fouls[id]} faltas` : `energía ${Math.round((snap.energy[id] ?? 1) * 100)} %`}</small></span>)}</div>}
+          {danger.length > 0 && <div><span className="nl">💥 Daño</span>{danger.map((id, i) => <span key={id}>{i > 0 && ' · '}<b>{nm(id)}</b> {b(id).pts} <small className="muted">({b(id).m2 + b(id).m3}/{b(id).a2 + b(id).a3}{b(id).a3 ? `, ${b(id).m3}/${b(id).a3} T3` : ''})</small>{(st.get(id) ?? 0) >= 3 ? ' 🔥' : ''}</span>)}</div>}
+          {cold.length > 0 && <div><span className="nl">🧊 Frío</span>{cold.map((id, i) => <span key={id}>{i > 0 && ' · '}<b>{nm(id)}</b> <small className="muted">{b(id).m2 + b(id).m3}/{b(id).a2 + b(id).a3}</small></span>)}</div>}
+          {watch.length > 0 && <div><span className="nl">⚠️ Ojo</span>{watch.map((id, i) => <span key={id}>{i > 0 && ' · '}<b>{nm(id)}</b> <small className="muted">{(snap.fouls[id] ?? 0) >= 3 ? `${snap.fouls[id]} faltas` : `energía ${Math.round((snap.energy[id] ?? 1) * 100)} %`}</small></span>)}</div>}
         </div>
       )}
     </section>

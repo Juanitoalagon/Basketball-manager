@@ -25,7 +25,6 @@ export function HallOfFame({ nav }: { nav: Nav }) {
 export function ClubLegends({ clubId, nav, part }: { clubId: number; nav: Nav; part: 'records' | 'ranking' }) {
   const [limit, setLimit] = usePersist('legends.limit', 20);
   const [scope, setScope] = usePersist<'tot' | 'game'>('legends.scope', 'tot');
-  const [gcat, setGcat] = usePersist('legends.gcat', 'pts');
   const { data } = useData<ReturnType<typeof O.clubLegends>>('clubLegends', { clubId, limit }, [clubId, limit]);
   const [open, setOpen] = useState<number | null>(null);
   if (!data || (!data.points.length && !data.numbers.length)) return null;
@@ -45,7 +44,7 @@ export function ClubLegends({ clubId, nav, part }: { clubId: number; nav: Nav; p
           {[20, 30, 50].map((n) => <option key={n} value={n}>Top {n}</option>)}
         </select>
       </div>
-      <ol className="plain sumlist">
+      <ol className="plain sumlist legrank">
         {data.ranking.map((r, i) => (
           <li key={r.player_id} className="tap" onClick={() => (r.records.length && open !== r.player_id ? setOpen(r.player_id) : nav.player(r.player_id))}>
             <span>
@@ -61,7 +60,6 @@ export function ClubLegends({ clubId, nav, part }: { clubId: number; nav: Nav; p
     </section>
   ) : null;
   const gcats: [string, string][] = [['pts', 'Puntos'], ['reb', 'Rebotes'], ['ast', 'Asistencias'], ['val', 'Valoración'], ['t3', 'Triples'], ['stl', 'Robos'], ['blk', 'Tapones']];
-  const grows = data.gameRecords[gcat] ?? [];
   return (
     <section>
       <h3>Récords del club</h3>
@@ -81,20 +79,23 @@ export function ClubLegends({ clubId, nav, part }: { clubId: number; nav: Nav; p
         </>
       ) : (
         <>
-          <div className="row">
-            <select value={gcat} onChange={(e) => setGcat(e.target.value)} aria-label="Categoría">
-              {gcats.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-            </select>
-          </div>
-          <ol className="plain sumlist">
-            {grows.map((r, i) => (
-              <li key={i} className="tap" onClick={() => nav.game(r.game_id)}>
-                <span>{i === 0 ? '🏅 ' : ''}{shortName(r.name)} <small className="muted">vs {r.rival} · {seasonLabel(r.season)}</small></span>
-                <b>{f0(r.v)}</b>
-              </li>
-            ))}
-          </ol>
-          {grows.length === 0 && <p className="muted">Todavía no hay partidos.</p>}
+          {gcats.map(([k, label]) => {
+            const rows = (data.gameRecords[k] ?? []).filter((r) => r.v > 0);
+            return rows.length > 0 && (
+              <div key={k}>
+                <h4 className="aw">{label}</h4>
+                <ol className="plain sumlist">
+                  {rows.map((r, i) => (
+                    <li key={i} className="tap" onClick={() => nav.game(r.game_id)}>
+                      <span>{i === 0 ? '🏅 ' : ''}{shortName(r.name)} <small className="muted">vs {r.rival} · {seasonLabel(r.season)}</small></span>
+                      <b>{f0(r.v)}</b>
+                    </li>
+                  ))}
+                </ol>
+              </div>
+            );
+          })}
+          {!data.gameRecords.pts?.length && <p className="muted">Todavía no hay partidos.</p>}
         </>
       )}
       <p className="muted small">Solo cuenta lo jugado en esta partida con el club, en todas las competiciones. Cuando alguien de tu equipo bate un récord en un partido, te llega un aviso.</p>
