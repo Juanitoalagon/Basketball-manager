@@ -76,7 +76,7 @@ export function AwardsView({ nav, myClub }: { nav: Nav; myClub: number }) {
 type Rec = ReturnType<typeof AW.records>;
 const GAME_CATS: [keyof Rec['game'], string][] = [['pts', 'Puntos'], ['reb', 'Rebotes'], ['ast', 'Asistencias'], ['val', 'Valoración'], ['t3', 'Triples'], ['stl', 'Robos'], ['blk', 'Tapones']];
 const SEASON_CATS: [keyof Rec['season'], string][] = [['pts', 'Puntos por partido'], ['reb', 'Rebotes por partido'], ['ast', 'Asistencias por partido'], ['val', 'Valoración por partido']];
-const CAREER_CATS: [keyof Rec['career'], string][] = [['pts', 'Puntos'], ['reb', 'Rebotes'], ['ast', 'Asistencias'], ['t3', 'Triples'], ['gp', 'Partidos']];
+const CAREER_CATS: [keyof Rec['career'], string][] = [['pts', 'Puntos'], ['reb', 'Rebotes'], ['ast', 'Asistencias'], ['t3', 'Triples'], ['gp', 'Partidos'], ['dd', 'Dobles-dobles'], ['td', 'Triples-dobles']];
 
 export function RecordsView({ nav }: { nav: Nav }) {
   const [scope, setScope] = useSticky<'game' | 'season' | 'career'>('rec.scope', 'game');
@@ -100,7 +100,7 @@ export function RecordsView({ nav }: { nav: Nav }) {
             <span>
               {r.name}{' '}
               <span className="muted">
-                {scope === 'game' ? `${r.club} vs ${r.rival} · ${seasonLabel(r.season!)}` : scope === 'season' ? `${r.club} · ${seasonLabel(r.season!)} · ${r.gp} PJ` : `${r.gp} PJ · ${r.seasons} temp.${r.retired ? ' · retirado' : ''}`}
+                {scope === 'game' ? `${r.club} vs ${r.rival} · ${seasonLabel(r.season!)}` : scope === 'season' ? `${r.club} · ${seasonLabel(r.season!)} · ${r.gp} PJ` : `${r.gp ? `${r.gp} PJ · ` : ''}${r.seasons} temp.${r.retired ? ' · retirado' : ''}`}
               </span>
             </span>
             <b>{scope === 'season' ? f1(r.v) : Math.round(r.v).toLocaleString('es-ES')}</b>

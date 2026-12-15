@@ -750,7 +750,10 @@ body.compact p.muted.open { cursor: pointer; }
 .stopcard .mhead { display: flex; align-items: baseline; gap: 8px; padding-right: 28px; position: relative; }
 .stopcard .mhead .close { position: absolute; right: 0; top: -6px; font-size: 1.1rem; min-height: 32px; }
 .stopcard .mbtns { gap: 6px; margin-top: 6px; flex-wrap: wrap; } .stopcard .mbtns button { min-height: 36px; padding: 0 10px; }
-details.stopcfg { width: 100%; } details.stopcfg summary { cursor: pointer; font-size: 0.85rem; color: var(--muted); }
+details.stopcfg { position: relative; } details.stopcfg summary { cursor: pointer; list-style: none; min-height: 38px; display: flex; align-items: center; padding: 0 10px; border: 1px solid var(--line); border-radius: 10px; font-size: 0.9rem; color: var(--ink); }
+details.stopcfg summary::-webkit-details-marker { display: none; }
+.stopcfg-pop { position: absolute; right: 0; top: 42px; z-index: 30; width: min(300px, 86vw); background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 8px 10px; box-shadow: 0 8px 24px rgba(0,0,0,0.45); }
+.lh-ctl { flex-wrap: nowrap; }
 details.stopcfg label.kmode { display: flex; margin: 4px 0; }
 .pending ul li { padding: 5px 0; border-bottom: 1px solid var(--line, rgba(127,127,127,0.15)); }
 .pending ul li.urgent { border-left: 3px solid var(--warn); padding-left: 6px; }
@@ -769,3 +772,21 @@ details.stopcfg label.kmode { display: flex; margin: 4px 0; }
 .fgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; margin: 6px 0; }
 .fgrid label { display: flex; flex-direction: column; gap: 2px; color: var(--muted); }
 .targets .olabel { display: inline; }
+
+.lsum-notes2 { margin-top: 8px; display: grid; gap: 3px; }
+.lsum-notes2 .nl { display: inline-block; min-width: 92px; margin-right: 6px; color: var(--muted); font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.02em; }
+.recb { font-size: 0.85rem; } .recs { display: block; color: var(--muted); margin-top: 2px; }
+.row.between { justify-content: space-between; align-items: center; }
+
+/* v0.26: cartel de campeón */
+.celebrate { position: fixed; inset: 0; z-index: 100; background: rgba(0,0,0,0.72); display: flex; align-items: center; justify-content: center; padding: 20px; animation: cfade 0.3s ease-out; }
+.celebrate-card { position: relative; z-index: 2; background: var(--card); border: 2px solid #e8b04a; border-radius: 18px; padding: 22px 20px; text-align: center; max-width: 340px; box-shadow: 0 0 40px rgba(232,176,74,0.35); animation: cpop 0.5s cubic-bezier(.2,1.4,.4,1); }
+.celebrate-card .cup { font-size: 64px; line-height: 1; animation: cbounce 1.2s ease-in-out infinite; }
+.celebrate-card h2 { margin: 8px 0 6px; color: #e8b04a; font-size: 1.8rem; }
+.celebrate-card button { margin-top: 10px; }
+.confetti { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.confetti i { position: absolute; top: -12px; width: 8px; height: 14px; border-radius: 2px; opacity: 0.9; animation: cfall 2.6s linear infinite; }
+@keyframes cfall { to { transform: translateY(110vh) rotate(540deg); } }
+@keyframes cpop { from { transform: scale(0.6); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+@keyframes cbounce { 50% { transform: translateY(-8px) rotate(-6deg); } }
+@keyframes cfade { from { opacity: 0; } }

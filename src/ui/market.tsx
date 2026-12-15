@@ -16,7 +16,7 @@ export const eur = (x: number | null | undefined) =>
   x === null || x === undefined ? '—' : Math.abs(x) < 500 ? '0 €' : Math.abs(x) >= 1e6 ? `${(x / 1e6).toLocaleString('es-ES', { maximumFractionDigits: 2 })} M€` : `${Math.round(x / 1000).toLocaleString('es-ES')} mil €`;
 const untilLabel = (y: number | null) => (y === null ? '—' : seasonLabel(y));
 
-type LoanOpt = { club_id: number; name: string; comp: number; compShort: string; rank: number; role: string; minutes: number; share: number };
+type LoanOpt = { club_id: number; name: string; comp: number; compShort: string; rank: number; role: string; minutes: number; share: number; teamOvr: number };
 /** Ceder a un jugador: clubes españoles que lo quieren y el papel que tendría allí. */
 function LoanOutPanel({ id, onDone, onCancel }: { id: number; onDone: (r: Result) => void; onCancel: () => void }) {
   const { data, error } = useData<LoanOpt[]>('loanOptions', { id }, [id]);
@@ -24,12 +24,12 @@ function LoanOutPanel({ id, onDone, onCancel }: { id: number; onDone: (r: Result
   if (!data) return <Loading error={error} />;
   return (
     <div className="card">
-      <p className="small">Cesión hasta final de temporada a un club donde juegue (España o las ligas europeas). Los menores de 24 que juegan 20 minutos o más mejoran algo más cada verano; los que no juegan, se estancan. Lo puedes recuperar con el mercado abierto.</p>
+      <p className="small">Cesión hasta final de temporada a un club donde juegue (España o las ligas europeas). Los menores de 24 que juegan 20 minutos o más mejoran algo más cada verano; los que no juegan, se estancan. Lo puedes recuperar con el mercado abierto. Arriba, donde jugaría más minutos en un equipo de más nivel.</p>
       {data.length === 0 && <p className="muted">Ningún club lo quiere ahora mismo (o no le cabe en el cupo o la plantilla).</p>}
       <ul className="plain">
         {data.map((o) => (
           <li key={o.club_id} className="row tight" style={{ justifyContent: 'space-between' }}>
-            <span><b>{o.name}</b> <span className="muted small">{o.compShort} · sería su {o.rank}º · {o.role} (~{o.minutes} min) · paga el {Math.round(o.share * 100)} %</span></span>
+            <span><b>{o.name}</b> <span className="muted small">{o.compShort} · media del equipo {o.teamOvr.toFixed(1).replace('.', ',')} · sería su {o.rank}º · {o.role} (~{o.minutes} min) · paga el {Math.round(o.share * 100)} %</span></span>
             <button className="sec" disabled={busy} onClick={async () => { setBusy(true); onDone(await call<Result>('loanOut', { id, clubId: o.club_id })); setBusy(false); }}>Ceder</button>
           </li>
         ))}

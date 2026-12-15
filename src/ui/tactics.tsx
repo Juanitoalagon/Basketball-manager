@@ -162,6 +162,7 @@ export function TacticsEditor({ clubId, nav }: { clubId: number; nav: Nav }) {
       <section>
         <h3>Ayudante</h3>
         <label className="row tight"><input type="checkbox" checked={t.assistant ?? true} onChange={(e) => up({ assistant: e.target.checked })} /> Que el ayudante ajuste la defensa en el descanso</label>
+        <label className="row tight"><input type="checkbox" checked={t.autoFloat ?? true} onChange={(e) => up({ autoFloat: e.target.checked })} /> Flotar solo a los malos tiradores rivales (si no hay otro marcaje especial)</label>
         <label className="row tight"><input type="checkbox" checked={t.loadMgmt ?? true} onChange={(e) => up({ loadMgmt: e.target.checked })} /> Gestión de cargas: contra rivales claramente peores, descansan los que llegan cansados</label>
         <p className="muted small">Como hacen los rivales: en el descanso niega el balón a quien más os está anotando (con 13 puntos o más) o le hace un 2 contra 1 (con 20 o más). Si en directo ya has elegido un ajuste especial, respeta el tuyo. Durante el partido, tu defensa también cambia sola el emparejamiento o manda ayudas cuando castigan un desajuste.</p>
       </section>

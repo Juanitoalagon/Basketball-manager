@@ -285,6 +285,7 @@ export function App() {
          <ClubScreen nav={nav} myClub={u.user_club_id} data={<DataScreen st={st} setSt={setSt} onChanged={changed} />} />}
         </div>
       </main>
+      <Celebration stamp={`${u.game_season}.${u.game_day}.${tick}`} />
       <nav className="bottom">
         {([['home', 'Inicio'], ['squad', 'Equipo'], ['market', 'Mercado'], ['comp', 'Competición'], ['club', 'Club']] as [TabKey, string][]).map(([k, label]) => (
           <button key={k} className={tab === k && !top ? 'on' : ''} onClick={() => { if (stack.length) history.go(-stack.length); setStack([]); setTab(k); window.scrollTo(0, 0); }}>
@@ -294,6 +295,26 @@ export function App() {
         ))}
       </nav>
     </>
+  );
+}
+
+/** v0.26: cartel de campeón cuando tu club gana un título (una vez por título). */
+function Celebration({ stamp }: { stamp: string }) {
+  const { data, reload } = useData<{ season: number; competition_id: number; club: string }[]>('pendingTitles', { stamp }, [stamp]);
+  if (!data?.length) return null;
+  const t = data[0]!;
+  const close = async () => { await call('markCelebrated'); reload(); };
+  return (
+    <div className="celebrate" onClick={() => void close()}>
+      <div className="confetti" aria-hidden="true">{Array.from({ length: 28 }, (_, i) => <i key={i} style={{ left: `${(i * 37) % 100}%`, animationDelay: `${(i % 7) * 0.25}s`, background: ['#e8b04a', '#5bd07a', '#4a9be8', '#e2675a', '#fff'][i % 5] }} />)}</div>
+      <div className="celebrate-card">
+        <div className="cup">🏆</div>
+        <h2>¡Campeones!</h2>
+        <p><b>{t.club}</b> gana {COMP_INFO[t.competition_id]?.name ?? 'el título'} {seasonLabel(t.season)}.</p>
+        {data.length > 1 && <p className="muted small">Y {data.length - 1} {data.length - 1 === 1 ? 'título más' : 'títulos más'} por celebrar.</p>}
+        <button>¡A celebrarlo!</button>
+      </div>
+    </div>
   );
 }
 

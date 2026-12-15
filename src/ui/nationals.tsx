@@ -1,7 +1,8 @@
 /** v0.20: selecciones: parones, torneos de verano y tus internacionales. */
 import { useState } from 'react';
 import type * as N from '../core/nationals';
-import { type Nav, Loading, useData } from './kit';
+import { type Nav, Loading, f1, shortName, useData, usePersist } from './kit';
+import { ovrClass } from './screens';
 
 type Overview = ReturnType<typeof N.nationalOverview>;
 const n1 = (x: number) => x.toFixed(1).replace('.', ',');
@@ -12,6 +13,7 @@ export function NationalsScreen({ nav, myClub }: { nav: Nav; myClub: number }) {
   if (!data) return <Loading error={error} />;
   return (
     <div>
+      <TeamsView nav={nav} />
       <section>
         <h3>Tus internacionales</h3>
         {data.mine.length === 0 ? (
@@ -51,5 +53,45 @@ export function NationalsScreen({ nav, myClub }: { nav: Nav; myClub: number }) {
         );
       })}
     </div>
+  );
+}
+
+type Teams = ReturnType<typeof N.nationalTeams>;
+/** v0.26: ver cualquier selección: su convocatoria de ahora, su fuerza y su balance. */
+function TeamsView({ nav }: { nav: Nav }) {
+  const { data } = useData<Teams>('nationalTeams', null, []);
+  const [code, setCode] = usePersist('nt.code', 'ES');
+  const [all, setAll] = useState(false);
+  if (!data) return <Loading />;
+  if (!data.length) return null;
+  const t = data.find((x) => x.code === code) ?? data[0]!;
+  return (
+    <section>
+      <h3>Selecciones</h3>
+      <div className="row">
+        <select value={t.code} onChange={(e) => setCode(e.target.value)} aria-label="Selección">
+          {[...data].sort((a, b) => a.name.localeCompare(b.name, 'es')).map((x) => <option key={x.code} value={x.code}>{x.name} ({x.rank}.º)</option>)}
+        </select>
+      </div>
+      <p className="small"><b>{t.name}</b> · {t.rank}.º del ranking · fuerza {f1(t.strength)} · {t.w}-{t.l} en partidos oficiales{t.medals.length ? ` · ${t.medals.join(' · ')}` : ''}</p>
+      <ul className="plain sumlist">
+        {t.players.map((p) => (
+          <li key={p.id} className="tap" onClick={() => nav.player(p.id)}>
+            <span><b className={`ovr ${ovrClass(p.ovr)}`}>{p.ovr}</b> {shortName(p.name)} <small className="muted">{p.pos1} · {p.age} años · {p.club}{p.natz ? ' · nacionalizado' : ''}</small></span>
+          </li>
+        ))}
+      </ul>
+      <p className="muted small">Convocatoria de ahora: los 12 de más media con club y sanos (como mucho un nacionalizado).</p>
+      <h4 className="aw tap" onClick={() => setAll(!all)}>{all ? '▾' : '▸'} Ranking de selecciones</h4>
+      {all && (
+        <ol className="plain sumlist">
+          {data.map((x) => (
+            <li key={x.code} className="tap" onClick={() => setCode(x.code)}>
+              <span>{x.rank}. {x.name} <small className="muted">{x.w}-{x.l}</small></span><b>{f1(x.strength)}</b>
+            </li>
+          ))}
+        </ol>
+      )}
+    </section>
   );
 }

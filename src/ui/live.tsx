@@ -311,7 +311,7 @@ interface LB { pts: number; m2: number; a2: number; m3: number; a3: number; ftm:
  * v0.13: qué avisos del ayudante hay en un momento (solo las claves, sin acciones). Se usa para que «Solo claves»
  * pare cuando aparece un aviso nuevo y puedas reaccionar. Mismas condiciones que los avisos de la pantalla.
  */
-function warnKeys(t: Snapshot, box: Map<number, LB>, roster: [number[], number[]], side: 0 | 1, specialId: number | null, focus: string | undefined): Set<string> {
+function warnKeys(t: Snapshot, box: Map<number, LB>, roster: [number[], number[]], side: 0 | 1, specialId: number | null, focus: string | undefined, runMin = 8): Set<string> {
   const other = (1 - side) as 0 | 1;
   const out = new Set<string>();
   const b = (id: number) => box.get(id) ?? zero();
@@ -321,7 +321,8 @@ function warnKeys(t: Snapshot, box: Map<number, LB>, roster: [number[], number[]
     const f = t.fouls[id] ?? 0;
     if (f >= 4 || (f >= 3 && t.period <= 2)) out.add(`f${id}`);
   }
-  if (t.run[other] >= 6) out.add('run');
+  // v0.26: el aviso de parcial usa el mismo tamaño que elegiste en Paradas.
+  if (t.run[other] >= runMin) out.add('run');
   const hot = [...roster[other]].sort((x, y) => b(y).pts - b(x).pts)[0];
   if (hot !== undefined && b(hot).pts >= 12 && specialId !== hot) out.add('hot');
   const o3a = sum(roster[other], (x) => x.a3);
@@ -414,9 +415,10 @@ function LiveSummary({ box, roster, people, snap, side, shorts, ink, pbp }: { bo
     return id !== undefined && f(b(id)) > 0 ? { id, v: f(b(id)) } : null;
   };
   const st = streaks(pbp);
-  const hot = [...st].filter(([, v]) => v >= 3).sort((x, y) => y[1] - x[1]).slice(0, 3);
-  const cold = [...st].filter(([, v]) => v <= -4).sort((x, y) => x[1] - y[1]).slice(0, 3);
-  const sideOf = (id: number) => (roster[0].includes(id) ? 0 : 1);
+  const other = (1 - side) as 0 | 1;
+  // v0.26: en vez de rachas sueltas, lo que sirve para decidir: quién te hace daño, a quién de los tuyos no le entra y quién está en riesgo.
+  const danger = [...roster[other]].filter((id) => b(id).pts >= 8).sort((x, y) => b(y).pts - b(x).pts).slice(0, 2);
+  const cold = [...roster[side]].filter((id) => b(id).a2 + b(id).a3 >= 5 && (b(id).m2 + b(id).m3) / (b(id).a2 + b(id).a3) < 0.3).slice(0, 2);
   const watch = snap.court[side].filter((id) => (snap.fouls[id] ?? 0) >= (snap.period <= 2 ? 3 : 4) || (snap.energy[id] ?? 1) < 0.65);
   return (
     <section className="lsum">
@@ -447,11 +449,11 @@ function LiveSummary({ box, roster, people, snap, side, shorts, ink, pbp }: { bo
           );
         })}
       </div>
-      {(hot.length > 0 || cold.length > 0 || watch.length > 0) && (
-        <div className="lsum-notes small">
-          {hot.map(([id, v]) => <span key={`h${id}`} className="chip hot">🔥 {nm(id)} <small>({shorts[sideOf(id)]}) {v} seguidas</small></span>)}
-          {cold.map(([id, v]) => <span key={`c${id}`} className="chip cold">🧊 {nm(id)} <small>({shorts[sideOf(id)]}) {-v} falladas</small></span>)}
-          {watch.map((id) => <span key={`w${id}`} className="chip warn">⚠️ {nm(id)} <small>{(snap.fouls[id] ?? 0) >= 3 ? `${snap.fouls[id]} faltas` : `energía ${Math.round((snap.energy[id] ?? 1) * 100)} %`}</small></span>)}
+      {(danger.length > 0 || cold.length > 0 || watch.length > 0) && (
+        <div className="lsum-notes2 small">
+          {danger.length > 0 && <div><span className="nl">Les hace daño</span>{danger.map((id, i) => <span key={id}>{i > 0 && ' · '}<b>{nm(id)}</b> {b(id).pts} <small className="muted">({b(id).m2 + b(id).m3}/{b(id).a2 + b(id).a3}{b(id).a3 ? `, ${b(id).m3}/${b(id).a3} T3` : ''})</small>{(st.get(id) ?? 0) >= 3 ? ' 🔥' : ''}</span>)}</div>}
+          {cold.length > 0 && <div><span className="nl">No le entra</span>{cold.map((id, i) => <span key={id}>{i > 0 && ' · '}<b>{nm(id)}</b> <small className="muted">{b(id).m2 + b(id).m3}/{b(id).a2 + b(id).a3}</small> 🧊</span>)}</div>}
+          {watch.length > 0 && <div><span className="nl">Ojo</span>{watch.map((id, i) => <span key={id}>{i > 0 && ' · '}<b>{nm(id)}</b> <small className="muted">{(snap.fouls[id] ?? 0) >= 3 ? `${snap.fouls[id]} faltas` : `energía ${Math.round((snap.energy[id] ?? 1) * 100)} %`}</small></span>)}</div>}
         </div>
       )}
     </section>
@@ -622,7 +624,7 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
     let before = new Set<string>();
     for (const t of sim.timeline) {
       if (t.i === 0) continue;
-      const now = warnKeys(t, liveBox(sim, t.i), info.roster, side, tac?.defense?.special?.id ?? null, tac?.defense?.focus);
+      const now = warnKeys(t, liveBox(sim, t.i), info.roster, side, tac?.defense?.special?.id ?? null, tac?.defense?.focus, runStop);
       for (const k of now) if (!before.has(k)) { push(t.i, 'avisos', 'Aviso nuevo del ayudante'); break; }
       before = now;
     }
@@ -730,11 +732,6 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
     setCursor(nk ?? last);
     if (nk !== undefined) { setStop({ from: lastStop.current, at: nk }); lastStop.current = nk; }
   };
-  const toHalf = () => {
-    const nxt = sim.timeline.find((t) => t.i > cursor && t.period >= 3);
-    setPlaying(false);
-    setCursor(nxt ? nxt.i : last);
-  };
   const save = async () => {
     setSaving(true);
     try {
@@ -804,7 +801,7 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
       const f = snap.fouls[id] ?? 0;
       if (f >= 4 || (f >= 3 && snap.period <= 2)) warns.push({ key: `f${id}`, text: `${shortName(people.get(id)!.name)} tiene ${f} faltas.`, act: { label: 'Sentarlo', run: () => { setPick(id); setTab('cambios'); } } });
     }
-    if (snap.run[other] >= 6) warns.push({ key: 'run', text: `Parcial ${snap.run[other]}-0 de ${shorts[other]}.`, act: snap.tLeft[side] > 0 ? { label: `Tiempo muerto (${snap.tLeft[side]})`, run: timeout } : undefined });
+    if (snap.run[other] >= runStop) warns.push({ key: 'run', text: `Parcial ${snap.run[other]}-0 de ${shorts[other]}.`, act: snap.tLeft[side] > 0 ? { label: `Tiempo muerto (${snap.tLeft[side]})`, run: timeout } : undefined });
     const hot = [...info.roster[other]].sort((a, b) => (box.get(b)?.pts ?? 0) - (box.get(a)?.pts ?? 0))[0];
     const hb = hot !== undefined ? box.get(hot) : undefined;
     if (hot !== undefined && hb && hb.pts >= 12 && def.special?.id !== hot) {
@@ -876,17 +873,12 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
         {!finished ? (
           <div className="lh-ctl">
             <button onClick={() => setPlaying(!playing)}>{playing ? '❚❚' : '▶'}</button>
-            <button className="sec" onClick={() => { setPlaying(false); setCursor(Math.min(last, cursor + 1)); }}>+1</button>
             <button className="sec" onClick={nextKey} title="Saltar a la siguiente jugada clave">⏭ Clave</button>
-            {snap.period <= 2 && <button className="sec" onClick={toHalf}>Descanso</button>}
             <button className="sec" onClick={() => { setPlaying(false); toPeriodEnd(); }}>Fin cuarto</button>
-            <button className="sec" onClick={() => { setPlaying(false); setCursor(last); }}>Final</button>
-            <select value={speed} onChange={(e) => setSpeed(e.target.value)} aria-label="Velocidad">
-              {SPEEDS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-            </select>
-            <label className="kmode"><input type="checkbox" checked={keyMode} onChange={(e) => setKeyMode(e.target.checked)} /> Rápido hasta cada parada</label>
             <details className="stopcfg">
-              <summary>Paradas</summary>
+              <summary>Paradas ▾</summary>
+              <div className="stopcfg-pop">
+              <label className="kmode"><input type="checkbox" checked={keyMode} onChange={(e) => setKeyMode(e.target.checked)} /> Rápido hasta cada parada</label>
               {(Object.keys(STOP_LABEL) as StopCat[]).map((k) => (
                 <label key={k} className="kmode"><input type="checkbox" checked={stopsCfg[k] ?? DEFAULT_STOPS[k]} onChange={(e) => setStopsCfg({ ...DEFAULT_STOPS, ...stopsCfg, [k]: e.target.checked })} /> {STOP_LABEL[k]}</label>
               ))}
@@ -896,6 +888,12 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
                 </select>
               </label>
               <label className="kmode"><input type="checkbox" checked={clutchStop} onChange={(e) => setClutchStop(e.target.checked)} /> Momento clave en los finales</label>
+              <label className="kmode">Velocidad{' '}
+                <select value={speed} onChange={(e) => setSpeed(e.target.value)} aria-label="Velocidad">
+                  {SPEEDS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                </select>
+              </label>
+              </div>
             </details>
           </div>
         ) : (
@@ -992,7 +990,13 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
             // v0.25: cómo te defiende el rival ahora mismo.
             const d = snap.defs[other];
             const bits = [DEF_SYS[d.system]?.label ?? d.system, d.pressure === 'mas' ? 'presión alta' : d.pressure === 'menos' ? 'presión baja' : '', d.focus === 'pintura' ? 'cierra la pintura' : d.focus === 'perimetro' ? 'sale a los tiradores' : '', d.special ? `${d.special.mode === 'dos' ? '2x1 a' : d.special.mode === 'flotar' ? 'flota a' : 'niega el balón a'} ${shortName(people.get(d.special.id)?.name ?? '')}` : ''].filter(Boolean);
-            return <p className="small rivaldef"><b style={{ color: ink[other] }}>{shorts[other]}</b> te defiende: {bits.join(' · ')}</p>;
+            const mine = snap.defs[side]?.special;
+            return (
+              <>
+                <p className="small rivaldef"><b style={{ color: ink[other] }}>{shorts[other]}</b> te defiende: {bits.join(' · ')}</p>
+                {mine?.auto && <p className="small rivaldef">📋 Tu ayudante flota a {shortName(people.get(mine.id)?.name ?? '')}: tira mal de fuera y su defensor ayuda dentro. <span className="muted">(Se quita en Táctica.)</span></p>}
+              </>
+            );
           })()}
           {(() => {
             // v0.16: lo que va cambiando el rival (y tu defensa) durante el partido, a la vista.

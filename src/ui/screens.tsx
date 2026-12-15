@@ -358,7 +358,7 @@ function SquadTable({ clubId, nav, onBack, tabs }: { clubId: number; nav: Nav; o
       {onBack && <Back onBack={onBack} />}
       <section className="hero">
         <ClubBand colors={data.club.colors} />
-        <div className="muted">{data.club.comp} · {seasonLabel(data.season)}</div>
+        <div className="muted">{data.club.comp} · {seasonLabel(data.season)}{data.affiliate && <> · <span className="tap" onClick={() => nav.club(data.affiliate!.id)}>afiliado: <b>{data.affiliate.name}</b></span></>}</div>
         <h2>{data.club.name}</h2>
         {spanish && <CupoSummary cupo={data.cupo} />}
       </section>
@@ -500,7 +500,7 @@ export function PlayerScreen({ id, nav, myClub, onChanged }: { id: number; nav: 
           {p.origin !== 'real' && <Face id={id} nationality={String(p.nationality)} age={data.age} colors={(p.club_colors as string | null) ?? null} size={64} />}
           <div>
             <div className="muted tap" onClick={() => p.club_id && nav.club(Number(p.club_id))}>
-              {p.number !== null ? `#${p.number} · ` : ''}{p.club ?? (p.youth_club ? `Cantera · ${p.youth_club}` : 'Sin club')} · {POS_LABEL[p.pos1 as Pos]}{p.pos2 ? ` / ${POS_LABEL[p.pos2 as Pos]}` : ''}
+              {p.number !== null ? `#${p.number} · ` : ''}{Number(p.retired) ? 'Retirado' : p.club ?? (p.youth_club ? `Cantera · ${p.youth_club}` : 'Sin club')} · {POS_LABEL[p.pos1 as Pos]}{p.pos2 ? ` / ${POS_LABEL[p.pos2 as Pos]}` : ''}
             </div>
             <h2>{p.name}</h2>
             <div className="keyline">
@@ -530,19 +530,6 @@ export function PlayerScreen({ id, nav, myClub, onChanged }: { id: number; nav: 
         {data.mine && <TalkPanel id={id} name={String(p.name)} wait={p.last_talk === null || p.last_talk === undefined ? 0 : Math.max(0, 6 - (data.day - Number(p.last_talk)))} onDone={reload} />}
         {data.mine && <PassportBox id={id} clubId={myClub} onDone={reload} />}
         {data.mine && (Number(p.wants_out) > 0 || Number(p.listed) > 0 || data.promise) && <RequestPanel id={id} wantsOut={Number(p.wants_out) > 0} listed={Number(p.listed) > 0} promise={data.promise} onDone={reload} />}
-        {p.origin === 'real' && String(p.ext_ids ?? '').includes('"fuente"')
-          ? (() => {
-              const ext = JSON.parse(String(p.ext_ids)) as { fuente: string; stats?: number };
-              const est = (JSON.parse(String(p.estimated ?? '[]')) as string[]).filter((x) => !['media', 'atributos', 'potencial', 'peso', 'envergadura', 'mano'].includes(x));
-              const country = est.includes('nacionalidad');
-              const real = ['nombre', p.club_id === null ? 'sin equipo' : 'club', ...(['dorsal', 'puesto', 'altura', 'edad'].filter((f) => !est.includes(f))), ...(country ? [] : ['país y cupo'])];
-              const guessed = [...est.filter((x) => x !== 'nacionalidad'), ...(country ? ['país y cupo'] : [])];
-              return <p className="muted small">Jugador real <Tag kind="real" /> ({real.join(', ')}: {ext.fuente}){ext.stats ? ' · atributos con la forma de sus estadísticas de esta temporada' : ''} · media, atributos, potencial y contrato{guessed.length ? `, ${guessed.join(', ')}` : ''} <Tag kind="est" /> · estadísticas del juego <Tag kind="sim" />{p.club_id === null ? ' · agente libre según esa fuente: puede haber fichado después en otra liga' : ''}</p>;
-            })()
-
-          : p.origin === 'real'
-          ? <p className="muted small">Jugador real <Tag kind="real" /> · atributos, edad y altura <Tag kind="est" /> · estadísticas del juego <Tag kind="sim" /></p>
-          : <p className="muted small">Jugador generado <Tag kind="est" /> · estadísticas <Tag kind="sim" /></p>}
       </section>
       <Tabs<PTab> small value={tab} onChange={setTab} options={[['res', 'Resumen'], ['attr', 'Atributos'], ['stats', 'Estadísticas'], ['ana', 'Análisis'], ['tend', 'Tendencias'], ['map', 'Mapa de tiro'], ['evo', 'Evolución'], ['log', 'Partidos'], ['cmp', 'Comparar'], ...(p.origin === 'real' && String(p.ext_ids ?? '').includes('supermanager') ? [['real', 'Datos reales'] as [PTab, string]] : [])]} />
 
@@ -640,7 +627,7 @@ export function PlayerScreen({ id, nav, myClub, onChanged }: { id: number; nav: 
       )}
 
       {tab === 'stats' && (
-        <CareerView career={data.career as CareerRow[]} moves={data.moves} youthClub={(p.youth_club as string | null) ?? null} currentClub={(p.club as string | null) ?? null} season={data.season} nav={nav} national={data.national} />
+        <CareerView career={data.career as CareerRow[]} moves={data.moves} youthClub={(p.youth_club as string | null) ?? null} currentClub={(p.club as string | null) ?? null} currentClubId={(p.club_id as number | null) ?? null} season={data.season} nav={nav} national={data.national} draft={data.draft} />
       )}
 
       {tab === 'log' && (
@@ -1092,6 +1079,9 @@ const LEADER_CATS: { key: string; label: string; value: (l: Q.PlayerLine) => num
   { key: 'pir', label: 'Valoración', value: (l) => l.pir / l.gp, fmt: f1 },
   { key: 'va', label: 'Victorias aportadas', value: (l) => l.va, fmt: f1 },
   { key: 'pm40', label: '+/- por 40 min', value: (l) => (l.sec > 0 ? (l.pm * 2400) / l.sec : null), fmt: f1, min: (l) => l.sec >= l.gp * 900 },
+  { key: 'onnet', label: 'Net rating en pista', value: (l) => l.onNet, fmt: f1, min: (l) => l.sec >= l.gp * 900 },
+  { key: 'onortg', label: 'ORtg en pista (ataque)', value: (l) => l.onOrtg, fmt: f1, min: (l) => l.sec >= l.gp * 900 },
+  { key: 'ondrtg', label: 'DRtg en pista (menos es mejor)', value: (l) => (l.onDrtg === null ? null : -l.onDrtg), fmt: (x) => f1(x === null ? null : -x), min: (l) => l.sec >= l.gp * 900 },
   { key: 'ts', label: 'TS%', value: (l) => l.ts, fmt: pc, min: (l) => fga(l) >= l.gp * 4 },
   { key: 't2', label: 'Tiros de 2 %', value: (l) => (l.fga2 ? l.fgm2 / l.fga2 : null), fmt: pc, min: (l) => l.fga2 >= l.gp * 3 },
   { key: 't3', label: 'Triples %', value: (l) => (l.fga3 ? l.fgm3 / l.fga3 : null), fmt: pc, min: (l) => l.fga3 >= l.gp * 1.5 },
@@ -1105,7 +1095,7 @@ export function LeagueScreen({ nav, myClub }: { nav: Nav; myClub: number }) {
   const groups: [string, [number, string][]][] = [
     ['España', [[1, 'Liga ACB'], [2, 'Primera FEB'], [3, 'Copa del Rey']]],
     ['Europa', [[14, 'NBA Europe'], [4, 'EuroLeague'], [5, 'EuroCup'], [6, 'Basketball Champions League']]],
-    ['Ligas extranjeras (simulación rápida)', [[7, 'Francia · Betclic ÉLITE'], [8, 'Italia · Serie A'], [9, 'Alemania · BBL'], [10, 'Turquía · Süper Ligi'], [11, 'Grecia · Basket League'], [12, 'NBA'], [13, 'NCAA']]],
+    ['Ligas extranjeras (simulación rápida)', [[7, 'Francia · Betclic ÉLITE'], [8, 'Italia · Serie A'], [9, 'Alemania · BBL'], [10, 'Turquía · Süper Ligi'], [11, 'Grecia · Basket League'], [12, 'NBA'], [15, 'NBA G League'], [13, 'NCAA']]],
   ];
   const picker = (
     <select className="comppick" value={comp} onChange={(e) => setComp(Number(e.target.value))} aria-label="Competición">

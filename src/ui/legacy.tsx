@@ -1,6 +1,7 @@
 /** Historia viva (v0.10): salón de la fama, leyendas de un club y dorsales retirados. */
 import type * as O from '../core/organization';
-import { Loading, type Nav, f0, seasonLabel, shortName, useData } from './kit';
+import { useState } from 'react';
+import { Loading, type Nav, Tabs, f0, seasonLabel, shortName, useData, usePersist } from './kit';
 
 export function HallOfFame({ nav }: { nav: Nav }) {
   const { data, error } = useData<ReturnType<typeof O.hallOfFame>>('hallOfFame', null, []);
@@ -22,9 +23,13 @@ export function HallOfFame({ nav }: { nav: Nav }) {
 }
 
 export function ClubLegends({ clubId, nav, part }: { clubId: number; nav: Nav; part: 'records' | 'ranking' }) {
-  const { data } = useData<ReturnType<typeof O.clubLegends>>('clubLegends', { clubId }, [clubId]);
+  const [limit, setLimit] = usePersist('legends.limit', 20);
+  const [scope, setScope] = usePersist<'tot' | 'game'>('legends.scope', 'tot');
+  const [gcat, setGcat] = usePersist('legends.gcat', 'pts');
+  const { data } = useData<ReturnType<typeof O.clubLegends>>('clubLegends', { clubId, limit }, [clubId, limit]);
+  const [open, setOpen] = useState<number | null>(null);
   if (!data || (!data.points.length && !data.numbers.length)) return null;
-  const list = (title: string, rows: { player_id: number; name: string; v: number; seasons: number }[], unit: string) => (
+  const list = (title: string, rows: { player_id: number; name: string; v: number; seasons: number }[], unit: string) => rows.length > 0 && (
     <>
       <h4 className="aw">{title}</h4>
       <ol className="plain sumlist">
@@ -34,32 +39,65 @@ export function ClubLegends({ clubId, nav, part }: { clubId: number; nav: Nav; p
   );
   if (part === 'ranking') return data.ranking.length > 0 ? (
     <section>
-      <h3>Leyendas del club · top {data.ranking.length}</h3>
+      <div className="row between">
+        <h3>Leyendas del club</h3>
+        <select value={limit} onChange={(e) => setLimit(Number(e.target.value))} aria-label="Cuántos">
+          {[20, 30, 50].map((n) => <option key={n} value={n}>Top {n}</option>)}
+        </select>
+      </div>
       <ol className="plain sumlist">
         {data.ranking.map((r, i) => (
-          <li key={r.player_id} className="tap" onClick={() => nav.player(r.player_id)}>
-            <span>{i + 1}. {shortName(r.name)} <small className="muted">{r.seasons} {r.seasons === 1 ? 'temp.' : 'temps.'} · {r.gp} PJ · {f0(r.pts)} pts{r.titles ? ` · ${r.titles} 🏆` : ''}</small></span>
+          <li key={r.player_id} className="tap" onClick={() => (r.records.length && open !== r.player_id ? setOpen(r.player_id) : nav.player(r.player_id))}>
+            <span>
+              {i + 1}. {shortName(r.name)}{r.records.length > 0 && <span className="recb" title={r.records.join(' · ')}> 🏅{r.records.length > 1 ? `×${r.records.length}` : ''}</span>}
+              {' '}<small className="muted">{r.seasons} {r.seasons === 1 ? 'temp.' : 'temps.'} · {r.gp} PJ · {f0(r.pts)} pts{r.titles ? ` · ${r.titles} 🏆` : ''}{r.retired ? ' · retirado' : ''}</small>
+              {open === r.player_id && <small className="recs">Récords: {r.records.join(' · ')}. Toca otra vez para ver su ficha.</small>}
+            </span>
             <b>{r.score}</b>
           </li>
         ))}
       </ol>
-      <p className="muted small">Puntos de leyenda: temporadas, partidos, valoración, anotación, defensa (robos, tapones y rebotes) y títulos ganados con el club.</p>
+      <p className="muted small">Puntos de leyenda: temporadas, partidos, valoración, anotación, defensa (robos, tapones y rebotes), títulos ganados con el club y +1 por cada récord del club que tenga ahora (🏅; si se lo quitan, lo pierde).</p>
     </section>
   ) : null;
+  const gcats: [string, string][] = [['pts', 'Puntos'], ['reb', 'Rebotes'], ['ast', 'Asistencias'], ['val', 'Valoración'], ['t3', 'Triples'], ['stl', 'Robos'], ['blk', 'Tapones']];
+  const grows = data.gameRecords[gcat] ?? [];
   return (
-    <>
-      <section>
-        <h3>Récords del club</h3>
-        {data.numbers.length > 0 && (
-          <p>Dorsales retirados: {data.numbers.map((n) => <span key={n.number} className="retnum tap" onClick={() => nav.player(n.player_id)} title={`${n.name} (${seasonLabel(n.season)})`}>{n.number} <small>{shortName(n.name)}</small></span>)}</p>
-        )}
-        {list('Máximos anotadores', data.points, 'pts')}
-        {list('Máxima valoración', data.pir, 'val')}
-        {list('Más partidos', data.games, 'partidos')}
-        {list('Más rebotes', data.rebounds, 'reb')}
-        {list('Más asistencias', data.assists, 'ast')}
-        <p className="muted small">Solo cuenta lo jugado en esta partida (estadísticas simuladas con el club).</p>
-      </section>
-    </>
+    <section>
+      <h3>Récords del club</h3>
+      {data.numbers.length > 0 && (
+        <p>Dorsales retirados: {data.numbers.map((n) => <span key={n.number} className="retnum tap" onClick={() => nav.player(n.player_id)} title={`${n.name} (${seasonLabel(n.season)})`}>{n.number} <small>{shortName(n.name)}</small></span>)}</p>
+      )}
+      <Tabs<'tot' | 'game'> small value={scope} onChange={setScope} options={[['tot', 'Totales con el club'], ['game', 'En un partido']]} />
+      {scope === 'tot' ? (
+        <>
+          {list('Máximos anotadores', data.points, 'pts')}
+          {list('Máxima valoración', data.pir, 'val')}
+          {list('Más partidos', data.games, 'partidos')}
+          {list('Más rebotes', data.rebounds, 'reb')}
+          {list('Más asistencias', data.assists, 'ast')}
+          {list('Más dobles-dobles', data.dd, '')}
+          {list('Más triples-dobles', data.td, '')}
+        </>
+      ) : (
+        <>
+          <div className="row">
+            <select value={gcat} onChange={(e) => setGcat(e.target.value)} aria-label="Categoría">
+              {gcats.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+            </select>
+          </div>
+          <ol className="plain sumlist">
+            {grows.map((r, i) => (
+              <li key={i} className="tap" onClick={() => nav.game(r.game_id)}>
+                <span>{i === 0 ? '🏅 ' : ''}{shortName(r.name)} <small className="muted">vs {r.rival} · {seasonLabel(r.season)}</small></span>
+                <b>{f0(r.v)}</b>
+              </li>
+            ))}
+          </ol>
+          {grows.length === 0 && <p className="muted">Todavía no hay partidos.</p>}
+        </>
+      )}
+      <p className="muted small">Solo cuenta lo jugado en esta partida con el club, en todas las competiciones. Cuando alguien de tu equipo bate un récord en un partido, te llega un aviso.</p>
+    </section>
   );
 }

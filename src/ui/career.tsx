@@ -34,23 +34,25 @@ const GROUPS: Record<Grp, { label: string; get: (l: PlayerLine) => string }[]> =
     { label: 'USG%', get: (l) => pcRaw(l.usg) },
     { label: 'VA', get: (l) => f1(l.va) },
     { label: '±/40', get: (l) => (l.sec >= 600 ? signed(Math.round((l.pm * 2400) / l.sec)) : '—') },
+    { label: 'Net', get: (l) => (l.onNet === null || l.onNet === undefined ? '—' : signed(Math.round(l.onNet))) },
   ],
 };
 const SUB: Record<Grp, (l: PlayerLine) => string> = {
   basic: (l) => `${f1(per(l, l.stl))} rob · ${f1(per(l, l.blk))} tap · ${f1(per(l, l.tov))} pér`,
   shoot: (l) => `${l.fgm2}/${l.fga2} de dos · ${l.fgm3}/${l.fga3} de tres · ${l.ftm}/${l.fta} libres`,
-  adv: (l) => `Ataque ${f1(l.ows)} · defensa ${f1(l.dws)} victorias aportadas`,
+  adv: (l) => `Ataque ${f1(l.ows)} · defensa ${f1(l.dws)} victorias aportadas${l.onOrtg !== null && l.onOrtg !== undefined ? ` · en pista: ${Math.round(l.onOrtg)} anotados y ${Math.round(l.onDrtg ?? 0)} recibidos por 100 posesiones` : ''}`,
 };
 const KIND: Record<string, string> = {
   libre: 'Firma como agente libre', traspaso: 'Traspaso', clausula: 'Pago de cláusula', cambio: 'Intercambio',
   rescision: 'Rescisión', renovacion: 'Renueva', cesion: 'Cesión', cantera: 'Sube de la cantera',
+  gleague: 'Movimiento NBA ↔ G League', draft: 'Draft', universidad: 'Deja la universidad',
 };
 const color = (c: string | null) => {
   try { const a = JSON.parse(c ?? '[]') as string[]; return a[0]?.toLowerCase() === '#ffffff' ? a[1] : a[0]; } catch { return undefined; }
 };
 
 export interface NationalInfo { nationName: string; g: number; pts: number; reb: number; ast: number; medals: string[]; events: { name: string; g: number; pts: number; reb: number; ast: number; result: string }[] }
-export function CareerView({ career, moves, youthClub, currentClub, nav, national }: { career: CareerRow[]; moves: Move[]; youthClub: string | null; currentClub: string | null; season: number; nav: Nav; national?: NationalInfo | null }) {
+export function CareerView({ career, moves, youthClub, currentClub, currentClubId, season, nav, national, draft }: { career: CareerRow[]; moves: Move[]; youthClub: string | null; currentClub: string | null; currentClubId?: number | null; season: number; nav: Nav; national?: NationalInfo | null; draft?: { season: number; pick: number; club: string; club_id: number } | null }) {
   const [grp, setGrp] = useSticky<Grp>('career.grp', 'basic');
   const [compact, setCompact] = useSticky('career.compact', true);
   const seasons = useMemo(() => {
@@ -61,7 +63,7 @@ export function CareerView({ career, moves, youthClub, currentClub, nav, nationa
   // v0.23: trayectoria agrupada por club, en el orden en que llegó a cada uno (los traspasos a mitad de temporada ya no
   // intercalan los clubes).
   const spells = useMemo(() => {
-    const out: { club: string; club_id: number; colors: string | null; from: number; to: number; gp: number }[] = [];
+    const out: { club: string; club_id: number; colors: string | null; from: number; to: number; gp: number; comps: Set<string> }[] = [];
     const firstDay = new Map<number, number>();
     for (const m of moves) if (m.to_club && !firstDay.has(m.to_club)) firstDay.set(m.to_club, m.season * 1000 + m.day);
     for (const [s, rows] of [...seasons].reverse()) {
@@ -70,11 +72,18 @@ export function CareerView({ career, moves, youthClub, currentClub, nav, nationa
         const r = rows.find((x) => x.club_id === clubId)!;
         const gp = rows.filter((x) => x.club_id === clubId).reduce((a, x) => a + x.line.gp, 0);
         const ex = out.find((x) => x.club_id === clubId);
-        if (ex) { ex.to = Math.max(ex.to, s); ex.gp += gp; } else out.push({ club: r.club, club_id: clubId, colors: r.club_colors, from: s, to: s, gp });
+        const comps = rows.filter((x) => x.club_id === clubId).map((x) => x.comp);
+        if (ex) { ex.to = Math.max(ex.to, s); ex.gp += gp; comps.forEach((c) => ex.comps.add(c)); } else out.push({ club: r.club, club_id: clubId, colors: r.club_colors, from: s, to: s, gp, comps: new Set(comps) });
       }
     }
+    // v0.26: también los clubes por los que pasó sin llegar a jugar (fichajes, cesiones, draft, su club actual).
+    for (const m of moves) {
+      if (!m.to_club || !m.to_name || out.some((x) => x.club_id === m.to_club)) continue;
+      out.push({ club: m.to_name, club_id: m.to_club, colors: null, from: m.season, to: m.season, gp: 0, comps: new Set() });
+    }
+    if (currentClubId && currentClub && !out.some((x) => x.club_id === currentClubId)) out.push({ club: currentClub, club_id: currentClubId, colors: null, from: season, to: season, gp: 0, comps: new Set() });
     return out;
-  }, [seasons, moves]);
+  }, [seasons, moves, currentClub, currentClubId, season]);
 
   return (
     <>
@@ -82,13 +91,15 @@ export function CareerView({ career, moves, youthClub, currentClub, nav, nationa
         <h3>Trayectoria</h3>
         <ul className="plain traj">
           {youthClub && <li>🌱 Formado en la cantera de <b>{youthClub}</b></li>}
+          {draft && <li className="tap" onClick={() => nav.club(draft.club_id)}>🎓 Draft {seasonLabel(draft.season)}: número {draft.pick} de <b>{draft.club}</b></li>}
           {spells.map((sp, i) => (
             <li key={i} className="tap" onClick={() => nav.club(sp.club_id)}>
               <span className="sw" style={{ background: color(sp.colors) }} />
-              <b>{sp.club}</b> <span className="muted small">{sp.from === sp.to ? seasonLabel(sp.from) : `${seasonLabel(sp.from)} a ${seasonLabel(sp.to)}`} · {sp.gp} partidos</span>
+              <b>{sp.club}</b> <span className="muted small">{[...sp.comps].filter((c) => !['ACB', 'FEB', 'Copa'].includes(c)).slice(0, 2).join(', ')}{[...sp.comps].some((c) => !['ACB', 'FEB', 'Copa'].includes(c)) ? ' · ' : ''}{sp.from === sp.to ? seasonLabel(sp.from) : `${seasonLabel(sp.from)} a ${seasonLabel(sp.to)}`} · {sp.gp ? `${sp.gp} partidos` : 'sin partidos'}</span>
             </li>
           ))}
-          {spells.length === 0 && <li className="muted">{currentClub ? `En ${currentClub}; aún sin partidos.` : 'Sin partidos todavía.'}</li>}
+          {spells.length === 0 && <li className="muted">Sin partidos todavía.</li>}
+          {spells.length > 0 && <li className="muted small">Lo anterior al inicio de la partida no se guarda: solo lo jugado desde entonces.</li>}
         </ul>
         {moves.length > 0 && (
           <>
