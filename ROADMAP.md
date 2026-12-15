@@ -43,6 +43,8 @@
 
 - (Hecho en 0.24: ranuras de partidas, prima por objetivos y opción de salida, caras «Retrato», pabellón con aforo, palcos y gestión automática.)
 - (Hecho en 0.25: VA en estadísticas, paradas por parcial configurable, defensa rival visible y adaptación de la IA, «Flotar», cesiones a ligas europeas, NBA Europe con nombres reales y Madrid = Real Madrid, filtros en Próxima temporada, pasaportes más difíciles con arraigo, bolsa de libres que se repone, más asistencias de pívots y aleros pasadores.)
+- (Hecho en 0.26: G League con afiliados, récords del club en un partido e insignias, dobles y triples-dobles, cartel de campeón, selecciones por dentro, net rating en pista, flotar automático, directo en una línea, trayectoria con NBA/NCAA, la IA cede, mercado real de diciembre.)
+- Pendiente: panel de personalización en la previa del partido (lo diseña el usuario).
 - Negociación: sueldo escalonado, agentes con su carácter.
 - Pabellón: abonos y precios por competición.
 - Valoración defensiva individual completa (puntos encajados por posesión con él en pista).

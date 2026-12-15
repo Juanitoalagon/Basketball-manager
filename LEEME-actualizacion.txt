@@ -1,4 +1,4 @@
-Basketball Manager Advanced — actualización 0.25.0 (desde 0.24.0)
+Basketball Manager Advanced — actualización 0.26.0 (desde 0.25.0)
 
 CÓMO APLICARLA
 1. Descomprime este zip encima de la carpeta del proyecto (sobrescribe).
@@ -6,6 +6,16 @@ CÓMO APLICARLA
 3. Sube los cambios a GitHub (commit + push). GitHub Pages publica la carpeta docs/.
 
 ARCHIVOS NUEVOS
+- docs/assets/build-Ts3dH1JS.js
+- docs/assets/index-BLE3z2_w.css
+- docs/assets/index-BOeABNxB.js
+- docs/assets/lib-C3MXsFGQ.js
+- docs/assets/lib-CrQs4D7B.js
+- docs/assets/lib-pycgiurE.js
+- docs/assets/worker-CZXy7if7.js
+- tests/v026.test.ts
+
+ARCHIVOS A BORRAR (docs/assets de la 0.25)
 - docs/assets/build-DW2HGZsn.js
 - docs/assets/index-ClPppzQ5.js
 - docs/assets/index-D2TTjI1V.css
@@ -13,33 +23,23 @@ ARCHIVOS NUEVOS
 - docs/assets/lib-COpWOlhG.js
 - docs/assets/lib-ClZ6qPvl.js
 - docs/assets/worker-CL5g-WGD.js
-- tests/v025.test.ts
-
-ARCHIVOS A BORRAR (docs/assets de la 0.24)
-- docs/assets/build-BAhdJWzv.js
-- docs/assets/index-MzXzKEUt.css
-- docs/assets/index-bYLolYML.js
-- docs/assets/lib-0uZYDYAX.js
-- docs/assets/lib-BHo0JQ_h.js
-- docs/assets/lib-BRBhTWlK.js
-- docs/assets/worker-DMza-Hkx.js
 
 LISTA FINAL DE docs/assets (debe quedar exactamente así)
-- build-DW2HGZsn.js
-- index-ClPppzQ5.js
-- index-D2TTjI1V.css
-- lib-CFJuNgev.js
-- lib-COpWOlhG.js
-- lib-ClZ6qPvl.js
+- build-Ts3dH1JS.js
+- index-BLE3z2_w.css
+- index-BOeABNxB.js
+- lib-C3MXsFGQ.js
+- lib-CrQs4D7B.js
+- lib-pycgiurE.js
 - sqlite3-k2cTanUO.wasm
 - sqlite3-opfs-async-proxy-DeAec6oc.js
 - sqlite3-worker1-BnPkHvZV.js
 - workbox-window.prod.es5-Bd17z0YL.js
-- worker-CL5g-WGD.js
+- worker-CZXy7if7.js
 
 NOTAS
-- Las partidas guardadas se migran solas al abrir la app.
-- NBA Europe: los equipos que se llamaban «X (NBA Europe)» se renombran al cargar. Si una plaza nueva coincide con un club que ya existe en esa ciudad (Madrid = Real Madrid), la plaza pasa a ese club al empezar el próximo verano y el equipo duplicado desaparece (sus jugadores quedan libres).
-- Caja común: al desactivarla se devuelve a la caja lo que se había movido automáticamente esa temporada.
-- Los ajustes de paradas del partido en directo (incluido el tamaño del parcial) y la velocidad se recuerdan entre partidos.
-- Opcional (limpieza): en tu repositorio hay archivos sueltos que no usa la app: tests/*.tsx, tests/styles.css, src/db/club.tsx, src/db/market.tsx, src/db/screens.tsx, src/db/styles.css. Puedes borrarlos.
+- Las partidas guardadas se migran solas al abrir la app (tabla nueva para el net rating en pista).
+- En partidas ya empezadas, la G League se crea al abrir la app y empieza su temporada unos días después.
+- El mercado real de diciembre se aplica una vez al abrir la partida (si estás en la temporada 2026-27). No toca a tu club.
+- El net rating en pista cuenta desde esta versión (los partidos ya jugados no lo tienen).
+- Los récords del club y los dobles-dobles se calculan con todo lo ya jugado.
