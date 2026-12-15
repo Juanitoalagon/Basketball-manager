@@ -78,10 +78,11 @@ describe('v0.26', () => {
     expect(() => playerDetail(db, id)).not.toThrow();
   });
 
-  it('raíces de Cotonú: pocas y repartidas', () => {
+  it('raíces de Cotonú: 12 % y repartidas', () => {
     const got: string[] = [];
     for (let i = 1; i <= 3000; i++) { const r = rootsOf(i, 'US'); if (r) got.push(r.code); }
-    expect(got.length).toBeLessThan(200);
+    expect(got.length).toBeGreaterThan(250);
+    expect(got.length).toBeLessThan(470);
     expect(new Set(got).size).toBeGreaterThan(3);
   });
 
@@ -118,5 +119,11 @@ describe('v0.26', () => {
     expect(ups.length).toBeGreaterThan(0);
     expect(db.rows('SELECT 1 FROM club WHERE id = ? AND competition_id = ?', [nba, NBA]).length).toBe(1);
     void g;
+  });
+
+  it('leyendas: cuenta todos sus partidos con el club, no una sola fila', () => {
+    const pid = db.rows<{ id: number }>('SELECT id FROM player WHERE club_id = ? LIMIT 1', [zar])[0]!.id;
+    db.exec("INSERT OR REPLACE INTO player_season_stats (season, competition_id, stage, player_id, club_id, source, gp, pts) VALUES (2020, 1, 'regular', ?, ?, 'sim', 3, 30), (2021, 1, 'regular', ?, ?, 'sim', 40, 600)", [pid, zar, pid, zar]);
+    expect(clubLegends(db, zar, 50).ranking.some((r) => r.player_id === pid)).toBe(true);
   });
 });
