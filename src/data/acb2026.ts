@@ -20,6 +20,11 @@ export type RealRow = [number, string, P5, number, string, number, string, numbe
 export const ACB_SOURCE = { name: 'acb.com (plantillas de los clubes)', date: '2026-11-27', season: 2026 };
 /** Jugadores que no salen de la fuente general de la ACB, con su propia fuente (v0.12). */
 export const ACB_ROW_SOURCES: Record<string, string> = {
+  'Dain Dainja': 'acb.com (novedades de la jornada 12, 12-2026): refuerza el juego interior del Barça hasta final de temporada; altura y nacimiento (16-7-2002), RealGM',
+  'Max Shulga': 'acb.com (plantillas de los clubes); cesión del Real Madrid al La Laguna Tenerife hasta final de temporada según Solobasket (14-12-2026) y el usuario (15-12-2026)',
+  'Nemanja Nedovic': 'fichaje por el Unicaja indicado por el usuario (15-12-2026), aún sin anuncio oficial; puesto, altura (1,92) y nacimiento (16-6-1991), Euroleague y RealGM',
+  'Jordan Sakho': 'vuelve al Río Breogán (indicado por el usuario, 15-12-2026; acb.com lo cita con el Breogán en la jornada 11); pívot congoleño de 2,07 nacido el 4-4-1997 (acb.com)',
+  'Maksim Salash': 'acb.com y Flashscore (fichaje por el Monbus Obradoiro, 11-2026); ala-pívot bielorruso de 2,06 nacido el 6-5-1996 (FIBA)',
   'Melvin Ejim': 'acb.com («Melvin Ejim, de Lleida... ¡a Zaragoza!», 8-12-2026): ficha por el Casademont Zaragoza hasta final de temporada',
   'Zach Perrin': 'Eurohoops (23-11-2026) y Gasteiz Hoy: deja el Lleida y ficha por el Baskonia hasta 2030',
   'Rolands Smits': 'Eurohoops (fichaje oficial por Baskonia hasta final de temporada, 11-11-2026)',
@@ -351,3 +356,16 @@ export const ACB_ROSTERS: Record<string, RealRow[]> = {
     [57, "Álex Galán", "PF", 207, "ES", 27, "JFL", 60, null, "r", null],
   ],
 };
+
+/**
+ * v0.26: mercado real de diciembre de 2026 (para partidas en la temporada 2026-27 y partidas nuevas).
+ * [nombre, club de origen (null = de fuera de la partida), club de destino (null = queda libre), tipo, fila para crearlo si no está].
+ */
+export const REAL_MOVES_V026: [string, string | null, string | null, 'libre' | 'cesion' | 'baja', RealRow | null][] = [
+  ['Dain Dainja', null, 'FCB', 'libre', [0, 'Dain Dainja', 'PF', 206, 'US', 24, 'EXT', 66, 'C', 'r', null]],
+  ['Max Shulga', 'RMA', 'CAN', 'cesion', null],
+  ['Nemanja Nedovic', null, 'UNI', 'libre', [0, 'Nemanja Nedovic', 'SG', 192, 'RS', 35, 'EUR', 64, 'PG', 'r', null]],
+  ['Jordan Sakho', null, 'BRE', 'libre', [0, 'Jordan Sakho', 'C', 207, 'CD', 29, 'COT', 61, 'PF', 'r', null]],
+  ['Maksim Salash', null, 'OBR', 'libre', [11, 'Maksim Salash', 'PF', 206, 'BY', 30, 'EXT', 65, 'C', 'r', null]],
+  ['Jonathan Kasibabu', 'BRE', null, 'baja', null],
+];
