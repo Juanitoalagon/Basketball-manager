@@ -67,7 +67,8 @@ describe('temporada completa', () => {
     expect(u.phase).toBe('fin');
     expect(one("SELECT COUNT(*) FROM game WHERE status <> 'jugado'")).toBe(0);
     // ACB, Primera FEB, Copa, EuroLeague, EuroCup y BCL con campeón.
-    expect(one('SELECT COUNT(*) FROM season_result WHERE champion_id IS NOT NULL')).toBe(13);
+    // v0.26: + G League.
+    expect(one('SELECT COUNT(*) FROM season_result WHERE champion_id IS NOT NULL')).toBe(14);
     // Copa: 4 + 2 + 1 eliminatorias a partido único, ocho equipos ACB.
     expect(one('SELECT COUNT(*) FROM game WHERE competition_id = 3')).toBe(7);
     // v0.17: EuroLeague play-in (2 + 1), cuartos, semis y final; EuroCup de octavos a la final; Champions play-in, cuartos, semis y final.
@@ -118,7 +119,7 @@ describe('temporada completa', () => {
     expect(one("SELECT COUNT(DISTINCT youth) FROM player WHERE youth > 0 AND club_id IS NULL AND retired = 0")).toBe(36);
     const sizes = db.rows<{ n: number }>('SELECT COUNT(*) AS n FROM player WHERE retired = 0 AND club_id IS NOT NULL GROUP BY club_id');
     expect(sizes.every((s) => s.n >= 12)).toBe(true);
-    expect(one('SELECT COUNT(*) FROM player_attributes WHERE season = 2027')).toBe(one('SELECT COUNT(*) FROM player WHERE retired = 0'));
+    expect(one('SELECT COUNT(*) FROM player_attributes a JOIN player p ON p.id = a.player_id WHERE a.season = 2027 AND p.retired = 0')).toBe(one('SELECT COUNT(*) FROM player WHERE retired = 0'));
     advanceDay(db);
     expect(getUniverse(db)!.game_day).toBe(1);
   }, 120_000);

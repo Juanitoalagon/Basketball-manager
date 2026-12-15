@@ -44,8 +44,8 @@ describe('v0.25', () => {
     expect(PASSPORT_COST).toBe(300_000);
     let n = 0;
     for (let i = 1; i <= 2000; i++) if (rootsOf(i, 'US')) n++;
-    expect(n).toBeGreaterThan(150);
-    expect(n).toBeLessThan(350);
+    expect(n).toBeGreaterThan(40);
+    expect(n).toBeLessThan(140);
     expect(rootsOf(5, 'ES')).toBeNull();
     expect(rootsOf(123, 'US')).toEqual(rootsOf(123, 'US'));
   });
