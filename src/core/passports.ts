@@ -42,8 +42,8 @@ export const NATIONS: Nation[] = [
 ];
 export const PASSPORT_COST = 300_000;
 export const ROOTS_COST = 80_000;
-/** v0.26: probabilidad de que salga (antes 60 %). */
-export const ROOTS_CHANCE = 0.35;
+/** Probabilidad de que salga (60 %). */
+export const ROOTS_CHANCE = 0.6;
 const ROOTS: { code: string; name: string; w: number }[] = [
   { code: 'NG', name: 'Nigeria', w: 40 }, { code: 'JM', name: 'Jamaica', w: 15 }, { code: 'BS', name: 'Bahamas', w: 10 }, { code: 'DO', name: 'República Dominicana', w: 10 },
   { code: 'HT', name: 'Haití', w: 10 }, { code: 'CV', name: 'Cabo Verde', w: 5 }, { code: 'SN', name: 'Senegal', w: 5 }, { code: 'CM', name: 'Camerún', w: 5 },
@@ -53,8 +53,8 @@ export function rootsOf(pid: number, nationality: string): { code: string; name:
   const base = nationality.split('+')[0]!;
   if (base !== 'US' && base !== 'CA') return null;
   const h = ((pid * 2654435761) >>> 0) % 1000;
-  // v0.26: solo 1 de cada 25 estadounidenses o canadienses (antes 12 de cada 100).
-  if (h >= 40) return null;
+  // 12 de cada 100 estadounidenses o canadienses (v0.26.1: se vuelve a esto a petición del usuario).
+  if (h >= 120) return null;
   let x = ((pid * 40503 + 7) >>> 0) % 100;
   for (const r of ROOTS) { if ((x -= r.w) < 0) return { code: r.code, name: r.name }; }
   return ROOTS[0]!;

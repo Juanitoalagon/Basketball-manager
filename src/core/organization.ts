@@ -322,7 +322,7 @@ export function legendRanking(db: Db, clubId: number, limit = 20, holders?: Map<
   const rows = db.rows<{ player_id: number; name: string; seasons: number; gp: number; pts: number; pir: number; stl: number; blk: number; drb: number; retired: number }>(
     `SELECT s.player_id, p.name, p.retired, COUNT(DISTINCT s.season) AS seasons, SUM(s.gp) AS gp, SUM(s.pts) AS pts, SUM(s.stl) AS stl, SUM(s.blk) AS blk, SUM(s.drb) AS drb,
        SUM(s.pts + s.orb + s.drb + s.ast + s.stl + s.blk + s.fd - (s.fga2 + s.fga3 - s.fgm2 - s.fgm3) - (s.fta - s.ftm) - s.tov - s.blka - s.pf) AS pir
-     FROM player_season_stats s JOIN player p ON p.id = s.player_id WHERE s.club_id = ? AND s.source = 'sim' GROUP BY s.player_id HAVING gp >= 10`,
+     FROM player_season_stats s JOIN player p ON p.id = s.player_id WHERE s.club_id = ? AND s.source = 'sim' GROUP BY s.player_id HAVING SUM(s.gp) >= 10`,
     [clubId],
   );
   const titles = db.rows<{ season: number; competition_id: number }>('SELECT season, competition_id FROM season_result WHERE champion_id = ?', [clubId]);
