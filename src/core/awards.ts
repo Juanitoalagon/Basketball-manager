@@ -11,6 +11,7 @@ import { Rng, mixSeed } from './rng';
 import { scoutNoise } from './world';
 import { BOX_FIELDS } from './engine';
 import { dateOfDay } from './calendar';
+import { COMP_INFO } from './names';
 
 export const AWARD_LABEL: Record<string, string> = {
   mvp: 'MVP de la temporada',
@@ -41,35 +42,52 @@ function teamWins(db: Db, season: number, comp: number): Map<number, number> {
   return m;
 }
 
-/** Calcula y guarda los premios de una temporada terminada. Devuelve noticias. */
-export function computeAwards(db: Db, season: number): string[] {
-  if (db.rows<{ n: number }>("SELECT COUNT(*) AS n FROM award WHERE season = ? AND award = 'mvp'", [season])[0]!.n) return [];
+/** Competiciones con premios individuales y la fase de la que salen. */
+const AWARD_COMPS = [1, 2, 4, 5, 14]; // ACB, Primera FEB, Euroliga, EuroCup y NBA Europe (literales: import circular con season)
+/**
+ * Calcula y guarda los premios de una temporada terminada. Devuelve noticias.
+ * v0.32: por competición. Las europeas se dan al acabar su final (ver scheduleKnockout); el resto, al cerrar la
+ * temporada. Cada competición se premia una sola vez.
+ */
+export function computeAwards(db: Db, season: number, only?: number[]): string[] {
+  const news: string[] = [];
+  for (const comp of only ?? [...AWARD_COMPS, 3, 6]) news.push(...awardsFor(db, season, comp));
+  return news;
+}
+
+function awardsFor(db: Db, season: number, comp: number): string[] {
+  if (db.rows("SELECT 1 FROM award WHERE season = ? AND competition_id = ? AND award IN ('mvp', 'mvp_final') LIMIT 1", [season, comp]).length) return [];
   const u = getUniverse(db)!;
   const news: string[] = [];
-  const put = (comp: number, award: string, rank: number, l: { id: number; club_id: number }, value: number) =>
+  const put = (award: string, rank: number, l: { id: number; club_id: number }, value: number) =>
     db.exec('INSERT OR REPLACE INTO award VALUES (?,?,?,?,?,?,?)', [season, comp, award, rank, l.id, l.club_id, Math.round(value * 100) / 100]);
+  const compName = COMP_INFO[comp]?.name ?? '';
+  const parts: string[] = [];
+  const nm = (l: { name: string; club: string }) => `${l.name} (${l.club})`;
 
   // v0.27: también la Euroliga, la EuroCup y la NBA Europe (fase de grupos).
-  for (const comp of [COMP.ACB, COMP.FEB, 4, 5, 14]) {
-    const lines = playerLines(db, season, comp, comp <= 2 ? 'regular' : 'grupos');
-    if (!lines.length) continue;
+  const lines = AWARD_COMPS.includes(comp) ? playerLines(db, season, comp, comp <= 2 ? 'regular' : 'grupos') : [];
+  if (lines.length) {
     const maxGp = Math.max(...lines.map((l) => l.gp));
     const qual = lines.filter((l) => l.gp >= maxGp * 0.5 && l.sec >= 600 * 0.5 * maxGp);
     const wins = teamWins(db, season, comp);
     const byMvp = [...qual].sort((a, b) => mvpScore(b, wins.get(b.club_id) ?? 0) - mvpScore(a, wins.get(a.club_id) ?? 0));
-    byMvp.slice(0, 3).forEach((l, i) => put(comp, 'mvp', i + 1, l, mvpScore(l, wins.get(l.club_id) ?? 0)));
-    [...qual].filter((l) => l.age <= 22).sort((a, b) => b.va - a.va).slice(0, 3).forEach((l, i) => put(comp, 'joven', i + 1, l, l.va));
-    [...qual].sort((a, b) => defScore(b) - defScore(a)).slice(0, 3).forEach((l, i) => put(comp, 'defensor', i + 1, l, defScore(l)));
-    [...qual].filter((l) => (l.gs ?? 0) < l.gp / 2).sort((a, b) => b.va - a.va).slice(0, 3).forEach((l, i) => put(comp, 'sexto', i + 1, l, l.va));
+    byMvp.slice(0, 3).forEach((l, i) => put('mvp', i + 1, l, mvpScore(l, wins.get(l.club_id) ?? 0)));
+    const young = [...qual].filter((l) => l.age <= 22).sort((a, b) => b.va - a.va).slice(0, 3);
+    young.forEach((l, i) => put('joven', i + 1, l, l.va));
+    const defs = [...qual].sort((a, b) => defScore(b) - defScore(a)).slice(0, 3);
+    defs.forEach((l, i) => put('defensor', i + 1, l, defScore(l)));
+    const sixth = [...qual].filter((l) => (l.gs ?? 0) < l.gp / 2).sort((a, b) => b.va - a.va).slice(0, 3);
+    sixth.forEach((l, i) => put('sexto', i + 1, l, l.va));
     // Más mejorado: subida de media respecto a la temporada anterior, con minutos de verdad.
     const prev = new Map(db.rows<{ player_id: number; ovr: number }>('SELECT player_id, ovr FROM player_attributes WHERE season = ?', [season - 1]).map((r) => [r.player_id, r.ovr]));
-    [...qual]
+    const improved = [...qual]
       .filter((l) => prev.has(l.id))
-      .map((l) => ({ l, d: l.ovr - prev.get(l.id)! + 0.1 * l.va }))
+      .map((x) => ({ l: x, d: x.ovr - prev.get(x.id)! + 0.1 * x.va }))
       .filter((x) => x.d > 0)
       .sort((a, b) => b.d - a.d)
-      .slice(0, 3)
-      .forEach((x, i) => put(comp, 'mejorado', i + 1, x.l, x.l.ovr - prev.get(x.l.id)!));
+      .slice(0, 3);
+    improved.forEach((x, i) => put('mejorado', i + 1, x.l, x.l.ovr - prev.get(x.l.id)!));
     // Quinteto ideal: dos exteriores, dos aleros/ala-pívots y un pívot.
     const team: PlayerLine[] = [];
     const slots: string[][] = [['PG', 'SG'], ['PG', 'SG'], ['SF', 'PF'], ['SF', 'PF'], ['C']];
@@ -77,41 +95,49 @@ export function computeAwards(db: Db, season: number): string[] {
       const pick = byMvp.find((l) => !team.includes(l) && allowed.includes(l.pos1));
       if (pick) team.push(pick);
     }
-    team.forEach((l, i) => put(comp, 'quinteto', i + 1, l, mvpScore(l, wins.get(l.club_id) ?? 0)));
+    team.forEach((l, i) => put('quinteto', i + 1, l, mvpScore(l, wins.get(l.club_id) ?? 0)));
     // v0.27: segundo quinteto, con los mismos huecos y sin repetir.
     const team2: PlayerLine[] = [];
     for (const allowed of slots) {
       const pick = byMvp.find((l) => !team.includes(l) && !team2.includes(l) && allowed.includes(l.pos1));
       if (pick) team2.push(pick);
     }
-    team2.forEach((l, i) => put(comp, 'quinteto2', i + 1, l, mvpScore(l, wins.get(l.club_id) ?? 0)));
-    if (comp > 2) continue;
-    const mvp = byMvp[0];
-    if (mvp) news.push(`${mvp.name} (${mvp.club}) es el MVP de la ${comp === COMP.ACB ? 'Liga ACB' : 'Primera FEB'}.`);
+    team2.forEach((l, i) => put('quinteto2', i + 1, l, mvpScore(l, wins.get(l.club_id) ?? 0)));
+    if (byMvp[0]) parts.push(`MVP: ${nm(byMvp[0])}`);
+    if (team.length) parts.push(`quinteto ideal: ${team.map((l) => l.name).join(', ')}`);
+    if (defs[0]) parts.push(`mejor defensor: ${nm(defs[0])}`);
+    if (young[0]) parts.push(`mejor joven: ${nm(young[0])}`);
+    if (sixth[0]) parts.push(`sexto hombre: ${nm(sixth[0])}`);
+    if (improved[0]) parts.push(`más mejorado: ${nm(improved[0].l)}`);
+    if (comp <= 2 && byMvp[0]) news.push(`${byMvp[0].name} (${byMvp[0].club}) es el MVP de la ${comp === COMP.ACB ? 'Liga ACB' : 'Primera FEB'}.`);
   }
 
-  // MVP de cada final: el de más valoración del campeón en el último partido de la competición.
-  for (const comp of [1, 3, 4, 5, 6]) {
-    const fin = db.rows<{ id: number; winner_id: number }>(
-      'SELECT s.id, s.winner_id FROM playoff_series s WHERE s.season = ? AND s.competition_id = ? AND s.winner_id IS NOT NULL ORDER BY s.round DESC LIMIT 1',
-      [season, comp],
-    )[0];
-    if (!fin) continue;
-    const best = db.rows<{ player_id: number; club_id: number; v: number }>(
-      `SELECT b.player_id, b.club_id, SUM(b.pts + b.orb + b.drb + b.ast + b.stl + b.blk + b.fd - (b.fga2 + b.fga3 - b.fgm2 - b.fgm3) - (b.fta - b.ftm) - b.tov - b.pf - b.blka) AS v
-       FROM game_player_box b JOIN game g ON g.id = b.game_id
+  // MVP de la final: el de más valoración del campeón en la última eliminatoria de la competición.
+  const fin = db.rows<{ id: number; winner_id: number }>(
+    'SELECT s.id, s.winner_id FROM playoff_series s WHERE s.season = ? AND s.competition_id = ? AND s.winner_id IS NOT NULL ORDER BY s.round DESC LIMIT 1',
+    [season, comp],
+  )[0];
+  if (fin && comp !== 2) {
+    const best = db.rows<{ player_id: number; club_id: number; v: number; name: string; club: string }>(
+      `SELECT b.player_id, b.club_id, p.name, c.short AS club, SUM(b.pts + b.orb + b.drb + b.ast + b.stl + b.blk + b.fd - (b.fga2 + b.fga3 - b.fgm2 - b.fgm3) - (b.fta - b.ftm) - b.tov - b.pf - b.blka) AS v
+       FROM game_player_box b JOIN game g ON g.id = b.game_id JOIN player p ON p.id = b.player_id JOIN club c ON c.id = b.club_id
        WHERE g.series_id = ? AND b.club_id = ? GROUP BY b.player_id ORDER BY v DESC LIMIT 1`,
       [fin.id, fin.winner_id],
     )[0];
-    if (best) put(comp, 'mvp_final', 1, { id: best.player_id, club_id: best.club_id }, best.v);
+    if (best) {
+      put('mvp_final', 1, { id: best.player_id, club_id: best.club_id }, best.v);
+      parts.push(`MVP de la final: ${best.name} (${best.club})`);
+    }
   }
+  // v0.32: la noticia de los premios de la competición, en la prensa.
+  if (parts.length) addNews(db, 'prensa', `🏅 Premios de ${compName} ${season}-${String((season + 1) % 100).padStart(2, '0')}: ${parts.join('; ')}.`);
 
   // Noticias de los premios de tu club.
-  for (const a of db.rows<{ award: string; rank: number; competition_id: number; name: string }>(
-    "SELECT a.award, a.rank, a.competition_id, p.name FROM award a JOIN player p ON p.id = a.player_id WHERE a.season = ? AND a.club_id = ? AND (a.rank = 1 OR a.award IN ('quinteto', 'quinteto2'))",
-    [season, u.user_club_id],
+  for (const a of db.rows<{ award: string; rank: number; name: string }>(
+    "SELECT a.award, a.rank, p.name FROM award a JOIN player p ON p.id = a.player_id WHERE a.season = ? AND a.competition_id = ? AND a.club_id = ? AND (a.rank = 1 OR a.award IN ('quinteto', 'quinteto2'))",
+    [season, comp, u.user_club_id],
   )) {
-    news.push(`${a.name}: ${AWARD_LABEL[a.award]}${a.award === 'quinteto' ? '' : ''}.`);
+    news.push(`${a.name}: ${AWARD_LABEL[a.award]} de ${compName}.`);
   }
   for (const n of news) addNews(db, 'premio', n, u.user_club_id);
   return news;

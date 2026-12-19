@@ -885,3 +885,38 @@ Código: `src/core/advisor.ts`. Necesidades (puestos y perfiles frente a tu liga
 - Envergadura: la de los jugadores reales sin fuente era un sorteo (altura × 1,03 ± 2,5 %) y a Tavares le tocaron 2,12 m con 2,20 de altura. Ahora, sin fuente, es la media para su altura (× 1,03); con fuente: Tavares 2,36 m, Wembanyama 2,44 m.
 - Ligas rápidas (NBA, NCAA, Francia, Italia…): tapones por jugador, no repartidos dentro del equipo. Por 36 minutos: máx(0,2; 0,75 + 0,11 · protección), protección = 0,51 · (altura − 200) + 0,36 · (envergadura − altura − 5) + 0,3 · (tapón − 80); × 1 en la NBA, × 1,25 en la NCAA y × 1,15 en el resto. NBA ~4,9 por equipo; Wembanyama ~3,5; Europa 2,4-3,0; NCAA ~3,3.
 - Límite conocido: en la NBA los atributos de las estrellas están casi todos a 97-99, así que Jokić o Giannis sacan ~2 tapones, más que en la realidad.
+
+## Versión 0.32
+
+### Draft y contratos dobles
+- Eligen todos los equipos aunque tengan la plantilla llena (antes saltaban su turno y solo se elegían 3). Después, cada franquicia se queda en 15: los de 25 años o menos que sobran (hasta 3) bajan a su afiliado de la G League con contrato doble (sueldo máx. 600.000 €, hasta la temporada siguiente) si el afiliado tiene menos de 15; el resto queda libre.
+- Contrato doble (`contract.two_way` = franquicia NBA): la franquicia sube primero a sus contratos dobles; al subir se quita la marca y al bajar se pone.
+
+### Agentes libres por encima de 150
+- Se quedan sin sitio (pasan a «En una liga no simulada», `retired = 3`) solo los de 24 años o más, primero los inventados y los reales al final; dentro de cada grupo, por media + 0,5 · margen de potencial. Nunca: precontratos, en seguimiento o negociación, ofertas, ni los que salieron de tu club esta temporada.
+
+### Premios por competición
+- Liga ACB, Primera FEB, Euroliga, EuroCup, NBA Europe, Copa del Rey y Champions League: MVP, mejor joven, mejor defensor (victorias defensivas + 0,8 · (robos + tapones) + 0,15 · rebote defensivo, por partido), sexto hombre, más mejorado, quinteto ideal y segundo quinteto, y MVP de la final. Se dan al acabar cada competición, con una noticia de prensa corta, y en el resumen de la temporada salen agrupados por competición.
+
+### 2x1 al que esté «on fire»
+- «On fire»: 12 puntos o más con un 50 % de tiro o más en el partido. El ayudante lo avisa y lo activas tú; mientras dure, el 2x1 se hace solo al jugador on fire que esté en pista (si hay varios, al que más anota). Un 2x1 manual tiene prioridad.
+- El directo solo para por avisos que piden decisión (no por cansancio) y la tarjeta dice el motivo.
+
+### Previsión de la temporada que viene
+- Presupuesto previsto (el mismo cálculo que se usará en verano), comprometido = sueldos con contrato la temporada siguiente + precontratos, margen = presupuesto − comprometido. Al ofrecer un contrato de más de un año se ve cómo queda ese margen.
+
+### Forma y crecimiento
+- La forma por rendimiento llega a ±4 por temporada si ha jugado 24.000 segundos o más (±2 si menos).
+- Subida máxima en un verano: 8 si explota, 6 hasta 20 años, 5 hasta 22, 4 hasta 25 y 3 después.
+
+### NCAA y G League reales 2026-27
+- 32 universidades (nuevas: LSU, Vanderbilt, Virginia, St. John's, Texas Tech, Tennessee, Miami y Utah State), Coachella Valley Lakers (antes South Bay) y Laketown Squadron (antes Birmingham), y Mexico City Capitanes. En partidas con el calendario hecho, los clubes nuevos entran la temporada siguiente.
+- Plantillas reales completas (ficheros del usuario). En partidas de 2026-27, tal cual; en 2027-28, un curso más y sin los de último curso; más tarde no se aplican. Los inventados de esos equipos se van; los reales que ya estaban se mueven, sin duplicar; los profesionales no se tocan.
+- Edad por curso (19 primer año … 23 graduado), nacionalidad: estimadas y marcadas.
+- Media base = 55 + 2 · curso + 0,6 · nivel del equipo + bonus de reclutamiento en primer y segundo año (nota ESPN ≥94 +9, 92-93 +7, 89-91 +5, 85-88 +3, 80-84 +1).
+- Con números 2026-27 (ESPN): prod = pts + 0,8 · reb + 1,1 · ast + 1,5 · (rob + tap); media por números = 48 + 0,72 · prod · 30 / minutos (entre 50 y 77); peso = mín(1, partidos / 10) · mín(1, minutos / 18). Media = peso · números + (1 − peso) · base. Promesas del draft 2027: al menos 67 − 0,25 · (puesto − 1).
+- Potencial = mín(93, media + 0,9 · margen por edad + 6/4/2 según nota de reclutamiento); promesas del draft: al menos 92 − 0,4 · (puesto − 1).
+- G League: media 53 + 0,6 · puntos (56-70) si se conocen; si no, 56-62 estimada; edad 22-27 estimada.
+
+### Mensajes más cortos
+- Agentes, ayudante, cuerpo técnico, afición y cesiones: una línea con lo esencial.

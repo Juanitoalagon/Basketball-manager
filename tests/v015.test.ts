@@ -153,7 +153,7 @@ describe('v0.15: partida (acciones, recomendaciones y ajustes del Zaragoza)', ()
     expect(all.length).toBeGreaterThan(3);
     for (const x of all) {
       expect(x.reasons.length).toBeGreaterThanOrEqual(2);
-      expect(x.reasons.some((r) => r.startsWith('Coste'))).toBe(true);
+      expect(x.reasons.some((r) => r.includes('/año'))).toBe(true);
     }
     const now = all.filter((x) => x.kind === 'ahora');
     expect(now.every((x) => x.salary <= s.room)).toBe(true);
@@ -166,7 +166,7 @@ describe('v0.15: partida (acciones, recomendaciones y ajustes del Zaragoza)', ()
     const zar = db.rows<{ u: number }>('SELECT user_club_id AS u FROM universe')[0]!.u;
     const tit = marketSuggestions(db, zar, { goal: 'titular' });
     expect(['alto', 'medio', 'bajo']).toContain(tit.tier);
-    expect(tit.list.every((x) => /Sería tu titular/.test(x.reasons[0]!) || /Cubre/.test(x.reasons[0]!))).toBe(true);
+    expect(tit.list.every((x) => /^Titular en/.test(x.reasons[0]!) || /Cubre/.test(x.reasons[0]!))).toBe(true);
     const fut = marketSuggestions(db, zar, { goal: 'futuro' });
     expect(fut.list.length).toBeGreaterThan(0);
     expect(fut.list.every((x) => x.age <= 23 && x.potential - x.ovr >= 6)).toBe(true);

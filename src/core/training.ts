@@ -141,7 +141,7 @@ export function trainingLog(db: Db, clubId: number, season: number) {
 /**
  * v0.27: medias dinámicas. Cada 4 semanas se compara la valoración por minuto de la temporada (con 150 minutos o
  * más, todas las competiciones) con la que se espera de su media y puesto: objetivo = redondeo de 6·(ratio − 1)
- * (+0,4 con 23 años o menos, −0,4 con 32 o más), entre −3 y +3 en la temporada. Si el objetivo está por encima de
+ * (+0,4 con 23 años o menos, −0,4 con 32 o más), entre −4 y +4 en la temporada (v0.32; más allá de ±2 hacen falta 400 minutos). Si el objetivo está por encima de
  * lo que ya ha cambiado, sube 1 punto; si está por debajo, baja 1 (como mucho 1 cada 4 semanas). Si sube por encima
  * de su potencial, el potencial sube con él (explosión). Tocan los atributos que más pesan en su puesto.
  */
@@ -163,8 +163,11 @@ export function dynamicRatings(db: Db, season: number): string[] {
     const pos = r.pos1 as Pos;
     const age = season - Number(r.birth_year);
     const ratio = Number(r.pir) / (Number(r.sec) / 60) / Math.max(0.05, expPirPerMin(ovr, pos));
-    // v0.30: las bajadas, como mucho −2 en la temporada y nunca por debajo de 45 de media (las subidas, hasta +3).
-    const target = Math.max(-2, Math.min(3, Math.round(6 * (ratio - 1) + (age <= 23 ? 0.4 : age >= 32 ? -0.4 : 0))));
+    // v0.30: nunca por debajo de 45 de media. v0.32: entre −4 y +4 en la temporada, pero pasar de ±2 exige un
+    // rendimiento sostenido: 400 minutos o más (unos 15-20 partidos); con menos, entre −2 y +2.
+    const raw = 6 * (ratio - 1) + (age <= 23 ? 0.4 : age >= 32 ? -0.4 : 0);
+    const long = Number(r.sec) >= 24000;
+    const target = Math.max(long ? -4 : -2, Math.min(long ? 4 : 2, Math.round(raw)));
     const cum = dyn[id] ?? 0;
     const dir: 1 | -1 | 0 = target > cum && ovr < 95 ? 1 : target < cum && ovr > 45 ? -1 : 0;
     if (!dir) continue;
@@ -219,5 +222,5 @@ export function trainingReport(db: Db, season: number): void {
   const top = trainingLog(db, club, season).filter((r) => r.points > 0).sort((a, b) => b.points - a.points).slice(0, 4);
   if (!top.length) return;
   const parts = top.map((r) => `${r.name} +${r.points} (${r.gains.slice(0, 2).map((g) => `${g.label.toLowerCase()} +${g.n}`).join(', ')}${r.trainOvr > 0 ? `; media +${r.trainOvr}` : ''})`);
-  addNews(db, 'club', `Parte del cuerpo técnico: esta temporada, lo que más han mejorado entrenando es ${parts.join('; ')}. Tienes el detalle en Entrenamiento individual.`, club);
+  addNews(db, 'club', `🏋 Lo que más ha mejorado entrenando: ${parts.join('; ')}.`, club);
 }

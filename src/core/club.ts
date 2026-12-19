@@ -427,7 +427,7 @@ export function loanOut(db: Db, playerId: number, toClub: number, option = false
     db.exec('DELETE FROM lineup WHERE player_id = ?', [playerId]);
     db.exec('DELETE FROM player_tendency WHERE player_id = ?', [playerId]);
     db.exec('DELETE FROM player_actions WHERE player_id = ?', [playerId]);
-    addNews(db, 'cesion', `${p.name} se va cedido a ${club} hasta final de temporada (paga el ${Math.round(opt.share * 100)} % de su sueldo)${option ? `, con opción de compra por ${fmtEur(optionFee(db, playerId))}` : ''}.`, u.user_club_id, playerId, { type: 'player', id: playerId });
+    addNews(db, 'cesion', `↔ ${p.name}, cedido a ${club} (paga el ${Math.round(opt.share * 100)} %)${option ? `; opción de compra ${fmtEur(optionFee(db, playerId))}` : ''}.`, u.user_club_id, playerId, { type: 'player', id: playerId });
     bumpRevision(db);
   });
   return { ok: true, message: `${p.name} se va cedido a ${club}. Allí sería ${ROLE_INFO[opt.role].label.toLowerCase()} (unos ${opt.minutes} minutos).` };
@@ -470,7 +470,7 @@ export function loanIn(db: Db, playerId: number, share: number, option = false):
     aiRefillNationals(db, p.club_id!);
     db.exec('UPDATE player SET club_id = ? WHERE id = ?', [u.user_club_id, playerId]);
     db.exec('DELETE FROM lineup WHERE player_id = ?', [playerId]);
-    addNews(db, 'cesion', `${p.name} llega cedido hasta final de temporada (pagas el ${Math.round(share * 100)} % de su sueldo)${option ? `, con opción de compra por ${fmtEur(optionFee(db, playerId))}: la puedes ejercer en su ficha hasta que empiece la temporada que viene` : ''}.`, u.user_club_id, playerId, { type: 'player', id: playerId });
+    addNews(db, 'cesion', `↔ Llega cedido ${p.name} (pagas el ${Math.round(share * 100)} %)${option ? `; opción de compra ${fmtEur(optionFee(db, playerId))}, ejercible en su ficha` : ''}.`, u.user_club_id, playerId, { type: 'player', id: playerId });
     bumpRevision(db);
   });
   return { ok: true, message: `${p.name} llega cedido hasta final de temporada${option ? ' con opción de compra' : ''}.` };
@@ -560,9 +560,9 @@ export function assistantReport(db: Db, clubId: number) {
   const chem = db.rows<{ chemistry: number }>('SELECT chemistry FROM club WHERE id = ?', [clubId])[0]!.chemistry;
   const parts = [
     `química ${chem >= 65 ? 'muy buena' : chem >= 50 ? 'correcta' : 'mejorable'} (${Math.round(chem)})`,
-    tired.length ? `cargados de minutos: ${tired.join(', ')}` : 'nadie arrastra cansancio',
-    sad.length ? `descontentos: ${sad.join(', ')}` : 'el vestuario está tranquilo',
-  ];
+    tired.length ? `cargados: ${tired.join(', ')}` : '',
+    sad.length ? `descontentos: ${sad.join(', ')}` : '',
+  ].filter(Boolean);
   addNews(db, 'ayudante', `Jornada ${round}: ${parts.join('; ')}.`, clubId, null, { type: 'club' });
 }
 
@@ -611,7 +611,7 @@ export function exerciseOption(db: Db, playerId: number): MarketResult {
   if (cash < l.option_fee) return { ok: false, message: `No tienes caja: la opción cuesta ${fmtEur(l.option_fee)} y tienes ${fmtEur(Math.max(0, cash))}.` };
   transaction(db, () => {
     buyOut(db, playerId, l.owner_id, l.club_id, l.option_fee!);
-    addNews(db, 'fichaje', `Ejerces la opción de compra de ${l.name} por ${fmtEur(l.option_fee!)}: ya es jugador tuyo, con el mismo contrato.`, u.user_club_id, playerId, { type: 'player', id: playerId });
+    addNews(db, 'fichaje', `✅ Compras a ${l.name} por ${fmtEur(l.option_fee!)} (mismo contrato).`, u.user_club_id, playerId, { type: 'player', id: playerId });
     bumpRevision(db);
   });
   return { ok: true, message: `${l.name} ya es tuyo (${fmtEur(l.option_fee)}).` };

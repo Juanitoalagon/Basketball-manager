@@ -399,7 +399,8 @@ export function squad(db: Db, clubId: number, season: number, filter: 'all' | 'l
 export function playerDetail(db: Db, id: number) {
   const u = getUniverse(db)!;
   const p = db.rows<Record<string, unknown>>(
-    `SELECT p.*, c.name AS club, c.short AS club_short, c.competition_id, c.colors AS club_colors, y.name AS youth_club FROM player p LEFT JOIN club y ON y.id = p.youth LEFT JOIN club c ON c.id = p.club_id WHERE p.id = ?`,
+    `SELECT p.*, c.name AS club, c.short AS club_short, c.competition_id, c.colors AS club_colors, y.name AS youth_club, tw.name AS two_way_club FROM player p LEFT JOIN club y ON y.id = p.youth LEFT JOIN club c ON c.id = p.club_id
+     LEFT JOIN contract k ON k.player_id = p.id LEFT JOIN club tw ON tw.id = k.two_way WHERE p.id = ?`,
     [id],
   )[0];
   if (!p) throw new Error('Jugador no encontrado.');

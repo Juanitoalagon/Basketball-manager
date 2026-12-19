@@ -48,9 +48,14 @@ export function SeasonSummary({ nav, season }: { nav: Nav; season?: number }) {
       {data.awards.length > 0 && (
         <>
           <h4 className="aw">Premios</h4>
-          <ul className="plain sumlist">
-            {data.awards.map((a, i) => <li key={i} className="tap" onClick={() => nav.player(a.player_id)}><span>{a.label}{a.award === 'quinteto' ? '' : ''}</span><b className={a.mine ? 'good' : ''}>{shortName(a.name)}</b></li>)}
-          </ul>
+          {[...new Set(data.awards.map((a) => a.comp))].map((comp) => (
+            <div key={comp}>
+              <p className="small muted"><b>{comp}</b></p>
+              <ul className="plain sumlist">
+                {data.awards.filter((a) => a.comp === comp).map((a, i) => <li key={i} className="tap" onClick={() => nav.player(a.player_id)}><span>{a.label}{a.rank > 1 && a.award !== 'quinteto' && a.award !== 'quinteto2' ? ` (${a.rank}º)` : ''}</span><b className={a.mine ? 'good' : ''}>{shortName(a.name)}</b></li>)}
+              </ul>
+            </div>
+          ))}
         </>
       )}
 

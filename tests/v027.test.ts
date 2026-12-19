@@ -34,7 +34,7 @@ describe('v0.27', () => {
     const jk = db.rows<{ ovr: number; potential: number }>("SELECT a.ovr, p.potential FROM player p JOIN player_attributes a ON a.player_id = p.id AND a.season = 2026 WHERE p.name = 'Stefan Joksimovic'")[0]!;
     expect(jk.ovr).toBeGreaterThanOrEqual(66);
     expect(jk.potential).toBeGreaterThanOrEqual(90);
-    expect(db.rows<{ n: number }>('SELECT COUNT(*) AS n FROM club WHERE competition_id = ?', [NCAA])[0]!.n).toBe(24);
+    expect(db.rows<{ n: number }>('SELECT COUNT(*) AS n FROM club WHERE competition_id = ?', [NCAA])[0]!.n).toBe(32);
     expect(db.rows<{ name: string }>("SELECT c.name FROM player p JOIN club c ON c.id = p.club_id WHERE p.name = 'Tyran Stokes'")[0]?.name).toBe('Kansas');
     expect(db.rows<{ name: string }>("SELECT c.name FROM player p JOIN club c ON c.id = p.club_id WHERE p.name = 'Ian Platteeuw'")[0]?.name).toBe('Davidson');
     // La NCAA sigue con 30 jornadas.

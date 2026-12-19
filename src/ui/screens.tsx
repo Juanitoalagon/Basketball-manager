@@ -500,7 +500,7 @@ export function PlayerScreen({ id, nav, myClub, onChanged }: { id: number; nav: 
           {p.origin !== 'real' && <Face id={id} nationality={String(p.nationality)} age={data.age} colors={(p.club_colors as string | null) ?? null} size={64} />}
           <div>
             <div className="muted tap" onClick={() => p.club_id && nav.club(Number(p.club_id))}>
-              {p.number !== null ? `#${p.number} · ` : ''}{Number(p.retired) === 2 ? `🎓 Instituto · promoción de ${(() => { try { return JSON.parse(String(p.ext_ids ?? '{}')).promocion ?? '?'; } catch { return '?'; } })()}` : Number(p.retired) ? 'Retirado' : p.club ?? (p.youth_club ? `Cantera · ${p.youth_club}` : 'Sin club')} · {POS_LABEL[p.pos1 as Pos]}{p.pos2 ? ` / ${POS_LABEL[p.pos2 as Pos]}` : ''}
+              {p.number !== null ? `#${p.number} · ` : ''}{Number(p.retired) === 2 ? `🎓 Instituto · promoción de ${(() => { try { return JSON.parse(String(p.ext_ids ?? '{}')).promocion ?? '?'; } catch { return '?'; } })()}` : Number(p.retired) === 3 ? 'En una liga no simulada' : Number(p.retired) ? 'Retirado' : p.club ?? (p.youth_club ? `Cantera · ${p.youth_club}` : 'Sin club')}{p.two_way_club ? ` (contrato doble con ${String(p.two_way_club)})` : ''} · {POS_LABEL[p.pos1 as Pos]}{p.pos2 ? ` / ${POS_LABEL[p.pos2 as Pos]}` : ''}
             </div>
             <h2>{p.name}</h2>
             <div className="keyline">
@@ -891,6 +891,7 @@ function PressPanel({ nav, stamp }: { nav: Nav; stamp: string }) {
   return (
     <section className="press">
       <h3>📰 Prensa</h3>
+      {data.length > 5 && <div className="row"><button className="sec" onClick={() => setAll(!all)}>{all ? 'Ver menos' : 'Ver más titulares'}</button></div>}
       <ul className="plain">
         {(all ? data : data.slice(0, 5)).map((r) => (
           <li key={r.id} className={r.action || r.player_id ? 'tap' : ''} onClick={() => open(r)}>
@@ -898,7 +899,7 @@ function PressPanel({ nav, stamp }: { nav: Nav; stamp: string }) {
           </li>
         ))}
       </ul>
-      {data.length > 5 && <button className="sec" onClick={() => setAll(!all)}>{all ? 'Ver menos' : 'Ver más titulares'}</button>}
+      {data.length > 5 && all && <button className="sec" onClick={() => setAll(false)}>Ver menos</button>}
     </section>
   );
 }

@@ -13,6 +13,7 @@ import { BOX_FIELDS, type EngineTeam, type Intervention, type Level, type Role, 
 import { ROSTER_SIZE, TIER_QUALITY, generateProspect, generateRoster } from './generate';
 import { CUPO_RULES, REAL_CLUBS, cupoOf, makeName } from './names';
 import { computeAwards, gameMvp, monthlyAwards } from './awards';
+import { activateNewClubs } from './import1219b';
 import { graduateProspects } from './import1219';
 import { progressCups } from './cups';
 import { nextForm, pirOf } from './rotation';
@@ -828,7 +829,11 @@ export function scheduleKnockout(db: Db, season: number, comp: number, day: numb
       const loser = f.winner_id === f.high_id ? f.low_id : f.high_id;
       db.exec('INSERT OR IGNORE INTO season_result (season, competition_id) VALUES (?,?)', [season, comp]);
       db.exec('UPDATE season_result SET champion_id = ?, runner_up_id = ? WHERE season = ? AND competition_id = ?', [f.winner_id, loser, season, comp]);
-      if (decidedToday(f)) events.push(`🏆 ${names.get(f.winner_id!)} gana ${COMP_NAME[comp]}.`);
+      if (decidedToday(f)) {
+        events.push(`🏆 ${names.get(f.winner_id!)} gana ${COMP_NAME[comp]}.`);
+        // v0.32: las competiciones que acaban antes que la liga dan sus premios al terminar.
+        if (comp !== COMP.ACB) events.push(...computeAwards(db, season, [comp]));
+      }
       return { finished: true, events };
     }
     for (const s of current) if (decidedToday(s)) events.push(`${names.get(s.winner_id!)} pasa ${round === 1 ? 'a semifinales' : 'a la final'} de ${COMP_NAME[comp]}.`);
@@ -962,6 +967,10 @@ export function startNewSeason(db: Db): { season: number; retired: number; prosp
       }
       // El potencial es el techo: entrenar hace llegar antes, no pasarlo (margen de 1 punto).
       next = capToPotential(attrs, next, r.pos1 as Pos, Number(r.height_cm), ovr, potIn);
+      // v0.32: tope de subida en un verano (los universitarios saltaban de 66 a 82 en un año): +6 hasta los 20 años,
+      // +5 a los 21-22, +4 a los 23-25 y +3 después. Las explosiones tardías (bloom) pueden llegar a +8.
+      const maxUp = bloom ? 8 : age <= 20 ? 6 : age <= 22 ? 5 : age <= 25 ? 4 : 3;
+      next = capToPotential(attrs, next, r.pos1 as Pos, Number(r.height_cm), ovr, ovr + maxUp, 0);
       const nOvr = overall(next, r.pos1 as Pos, Number(r.height_cm));
       if (bloom && nOvr - ovr >= 2 && r.club_id !== null) {
         const txt = `💥 ${String(r.name)} (${age} años) da un salto este verano: de ${ovr} a ${nOvr} de media.`;
@@ -1024,19 +1033,30 @@ export function startNewSeason(db: Db): { season: number; retired: number; prosp
     }
     // v0.20: los agentes libres que sobran (más de 150) se van a ligas que no simulamos: primero los de menos media
     // con 21 años o más (en la prueba de 10 temporadas la bolsa llegaba a 340 sin que nadie los fichara).
+    // v0.32: no se van los jóvenes (23 o menos), los que sigues, los que acaban de salir de tu club ni los que tienen
+    // una negociación u oferta abierta. Se van antes los inventados que los reales (aunque tengan peor media) y, dentro
+    // de cada grupo, los de menos media más lo que les queda por crecer (así se marchaba gente como Isaac Nogués).
+    // Ya no se marcan como retirados sino «en una liga no simulada» (retired = 3).
     const extra = db.rows<{ id: number }>(
-      `SELECT p.id FROM player p JOIN player_attributes a ON a.player_id = p.id AND a.season = ? WHERE p.club_id IS NULL AND p.youth = 0 AND p.retired = 0 AND ? - p.birth_year >= 21
-       AND p.id NOT IN (SELECT player_id FROM precontract) ORDER BY a.ovr DESC LIMIT -1 OFFSET 150`,
-      [season, season],
+      `SELECT p.id FROM player p JOIN player_attributes a ON a.player_id = p.id AND a.season = ?
+       WHERE p.club_id IS NULL AND p.youth = 0 AND p.retired = 0 AND ? - p.birth_year >= 24
+       AND p.id NOT IN (SELECT player_id FROM precontract) AND p.id NOT IN (SELECT player_id FROM watch)
+       AND p.id NOT IN (SELECT player_id FROM negotiation) AND p.id NOT IN (SELECT player_id FROM market_offer)
+       AND NOT EXISTS (SELECT 1 FROM transfer t WHERE t.player_id = p.id AND t.from_club = ? AND t.season >= ?)
+       ORDER BY (p.origin = 'real') DESC, a.ovr + 0.5 * MAX(0, p.potential_est - a.ovr) DESC LIMIT -1 OFFSET 150`,
+      [season, season, u.user_club_id ?? -1, old],
     );
     // v0.26: si no tiene atributos de otra temporada, se queda con los de esta (antes su ficha daba error).
     for (const x of extra) {
-      db.exec('UPDATE player SET retired = 1 WHERE id = ?', [x.id]);
+      db.exec('UPDATE player SET retired = 3 WHERE id = ?', [x.id]);
       db.exec('DELETE FROM player_attributes WHERE player_id = ? AND season = ? AND EXISTS (SELECT 1 FROM player_attributes WHERE player_id = ? AND season < ?)', [x.id, season, x.id, season]);
     }
+    if (extra.length) events.push(`${extra.length} agentes libres sin equipo se marchan a ligas que no se simulan (ninguno de 23 años o menos, ni de los que sigues).`);
     // Que siempre quede un mercado de agentes libres con el que trabajar.
     const left = db.rows<{ n: number }>('SELECT COUNT(*) AS n FROM player WHERE club_id IS NULL AND retired = 0 AND youth = 0')[0]!.n;
     if (left < 35) addFreeAgents(db, rng, 35 - left, season);
+    // v0.32: universidades y equipos de G League nuevos que esperaban a la temporada siguiente.
+    activateNewClubs(db);
     scheduleSeason(db, season, u.seed);
     setupWorld(db);
     // v0.21: NBA Europe (los candidatos deciden en el verano de 2029; desde 2030, miembros de cada temporada).

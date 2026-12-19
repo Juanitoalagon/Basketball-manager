@@ -130,6 +130,11 @@ export const LEAGUES: LeagueDef[] = [
       C('Illinois', 'ILL', 'Champaign', 3, '#e84a27', '#13294b'), C('BYU', 'BYU', 'Provo', 2, '#002e5d'), C('Arkansas', 'ARK', 'Fayetteville', 2, '#9d2235'),
       C('Alabama', 'ALA', 'Tuscaloosa', 2, '#9e1b32'), C('USC', 'USC', 'Los Angeles', 1, '#990000', '#ffc72c'), C('Utah', 'UTH', 'Salt Lake City', 0, '#cc0000'),
       C('Davidson', 'DAV', 'Davidson', -1, '#c8102e', '#000000'), C('Florida', 'FLA', 'Gainesville', 3, '#0021a5', '#fa4616'),
+      // v0.32: las 8 que faltaban del paquete de 32 universidades.
+      C('LSU', 'LSU', 'Baton Rouge', 4, '#461d7c', '#fdd023'), C('Vanderbilt', 'VAN', 'Nashville', 3, '#111111', '#cfae70'),
+      C('Virginia', 'UVA', 'Charlottesville', 3, '#232d4b', '#f84c1e'), C("St. John's", 'SJU', 'Nueva York', 3, '#d41b2c', '#ffffff'),
+      C('Texas Tech', 'TTU', 'Lubbock', 3, '#cc0000', '#111111'), C('Tennessee', 'TNV', 'Knoxville', 3, '#ff8200', '#ffffff'),
+      C('Miami (FL)', 'MIF', 'Coral Gables', 1, '#005030', '#f47321'), C('Utah State', 'USU', 'Logan', 1, '#0f2439', '#ffffff'),
     ],
   },
   {
@@ -141,22 +146,24 @@ export const LEAGUES: LeagueDef[] = [
       C('Texas Legends', 'TXL', 'Frisco', 0, '#00538c', '#b8c4ca'), C('Grand Rapids Gold', 'GRG', 'Grand Rapids', 0, '#0e2240', '#fec524'),
       C('Motor City Cruise', 'MCC', 'Detroit', 0, '#c8102e', '#1d42ba'), C('Santa Cruz Warriors', 'SCW', 'Santa Cruz', 1, '#1d428a', '#ffc72c'),
       C('Rio Grande Valley Vipers', 'RGV', 'Edinburg', 1, '#ce1141', '#ffffff'), C('Noblesville Boom', 'NOB', 'Noblesville', 0, '#002d62', '#fdbb30'),
-      C('San Diego Clippers', 'SDC', 'San Diego', 0, '#c8102e', '#1d428a'), C('South Bay Lakers', 'SBL', 'El Segundo', 1, '#552583', '#fdb927'),
+      C('San Diego Clippers', 'SDC', 'San Diego', 0, '#c8102e', '#1d428a'), C('Coachella Valley Lakers', 'CVL', 'Palm Desert', 1, '#552583', '#fdb927'),
       C('Memphis Hustle', 'MHU', 'Southaven', 0, '#5d76a9', '#12173f'), C('Sioux Falls Skyforce', 'SFS', 'Sioux Falls', 1, '#98002e', '#f9a01b'),
       C('Wisconsin Herd', 'WIH', 'Oshkosh', 0, '#00471b', '#eee1c6'), C('Iowa Wolves', 'IAW', 'Des Moines', 0, '#0c2340', '#78be20'),
-      C('Birmingham Squadron', 'BIR', 'Birmingham', 0, '#0c2340', '#c8102e'), C('Westchester Knicks', 'WKN', 'White Plains', 1, '#006bb6', '#f58426'),
+      C('Laketown Squadron', 'LKT', 'Kenner', 0, '#0c2340', '#c8102e'), C('Westchester Knicks', 'WKN', 'White Plains', 1, '#006bb6', '#f58426'),
       C('Oklahoma City Blue', 'OKB', 'Oklahoma City', 1, '#007ac1', '#ef3b24'), C('Osceola Magic', 'OSC', 'Kissimmee', 1, '#0077c0', '#c4ced4'),
       C('Delaware Blue Coats', 'DBC', 'Wilmington', 0, '#006bb6', '#ed174c'), C('Valley Suns', 'VSU', 'Phoenix', 0, '#1d1160', '#e56020'),
       C('Rip City Remix', 'RCR', 'Portland', 0, '#e03a3e', '#111111'), C('Stockton Kings', 'STK', 'Stockton', 1, '#5a2d81', '#63727a'),
       C('Austin Spurs', 'AUS', 'Austin', 1, '#111111', '#c4ced4'), C('Raptors 905', 'R90', 'Mississauga', 1, '#ce1141', '#111111'),
       C('Salt Lake City Stars', 'SLC', 'Salt Lake City', 0, '#002b5c', '#f9a01b'), C('Capital City Go-Go', 'CGG', 'Washington', 0, '#002b5c', '#e31837'),
+      // v0.32: los Capitanes no tienen franquicia NBA.
+      C('Mexico City Capitanes', 'MXC', 'Ciudad de México', 0, '#111111', '#c8102e'),
     ],
   },
 ];
 /** v0.26: afiliación G League → NBA (mismo orden que los equipos NBA de arriba). */
 export const GL_AFFILIATE: Record<string, string> = {
   CPS: 'ATL', MAI: 'BOS', LIN: 'BKN', GBO: 'CHA', WCB: 'CHI', CCH: 'CLE', TXL: 'DAL', GRG: 'DEN', MCC: 'DET', SCW: 'GSW',
-  RGV: 'HOU', NOB: 'IND', SDC: 'LAC', SBL: 'LAL', MHU: 'MEM', SFS: 'MIA', WIH: 'MKE', IAW: 'MIN', BIR: 'NOP', WKN: 'NYK',
+  RGV: 'HOU', NOB: 'IND', SDC: 'LAC', CVL: 'LAL', MHU: 'MEM', SFS: 'MIA', WIH: 'MKE', IAW: 'MIN', LKT: 'NOP', WKN: 'NYK',
   OKB: 'OKC', OSC: 'ORL', DBC: 'PHI', VSU: 'PHX', RCR: 'POR', STK: 'SAC', AUS: 'SPU', R90: 'TOR', SLC: 'UTA', CGG: 'WAS',
 };
 export const LEAGUE_BY_ID = new Map(LEAGUES.map((l) => [l.id, l]));
@@ -614,8 +621,9 @@ export function collegeExit(db: Db, oldSeason: number, newSeason: number, rng: R
     // v0.14: con precontrato en Europa solo se le elige en la primera ronda (en la segunda se queda en Europa).
     if (round === 1) pool = pool.filter((r) => !pre.has(r.id));
     for (const club of order) {
-      const size = db.rows<{ n: number }>('SELECT COUNT(*) AS n FROM player WHERE club_id = ? AND retired = 0', [club])[0]!.n;
-      if (size >= 15 || !pool.length) continue;
+      // v0.32: todos eligen, aunque tengan la plantilla llena (antes, con 15, se saltaban el turno y casi nadie
+      // elegía); luego cortan a los que sobran (ver más abajo).
+      if (!pool.length) continue;
       const p = pool.shift()!;
       pickNo++;
       const nums = new Set(db.rows<{ number: number }>('SELECT number FROM player WHERE club_id = ? AND number IS NOT NULL', [club]).map((x) => x.number));
@@ -632,6 +640,37 @@ export function collegeExit(db: Db, oldSeason: number, newSeason: number, rng: R
         db.exec('INSERT INTO news (season, day, club_id, player_id, kind, text, action) VALUES (?,?,?,?,?,?,NULL)', [newSeason, 0, to, p.id, 'fichaje', `${p.name} sale elegido en el puesto ${pickNo} del draft de la NBA: su precontrato con ${cname} queda anulado.`]);
         events.push(`${p.name} sale en la primera ronda del draft (n.º ${pickNo}): se anula su precontrato con ${cname}.`);
       }
+    }
+  }
+  // v0.32: como en la NBA, quien pasa de 15 corta a los que menos aportan (nunca a los de primera ronda de este draft):
+  // quedan libres y su contrato se rescinde sin coste para nadie (se paga como en la realidad, fuera del juego).
+  const affOf = new Map([...gleagueAffiliates(db)].map(([g, n]) => [n, g]));
+  const firstRound = new Set(db.rows<{ p: number }>('SELECT player_id AS p FROM draft_pick WHERE season = ? AND pick <= ?', [newSeason, order.length]).map((x) => x.p));
+  for (const club of order) {
+    const roster = db.rows<{ id: number; name: string; ovr: number; age: number }>(
+      `SELECT p.id, p.name, a.ovr, ? - p.birth_year AS age FROM player p JOIN player_attributes a ON a.player_id = p.id AND a.season = ?
+       WHERE p.club_id = ? AND p.retired = 0 ORDER BY a.ovr DESC`,
+      [newSeason, newSeason, club],
+    );
+    const cut = roster.filter((r) => !firstRound.has(r.id)).sort((a, b) => a.ovr - Math.max(0, 24 - a.age) - (b.ovr - Math.max(0, 24 - b.age)));
+    const gl = affOf.get(club);
+    for (let k = 0; k < roster.length - 15 && k < cut.length; k++) {
+      const r = cut[k]!;
+      // v0.32: contrato doble. Los de 25 años o menos van a su filial de la G League (como mucho 3 por franquicia):
+      // juegan allí y la franquicia los sube cuando le faltan jugadores.
+      const twoWays = gl ? db.rows<{ n: number }>('SELECT COUNT(*) AS n FROM contract WHERE two_way = ?', [club])[0]!.n : 99;
+      const glSize = gl ? db.rows<{ n: number }>('SELECT COUNT(*) AS n FROM player WHERE club_id = ? AND retired = 0', [gl])[0]!.n : 99;
+      if (gl && r.age <= 25 && twoWays < 3 && glSize < 15) {
+        db.exec('UPDATE player SET club_id = ?, number = NULL WHERE id = ?', [gl, r.id]);
+        db.exec('UPDATE contract SET club_id = ?, salary = MIN(salary, 600000), until = MIN(until, ?), two_way = ? WHERE player_id = ?', [gl, newSeason + 1, club, r.id]);
+        db.exec('DELETE FROM lineup WHERE player_id = ?', [r.id]);
+        db.exec("INSERT INTO transfer (season, day, player_id, from_club, to_club, fee, salary, until, kind) VALUES (?,0,?,?,?,0,NULL,NULL,'gleague')", [newSeason, r.id, club, gl]);
+        continue;
+      }
+      db.exec('DELETE FROM contract WHERE player_id = ?', [r.id]);
+      db.exec('UPDATE player SET club_id = NULL, number = NULL WHERE id = ?', [r.id]);
+      db.exec('DELETE FROM lineup WHERE player_id = ?', [r.id]);
+      db.exec("INSERT INTO transfer (season, day, player_id, from_club, to_club, fee, salary, until, kind) VALUES (?,0,?,?,NULL,0,NULL,NULL,'rescision')", [newSeason, r.id, club]);
     }
   }
   const drafted = out.length - out.filter((r) => db.rows<{ c: number | null }>('SELECT club_id AS c FROM player WHERE id = ?', [r.id])[0]?.c === null).length;
@@ -758,10 +797,11 @@ export function gleagueMoves(db: Db, season: number, userClub: number | null): s
     if (nba === userClub || gl === userClub) continue;
     const size = (c: number, healthy = false) => db.rows<{ n: number }>(`SELECT COUNT(*) AS n FROM player WHERE club_id = ? AND retired = 0${healthy ? ' AND injury_games = 0' : ''}`, [c])[0]!.n;
     if ((size(nba, true) < 12 || size(nba) < 13) && size(gl) >= 10) {
-      const up = db.rows<{ id: number; name: string }>('SELECT p.id, p.name FROM player p JOIN player_attributes a ON a.player_id = p.id AND a.season = ? WHERE p.club_id = ? AND p.retired = 0 AND p.injury_games = 0 AND p.id NOT IN (SELECT player_id FROM loan) ORDER BY a.ovr DESC LIMIT 1', [season, gl])[0];
+      // v0.32: primero los que tienen contrato doble con la franquicia.
+      const up = db.rows<{ id: number; name: string }>('SELECT p.id, p.name FROM player p JOIN player_attributes a ON a.player_id = p.id AND a.season = ? LEFT JOIN contract k ON k.player_id = p.id WHERE p.club_id = ? AND p.retired = 0 AND p.injury_games = 0 AND p.id NOT IN (SELECT player_id FROM loan) ORDER BY (k.two_way = ?) DESC, a.ovr DESC LIMIT 1', [season, gl, nba])[0];
       if (up) {
         db.exec('UPDATE player SET club_id = ?, number = NULL WHERE id = ?', [nba, up.id]);
-        db.exec('UPDATE contract SET club_id = ?, salary = MAX(salary, 600000), clause = NULL WHERE player_id = ?', [nba, up.id]);
+        db.exec('UPDATE contract SET club_id = ?, salary = MAX(salary, 600000), clause = NULL, two_way = NULL WHERE player_id = ?', [nba, up.id]);
         db.exec('DELETE FROM lineup WHERE player_id = ?', [up.id]);
         db.exec("INSERT INTO transfer (season, day, player_id, from_club, to_club, fee, salary, until, kind) VALUES (?,(SELECT game_day FROM universe),?,?,?,0,600000,?,'gleague')", [season, up.id, gl, nba, season]);
         ev.push(up.name);
@@ -772,7 +812,7 @@ export function gleagueMoves(db: Db, season: number, userClub: number | null): s
       const down = rows.slice(12).filter((r) => r.age <= 25).sort((a, b) => a.age - b.age)[0];
       if (down && size(gl) < 14) {
         db.exec('UPDATE player SET club_id = ?, number = NULL WHERE id = ?', [gl, down.id]);
-        db.exec('UPDATE contract SET club_id = ? WHERE player_id = ?', [gl, down.id]);
+        db.exec('UPDATE contract SET club_id = ?, two_way = ? WHERE player_id = ?', [gl, nba, down.id]);
         db.exec('DELETE FROM lineup WHERE player_id = ?', [down.id]);
         db.exec("INSERT INTO transfer (season, day, player_id, from_club, to_club, fee, salary, until, kind) VALUES (?,(SELECT game_day FROM universe),?,?,?,0,NULL,NULL,'gleague')", [season, down.id, nba, gl]);
       }

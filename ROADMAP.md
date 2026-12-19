@@ -43,6 +43,8 @@
 
 - (Hecho en 0.24: ranuras de partidas, prima por objetivos y opción de salida, caras «Retrato», pabellón con aforo, palcos y gestión automática.)
 - (Hecho en 0.25: VA en estadísticas, paradas por parcial configurable, defensa rival visible y adaptación de la IA, «Flotar», cesiones a ligas europeas, NBA Europe con nombres reales y Madrid = Real Madrid, filtros en Próxima temporada, pasaportes más difíciles con arraigo, bolsa de libres que se repone, más asistencias de pívots y aleros pasadores.)
+- (Hecho en 0.32: draft con contratos dobles, premios por competición, 2x1 on fire, previsión del presupuesto, NCAA y G League reales, mensajes cortos.)
+- Pendiente (0.32): números reales del resto de universitarios (solo ~85 tienen); edades reales de la G League; reinvertir lo ganado en ventas en el presupuesto.
 - (Hecho en 0.31: Euroliga completa con Dubai y Hapoel reales, base de datos del 19-12-2026, reserva de instituto que pasa a la NCAA, cesiones con opción de compra.)
 - (Hecho en 0.30: ídolos y reacción de la afición, forma que se asienta en verano, revisión de medias ACB 2026-27, agentes libres con pasado NBA o Euroliga, club propio desde cero.)
 - (Hecho en 0.29: entrenamiento que se nota, agentes que avisan del margen que falta, Killian Hayes.)

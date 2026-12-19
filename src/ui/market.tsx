@@ -309,6 +309,7 @@ type Market = {
   loan: { owner_id: number; club_id: number; owner: string; club: string; share: number; option_fee: number | null } | null;
   hs?: boolean;
   optionFee: number | null;
+  nextPlan: { season: number; budget: number; committed: number; room: number } | null;
   patience: number; clubPatience: number; need: number; sellerWants: number | null; trusts?: boolean; offers: { id: number; club: string; fee: number; expires_day: number }[];
   stepDown: number; stepDownStarter: number; ncaa: boolean; nba: boolean; loanBlock?: string | null; bonus?: number; optOut?: boolean; loanOwner: number | null; nationality: string; myCupo: { NAC: number; COM: number; EXT: number } | null;
   pre: { ok: boolean; label: string; detail: string; ask: number; years: number; ncaa: boolean; now: boolean; mine: boolean } | null;
@@ -436,6 +437,16 @@ export function ContractCard({ id, myClub, injury, onChanged, nav }: { id: numbe
       <select value={years} onChange={(e) => setYears(Number(e.target.value))}>
         {[1, 2, 3, 4].map((y) => (<option key={y} value={y}>{y}</option>))}
       </select>
+      {(() => {
+        // v0.32: lo que te deja para la temporada que viene (si el contrato llega a ella).
+        const np = data.nextPlan;
+        if (!np) return null;
+        const reaches = mode === 'renew' || mode === 'pre' || years >= 2 || data.phase === 'fin';
+        if (!reaches) return null;
+        const already = mode === 'renew' && data.yearsLeft > 0 ? data.salary ?? 0 : 0;
+        const after = np.room - (salary - already);
+        return <small className={after < 0 ? 'bad' : 'muted'}>Temporada {seasonLabel(np.season)}: margen previsto {eur(np.room)} → {eur(after)}{after < 0 ? ' (te faltaría dinero: tendrías que tirar de caja o vender)' : ''}</small>;
+      })()}
     </label>
   );
   // v0.24: prima por objetivos y opción de salida.
@@ -745,6 +756,16 @@ export function FinanceScreen({ clubId, nav }: { clubId: number; nav: Nav }) {
           <div><div className={`kv ${data.club.cash < 0 ? 'bad' : ''}`}>{eur(data.club.cash)}</div><div className="kk">Caja para traspasos</div></div>
         </div>
         <p className="muted small">El margen salarial que no gastes pasa a la caja al acabar la temporada. Los premios (playoffs, final, título) también. Con deudas, el presupuesto del año siguiente baja.</p>
+      </section>
+      <section>
+        <h3>Temporada {seasonLabel(data.next.season)} (previsión)</h3>
+        <div className="kpis">
+          <div><div className="kv">{eur(data.next.budget)}</div><div className="kk">Presupuesto previsto</div></div>
+          <div><div className="kv">{eur(data.next.committed)}</div><div className="kk">Ya comprometido ({data.next.players} jugadores)</div></div>
+          <div><div className={`kv ${data.next.room < 0 ? 'bad' : 'good'}`}>{eur(data.next.room)}</div><div className="kk">Margen previsto</div></div>
+          <div><div className={`kv ${data.next.cashEnd < 0 ? 'bad' : ''}`}>{eur(data.next.cashEnd)}</div><div className="kk">Caja prevista al cerrar</div></div>
+        </div>
+        <p className="muted small">El presupuesto previsto sale de lo que genera el club (taquilla, patrocinio y premios menos gastos) y del objetivo de la directiva. La caja que pases a sueldos solo vale para esta temporada: si fichas a varios años pagándolo con caja, el año que viene te faltará ese dinero salvo que vuelvas a tener caja.</p>
       </section>
       <section>
         <h3>Ingresos y gastos</h3>

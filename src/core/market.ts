@@ -600,6 +600,8 @@ export function marketInfo(db: Db, playerId: number) {
     optOut: (db.rows<{ opt_out: number }>('SELECT opt_out FROM contract WHERE player_id = ?', [playerId])[0]?.opt_out ?? 0) === 1,
     age: e.econ.age,
     preferredYears: preferredYears(e.econ.age),
+    /** v0.32: cómo queda tu temporada que viene (para avisar al fichar o renovar). */
+    nextPlan: e.userClub ? nextSeasonPlan(db, e.userClub) : null,
     patience: e.userClub ? patience(db, playerId, e.userClub) : 100,
     clubPatience: e.userClub ? patience(db, playerId, -e.userClub) : 100,
     need: e.userClub && e.club_id !== e.userClub ? currentNeed(db, playerId, e.userClub, preferredYears(e.econ.age), null) : e.userClub && e.club_id === e.userClub ? currentNeed(db, playerId, e.userClub, preferredYears(e.econ.age), null, true) : e.ask,
@@ -649,7 +651,22 @@ export function finances(db: Db, clubId: number) {
   // v0.27: de dónde entra y a dónde va la caja (movimientos de tu club).
   const cashLog = db.rows<{ season: number; day: number; delta: number; cash_after: number; reason: string | null }>('SELECT season, day, delta, cash_after, reason FROM cash_log WHERE season = ? ORDER BY id DESC LIMIT 60', [u.game_season]);
   const cashBy = db.rows<{ reason: string | null; total: number; n: number }>("SELECT COALESCE(reason, 'Otros') AS reason, SUM(delta) AS total, COUNT(*) AS n FROM cash_log WHERE season = ? GROUP BY COALESCE(reason, 'Otros') ORDER BY ABS(SUM(delta)) DESC", [u.game_season]);
-  return { club, income, season: u.game_season, payroll: contracts.reduce((a, c) => a + c.salary, 0), contracts, history, transfers, cashLog, cashBy };
+  return { club, income, season: u.game_season, payroll: contracts.reduce((a, c) => a + c.salary, 0), contracts, history, transfers, cashLog, cashBy, next: nextSeasonPlan(db, clubId) };
+}
+
+/**
+ * v0.32: la temporada que viene, para planificar: presupuesto previsto (sin la caja que pases a sueldos), lo que ya
+ * tienes comprometido (contratos que siguen y precontratos firmados) y el margen que te queda. La caja pasada a
+ * sueldos solo vale para la temporada en que se pasa.
+ */
+export function nextSeasonPlan(db: Db, clubId: number) {
+  const u = getUniverse(db)!;
+  const f = seasonForecast(db, clubId, u.game_season);
+  const committed = Number(db.rows<{ s: number | null }>('SELECT SUM(salary) AS s FROM contract WHERE club_id = ? AND until > ?', [clubId, u.game_season])[0]!.s ?? 0)
+    + Number(db.rows<{ s: number | null }>('SELECT SUM(salary) AS s FROM precontract WHERE club_id = ?', [clubId])[0]!.s ?? 0);
+  const players = db.rows<{ n: number }>('SELECT COUNT(*) AS n FROM contract WHERE club_id = ? AND until > ?', [clubId, u.game_season])[0]!.n
+    + db.rows<{ n: number }>('SELECT COUNT(*) AS n FROM precontract WHERE club_id = ?', [clubId])[0]!.n;
+  return { season: u.game_season + 1, budget: f.nextBudget, committed, room: f.nextBudget - committed, players, cashEnd: f.cashEnd };
 }
 
 /** Premios en metálico de una temporada: título y final de cada competición y 350.000 € por jugar los playoffs ACB. */

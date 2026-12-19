@@ -54,22 +54,22 @@ export function fansOnMove(db: Db, pid: number, from: number | null, to: number 
     const mpg = now > 0 ? now : info.mpg;
     const why = p?.wants_out ? 'pedía salir' : mpg < 12 ? 'ya apenas jugaba' : rank > 8 ? 'ya no era de los importantes' : null;
     if (info.idol) {
-      if (why) addNews(db, 'club', `La afición despide con cariño a ${name}, uno de sus ídolos (${info.seasons} temporadas en el club). No hay enfado: ${why}.`, from, pid);
+      if (why) addNews(db, 'club', `La afición despide con cariño a ${name}, su ídolo: ${why}.`, from, pid);
       else {
         bump(db, from, -10);
-        addNews(db, 'club', `La grada no perdona la salida de ${name}: era su ídolo (${info.seasons} temporadas en el club) y seguía siendo importante. Ánimo de la afición −10 (va menos gente al pabellón).`, from, pid);
+        addNews(db, 'club', `😠 La grada no perdona la salida de ${name}, su ídolo. Afición −10.`, from, pid);
       }
     } else if (!why && mpg >= 24 && info.seasons >= 2) {
       bump(db, from, -4);
-      addNews(db, 'club', `A la afición no le gusta perder a ${name}, que jugaba mucho. Ánimo de la afición −4.`, from, pid);
+      addNews(db, 'club', `A la afición no le gusta perder a ${name}. Afición −4.`, from, pid);
     }
   }
   if (to === u.c) {
     const o = db.rows<{ ovr: number }>('SELECT ovr FROM player_attributes WHERE player_id = ? AND season = ?', [pid, u.s])[0]?.ovr ?? 0;
     const best = Number(db.rows<{ m: number | null }>('SELECT MAX(a.ovr) AS m FROM player p JOIN player_attributes a ON a.player_id = p.id AND a.season = ? WHERE p.club_id = ? AND p.retired = 0 AND p.id <> ?', [u.s, to, pid])[0]?.m ?? 99);
     const back = seasonsAt(db, pid, to) >= 3;
-    if (back) { bump(db, to, 3); addNews(db, 'club', `${name} vuelve a casa y la afición lo celebra. Ánimo de la afición +3.`, to, pid); }
-    else if (o > best) { bump(db, to, 4); addNews(db, 'club', `Ilusión en la grada con el fichaje de ${name}, el mejor de la plantilla. Ánimo de la afición +4.`, to, pid); }
+    if (back) { bump(db, to, 3); addNews(db, 'club', `${name} vuelve a casa. Afición +3.`, to, pid); }
+    else if (o > best) { bump(db, to, 4); addNews(db, 'club', `Ilusión con el fichaje de ${name}. Afición +4.`, to, pid); }
   }
 }
 

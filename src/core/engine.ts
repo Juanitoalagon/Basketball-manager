@@ -196,6 +196,11 @@ export interface Defense {
   mark: number | null;
   system?: DefSystem;
   special?: Special | null;
+  /**
+   * v0.32: 2x1 al que esté «on fire». Lo activas tú (te lo propone el ayudante): en cada posesión se dobla al rival en
+   * pista que esté on fire (ver onFire); si no hay ninguno en pista, nadie.
+   */
+  hotDouble?: boolean;
   /** Emparejamientos manuales: atacante rival → defensor propio. El resto, automático. */
   matchups?: Record<number, number>;
 }
@@ -1058,8 +1063,19 @@ export function simulateGame(home: EngineTeam, away: EngineTeam, seed: number, o
   const specialOf = (d: number): Special | null => {
     const df = defs[d]!;
     const sp = df.special ?? (df.mark ? { id: df.mark, mode: 'negar' as const } : null);
-    if (!sp) return floatPick(d);
-    return sides[1 - d]!.court.some((l) => l.p.id === sp.id) ? sp : floatPick(d);
+    if (sp && sides[1 - d]!.court.some((l) => l.p.id === sp.id)) return sp;
+    if (df.hotDouble) {
+      // v0.32: el rival en pista más caliente de los que están on fire.
+      let best: Live | null = null;
+      for (const l of sides[1 - d]!.court) if (onFire(l) && (!best || l.box[F.pts]! > best.box[F.pts]!)) best = l;
+      if (best) return { id: best.p.id, mode: 'dos', auto: true };
+    }
+    return floatPick(d);
+  };
+  /** v0.32: «on fire»: 12 puntos o más con al menos la mitad de sus tiros de campo dentro. */
+  const onFire = (l: Live) => {
+    const fga = l.box[F.fga2]! + l.box[F.fga3]!;
+    return l.box[F.pts]! >= 12 && fga > 0 && (l.box[F.fgm2]! + l.box[F.fgm3]!) / fga >= 0.5;
   };
   /**
    * v0.26: flotar automático. Sin otro marcaje especial, la defensa deja tirar al peor tirador exterior rival que esté

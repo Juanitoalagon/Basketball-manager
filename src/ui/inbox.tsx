@@ -34,6 +34,8 @@ export function InboxPanel({ clubId, nav }: { clubId: number; nav: Nav }) {
       <h3>
         Bandeja de entrada {data.unread > 0 && <span className="badge">{data.unread}</span>}
       </h3>
+      {/* v0.32: el botón también arriba, para no tener que bajar hasta el final para recogerlo. */}
+      {data.rows.length > 5 && <div className="row"><button className="sec" onClick={() => setAll(!all)}>{all ? 'Ver menos' : `Ver todo (${data.rows.length})`}</button></div>}
       {data.rows.length === 0 && <p className="muted">Aquí llegarán las ofertas, los informes del ayudante, la directiva, las lesiones y los contratos.</p>}
       <ul className="plain">
         {rows.map((r) => (
@@ -45,7 +47,7 @@ export function InboxPanel({ clubId, nav }: { clubId: number; nav: Nav }) {
         ))}
       </ul>
       <div className="row">
-        {data.rows.length > 5 && <button className="sec" onClick={() => setAll(!all)}>{all ? 'Ver menos' : `Ver todo (${data.rows.length})`}</button>}
+        {data.rows.length > 5 && all && <button className="sec" onClick={() => setAll(false)}>Ver menos</button>}
         {data.unread > 0 && <button className="sec" onClick={async () => { await call('markRead', { clubId }); reload(); }}>Marcar todo como leído</button>}
       </div>
       {data.agents !== undefined && (

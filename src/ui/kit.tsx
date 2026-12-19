@@ -11,12 +11,7 @@ export const pcRaw = (x: number | null | undefined) => (x === null || x === unde
 export const mins = (sec: number, gp = 1) => (gp > 0 ? f1(sec / 60 / gp) : '—');
 export const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.max(0, s % 60)).padStart(2, '0')}`;
 export const signed = (x: number) => (x > 0 ? `+${f0(x)}` : f0(x));
-/** «Óscar Crespo Reyes» → «Ó. Crespo»; «Rokas Petrauskas» → «R. Petrauskas». Para tablas estrechas. */
-export function shortName(name: string): string {
-  const p = name.trim().split(/\s+/);
-  if (p.length < 2) return name;
-  return `${p[0]![0]}. ${p.length >= 3 ? p[1] : p.slice(1).join(' ')}`;
-}
+export { shortName, surnameOf } from './shortname';
 /** Orden natural de las posiciones al ordenar tablas: PG, SG, SF, PF, C. */
 export const POS_ORDER: Record<string, number> = { PG: 1, SG: 2, SF: 3, PF: 4, C: 5 };
 export const posSort = (pos1: string, pos2?: string | null) => (POS_ORDER[pos1] ?? 9) + (pos2 ? (POS_ORDER[pos2] ?? 0) / 10 : 0);

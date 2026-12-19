@@ -22,7 +22,7 @@ export function AwardsView({ nav, myClub }: { nav: Nav; myClub: number }) {
   const [season, setSeason] = useState<number | undefined>(undefined);
   const { data, error } = useData<Awards>('awards', { season }, [season]);
   if (!data) return <Loading error={error} />;
-  if (!data.seasons.length) return <section><p className="muted">Los premios se entregan al terminar cada temporada (con la final de la ACB).</p></section>;
+  if (!data.seasons.length) return <section><p className="muted">Los premios se entregan al terminar cada competición: las europeas y la Copa con su final; la liga, al cerrar la temporada.</p></section>;
   const row = (r: Awards['rows'][number], big = false) => (
     <li key={`${r.award}-${r.rank}-${r.player_id}`} className={`tap award ${r.club_id === myClub ? 'me' : ''}`} onClick={() => nav.player(r.player_id)}>
       {big && <Face id={r.player_id} nationality={r.nationality} age={data.season - r.birth_year} size={30} />}
@@ -37,7 +37,7 @@ export function AwardsView({ nav, myClub }: { nav: Nav; myClub: number }) {
           {data.seasons.map((s) => <option key={s} value={s}>{seasonLabel(s)}</option>)}
         </select>
       </div>
-      {[1, 2, 4, 5, 14].map((comp) => {
+      {[1, 2, 4, 5, 14, 3, 6].map((comp) => {
         const rows = data.rows.filter((r) => r.competition_id === comp);
         const months = (data.months ?? []).filter((m) => m.competition_id === comp);
         if (!rows.length && !months.length) return null;

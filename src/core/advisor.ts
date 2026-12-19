@@ -242,10 +242,10 @@ export function marketSuggestions(db: Db, clubId: number, f: SuggestFilters = {}
       let g = 0;
       let txt = '';
       if (goal === 'titular' || goal === 'estrella') {
-        if (v > d.s) { g = v - d.s + 0.5 * (d.s - d.b); txt = `Sería tu titular en ${pos}: ${Math.round(v)} de media en el puesto frente a ${Math.round(d.s)} de ${d.sName ?? 'tu titular'}`; }
+        if (v > d.s) { g = v - d.s + 0.5 * (d.s - d.b); txt = `Titular en ${pos}: ${Math.round(v)} vs ${Math.round(d.s)}`; }
         if (goal === 'estrella' && v < Math.max(d.s, ref[pos].s) + 3) g = 0;
       } else if (goal === 'suplente') {
-        if (v > d.b) { g = Math.min(v, d.s + 2) - d.b; txt = v > d.s + 2 ? `Mejora tu banquillo en ${pos} (${Math.round(v)} frente a ${Math.round(d.b)}), aunque es mejor que tu titular: querrá minutos de titular` : `Mejora tu banquillo en ${pos}: ${Math.round(v)} frente a ${Math.round(d.b)} de tu suplente`; }
+        if (v > d.b) { g = Math.min(v, d.s + 2) - d.b; txt = v > d.s + 2 ? `Mejora tu banquillo en ${pos} (${Math.round(v)} frente a ${Math.round(d.b)}), aunque es mejor que tu titular: querrá minutos de titular` : `Mejora el banquillo en ${pos}: ${Math.round(v)} vs ${Math.round(d.b)}`; }
       } else if (goal === 'futuro') {
         const potAt = v + (p.potential_est - p.ovr);
         g = Math.max(0.5, 0.6 * (potAt - d.s) + 0.3 * (v - d.b));
@@ -258,10 +258,10 @@ export function marketSuggestions(db: Db, clubId: number, f: SuggestFilters = {}
     }
     const reasons: string[] = [];
     let extra = 0;
-    for (const k of lacking) if (PROFILES[k].has(p.attrs, p.height_cm)) { extra += 2.5; reasons.push(`Cubre un hueco: ${PROFILES[k].txt}`); }
+    for (const k of lacking) if (PROFILES[k].has(p.attrs, p.height_cm)) { extra += 2.5; reasons.push(`Cubre: ${PROFILES[k].txt}`); }
     if (gain <= 0 && (extra <= 0 || goal === 'titular' || goal === 'estrella' || goal === 'suplente' || f.pos)) continue;
     if (gainTxt) reasons.unshift(gainTxt);
-    if (goal !== 'futuro' && age <= 23 && p.potential_est - p.ovr >= 8) { extra += 1.5; reasons.push(`Joven con margen: ${age} años y potencial estimado ${p.potential_est}`); }
+    if (goal !== 'futuro' && age <= 23 && p.potential_est - p.ovr >= 8) { extra += 1.5; reasons.push(`Joven: ${age} años, pot. ${p.potential_est}`); }
     if (age >= 33) extra -= 1;
     // Cómo y cuánto.
     const ask = askSalary({ ovr: p.ovr, age, potential_est: p.potential_est, morale: p.morale });
@@ -275,7 +275,7 @@ export function marketSuggestions(db: Db, clubId: number, f: SuggestFilters = {}
     let salary = nbaNcaa ? ask : Math.round((ask * stepF) / att / 10_000) * 10_000;
     let how = '';
     if (p.club_id === null) {
-      reasons.push('Agente libre: sin traspaso');
+      reasons.push('Libre');
       how = 'Fichar desde su ficha';
     } else if (p.comp === NCAA || p.comp === NBA) {
       if (!sources.includes('proxima')) continue;
@@ -288,29 +288,29 @@ export function marketSuggestions(db: Db, clubId: number, f: SuggestFilters = {}
       how = 'Mercado › Próxima temporada';
     } else if (p.until !== null && p.until <= season) {
       kind = 'proxima';
-      reasons.push(`Acaba contrato con ${p.club}: precontrato sin traspaso para la temporada que viene`);
+      reasons.push(`Acaba contrato: precontrato`);
       how = 'Mercado › Próxima temporada';
     } else if ((p.mpg ?? 99) < 12 && p.salary !== null && (!sources.includes('cesion') || !loanBlocker(db, p.id))) {
       // v0.24: solo si su club lo cedería de verdad (antes salían cesiones que luego su club rechazaba).
       kind = 'cesion';
       salary = Math.round((p.salary * 0.5) / 10_000) * 10_000;
       // Cedido: le basta con jugar; no pide más por bajar de categoría.
-      reasons.push(`Juega poco en ${p.club} (${(p.mpg ?? 0).toFixed(0)} min por partido): podría venir cedido pagando la mitad de su sueldo`);
+      reasons.push(`Juega poco (${(p.mpg ?? 0).toFixed(0)} min): cedido a medio sueldo`);
       how = 'Pedirlo cedido desde su ficha';
     } else {
       const yearsLeft = (p.until ?? season) - season;
       const value = marketValue({ ovr: p.ovr, age, potential_est: p.potential_est, morale: p.morale }, yearsLeft);
       const recent = arrived.has(`${p.id}:${p.club_id}`) && !(p.morale < 45 || p.wants_out || p.listed || (p.mpg !== null && p.mpg < 10));
       fee = p.clause !== null && p.clause < value * 1.3 * (recent ? 1.6 : 1) ? p.clause : Math.round((value * (key.has(p.id) ? 1.3 : 1) * (recent ? 1.6 : 1)) / 10_000) * 10_000;
-      if (recent && fee !== p.clause) reasons.push(`Acaba de llegar a ${p.club}: no quiere venderlo tan pronto (pide más)`);
-      if (key.has(p.id) && fee !== p.clause) reasons.push(`Es de los tres mejores de ${p.club}: costará convencer a su club`);
-      if (p.wants_out || p.listed) { fee = Math.round((fee * 0.8) / 10_000) * 10_000; reasons.push(p.wants_out ? `Quiere salir de ${p.club}: su club lo dejaría ir más barato` : `${p.club} lo ha puesto en el mercado`); }
-      if (p.clause !== null && fee === p.clause) reasons.push(`Cláusula asequible: ${eur(p.clause)}`);
+      if (recent && fee !== p.clause) reasons.push(`Recién llegado: piden más`);
+      if (key.has(p.id) && fee !== p.clause) reasons.push(`Clave en ${p.club}: caro`);
+      if (p.wants_out || p.listed) { fee = Math.round((fee * 0.8) / 10_000) * 10_000; reasons.push(p.wants_out ? 'Quiere salir: más barato' : 'Transferible'); }
+      if (p.clause !== null && fee === p.clause) reasons.push(`Cláusula: ${eur(p.clause)}`);
       how = 'Hacer una oferta desde su ficha';
     }
     if (!sources.includes(kind)) continue;
-    if (interest === 'convencer') reasons.push(`Viene de un club de más nivel: pide un ${Math.round((stepF - 1) * 100)} % más (prometerle ser titular ayuda)`);
-    else if (interest === 'dificil') reasons.push(`No le interesa: tu club está por debajo de lo que busca y pediría un ${Math.round((stepF - 1) * 100)} % más`);
+    if (interest === 'convencer') reasons.push(`Baja de nivel: pide +${Math.round((stepF - 1) * 100)} %`);
+    else if (interest === 'dificil') reasons.push(`No le interesa (+${Math.round((stepF - 1) * 100)} %)`);
     if (f.maxSalary != null && salary > f.maxSalary) continue;
     if (f.maxFee != null && fee > f.maxFee) continue;
     if (kind !== 'proxima' && cupoOf(p.nationality)) continue;
@@ -319,11 +319,11 @@ export function marketSuggestions(db: Db, clubId: number, f: SuggestFilters = {}
     const firstYear = salary + fee / years;
     const fits = kind === 'proxima' ? salary <= roomNext : salary <= wageLimit(db, clubId, fee) - payroll(db, clubId) && fee <= Math.max(0, budget.cash);
     if (!fits && affordable) continue;
-    reasons.push(`Coste: ${eur(salary)} de sueldo${fee ? ` + ${eur(fee)} de traspaso` : ''}${fits ? (kind === 'proxima' ? ` (te quedan ${eur(Math.max(0, roomNext))} para la temporada que viene)` : ` (te quedan ${eur(Math.max(0, room))} de presupuesto)`) : ' — no cabe en tu presupuesto ahora mismo'}`);
+    reasons.push(`${eur(salary)}/año${fee ? ` + ${eur(fee)}` : ''}${fits ? '' : ' · no te cabe'}`);
     // Estilo.
     const sf = styleFit(styleScores(p.attrs, p.height_cm), sw);
-    if (sf.good.length) reasons.push(`Encaja con tu estilo: ${sf.good.map((k) => STYLES[k].label.toLowerCase()).join(', ')}`);
-    if (sf.weak.length) reasons.push(`Flojea en lo que pide tu estilo: ${sf.weak.map((k) => STYLES[k].label.toLowerCase()).join(', ')}`);
+    if (sf.good.length) reasons.push(`Encaja: ${sf.good.map((k) => STYLES[k].label.toLowerCase()).join(', ')}`);
+    if (sf.weak.length) reasons.push(`Flojea: ${sf.weak.map((k) => STYLES[k].label.toLowerCase()).join(', ')}`);
     const styleAdj = 0.1 * (sf.fit - 60) - (interest === 'convencer' && kind !== 'cesion' ? 0.5 : 0);
     // Cuánto pesa el dinero según lo que se busca (y si te sobra o te falta).
     const costW = goal === 'estrella' ? 0.6 : goal === 'suplente' ? 2.6 : goal === 'futuro' ? 1.5 : 2;

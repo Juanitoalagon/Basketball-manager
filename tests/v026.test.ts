@@ -107,7 +107,7 @@ describe('v0.26', () => {
 
   it('G League: 30 equipos afiliados, con cláusula y que suben a la NBA', () => {
     const gl = db.rows<{ id: number }>('SELECT id FROM club WHERE competition_id = ?', [GLEAGUE]);
-    expect(gl.length).toBe(30);
+    expect(gl.length).toBe(31);
     expect(gleagueAffiliates(db).size).toBe(30);
     expect(db.rows<{ n: number }>("SELECT COUNT(*) AS n FROM game WHERE competition_id = ? AND season = 2026", [GLEAGUE])[0]!.n).toBeGreaterThan(300);
     const withClause = db.rows<{ n: number }>('SELECT COUNT(*) AS n FROM contract k JOIN club c ON c.id = k.club_id WHERE c.competition_id = ? AND k.clause > 0', [GLEAGUE])[0]!.n;

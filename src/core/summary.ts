@@ -8,7 +8,7 @@ import { roundNameV3 } from './europe';
 import { type Db } from './schema';
 import { getUniverse, standings, PROMOTED } from './season';
 import { COMP_INFO } from './names';
-import { AWARD_LABEL } from './awards';
+import { AWARD_LABEL, AWARD_ORDER } from './awards';
 import { objectiveOf, OBJECTIVE_LABEL } from './club';
 import { askSalary, seasonForecast } from './market';
 import { NCAA } from './leagues';
@@ -49,9 +49,13 @@ export function seasonSummary(db: Db, season?: number) {
   const titles = db.rows<{ competition_id: number }>('SELECT competition_id FROM season_result WHERE season = ? AND champion_id = ?', [s, me]).map((t) => COMP_INFO[t.competition_id]?.name ?? '');
   // Premios: los de tus jugadores y el MVP de tu liga.
   const awards = db.rows<{ award: string; rank: number; competition_id: number; player_id: number; name: string; club_id: number | null }>(
-    'SELECT a.award, a.rank, a.competition_id, a.player_id, p.name, a.club_id FROM award a JOIN player p ON p.id = a.player_id WHERE a.season = ? AND (a.club_id = ? OR (a.award = \'mvp\' AND a.rank = 1 AND a.competition_id = ?))',
-    [s, me, league],
-  ).map((a) => ({ ...a, label: AWARD_LABEL[a.award] ?? a.award, mine: a.club_id === me }));
+    `SELECT a.award, a.rank, a.competition_id, a.player_id, p.name, a.club_id FROM award a JOIN player p ON p.id = a.player_id WHERE a.season = ? AND (a.club_id = ? OR (a.award = 'mvp' AND a.rank = 1 AND (a.competition_id = ?
+       OR a.competition_id IN (SELECT DISTINCT competition_id FROM game WHERE season = ? AND (home_id = ? OR away_id = ?)))))`,
+    [s, me, league, s, me, me],
+  )
+    // v0.32: con la competición (antes salían «MVP de la temporada» dos veces sin decir de cuál) y en orden.
+    .map((a) => ({ ...a, label: AWARD_LABEL[a.award] ?? a.award, comp: COMP_INFO[a.competition_id]?.name ?? '', mine: a.club_id === me }))
+    .sort((x, y) => x.competition_id - y.competition_id || AWARD_ORDER.indexOf(x.award) - AWARD_ORDER.indexOf(y.award) || x.rank - y.rank);
   const obj = objectiveOf(db, s, me);
   const conf = db.rows<{ confidence: number }>('SELECT confidence FROM club WHERE id = ?', [me])[0]?.confidence ?? 60;
   // Cuentas: si la temporada ya se cerró, las reales; si no, la previsión.

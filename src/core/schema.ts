@@ -5,7 +5,7 @@ import { ATTR_KEYS } from './attributes';
  * Regla: nunca se edita una migración ya publicada; se añade otra al final.
  */
 
-export const APP_VERSION = '0.31.0';
+export const APP_VERSION = '0.32.0';
 export const FORMAT_VERSION = 1;
 /** Hasta la fase 3 no hay motor real: los partidos de prueba son sintéticos. */
 export const ENGINE_VERSION = '0.1';
@@ -534,6 +534,13 @@ MIGRATIONS.push({
   version: 21,
   name: 'opción de compra en las cesiones',
   sql: `ALTER TABLE loan ADD COLUMN option_fee INTEGER;`,
+});
+
+/** v0.32: contratos dobles NBA / G League (franquicia NBA dueña de los derechos; NULL = contrato normal). */
+MIGRATIONS.push({
+  version: 22,
+  name: 'contratos dobles NBA / G League',
+  sql: `ALTER TABLE contract ADD COLUMN two_way INTEGER;`,
 });
 
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.version;

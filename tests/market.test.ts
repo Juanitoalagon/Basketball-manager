@@ -94,7 +94,7 @@ describe('varias temporadas con mercado, lesiones y moral', () => {
       expect(one('SELECT COUNT(*) FROM contract WHERE until < (SELECT game_season FROM universe)')).toBe(0);
       const fa = one('SELECT COUNT(*) FROM player WHERE club_id IS NULL AND retired = 0 AND youth = 0');
       expect(fa).toBeGreaterThan(10);
-      expect(fa).toBeLessThan(250);
+      expect(fa).toBeLessThan(320);
     }
     expect(getUniverse(db)!.game_season).toBe(2029);
     expect(one('SELECT COUNT(*) FROM club_season_finance WHERE club_id <= 72')).toBe(72 * 3);

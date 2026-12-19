@@ -24,6 +24,7 @@ import { type Db, getSetting, setSetting } from './schema';
 import { insertPlayer, freeNumber } from './season';
 import { NCAA, ensureNcaaClubs, fundGLeague } from './leagues';
 import { applyImportV031 } from './import1219';
+import { applyRostersV032 } from './import1219b';
 import { ACB_ROSTERS, ACB_ROW_SOURCES, ACB_SOURCE, NCAA_ES_OVR, NCAA_REAL_SOURCE, NCAA_REAL_V027, REAL_MOVES_V026, REAL_MOVES_V027, REAL_MOVES_V029, RATING_REVIEW_V030, FREE_AGENTS_V030, USER_TWEAKS, USER_TWEAKS_V016, USER_TWEAKS_V023, type RealProf, type RealRow } from '../data/acb2026';
 import { askSalary } from './market';
 import { FREE_AGENTS, FREE_AGENTS_SOURCE, FREE_ROW_SOURCES, WORLD_ROSTERS, WORLD_SOURCE } from '../data/world2026';
@@ -507,6 +508,7 @@ export function applyUserTweaks(db: Db): void {
   // v0.31: base de datos del usuario del 19-12-2026 y plantillas reales de Dubai y Hapoel Tel Aviv.
   applyImportV031(db);
   fixWingspansV031(db);
+  applyRostersV032(db);
   // v0.30: revisión de medias con la valoración real de 2026-27 (solo en partidas de esa temporada) y Bol Bol libre.
   if (!getSetting(db, 'datafix.v030')) {
     setSetting(db, 'datafix.v030', '1');
