@@ -232,6 +232,7 @@ export function RotationEditor({ clubId, nav }: { clubId: number; nav: Nav }) {
         </p>
       </section>
 
+      <PosMinutes clubId={clubId} nav={nav} />
       <section>
         <h3>Minutos a mano por puesto <small className="muted">(opcional)</small></h3>
         <label className="row tight"><input type="checkbox" checked={manual} onChange={(e) => { setManual(e.target.checked); if (e.target.checked && !Object.values(mins).some((x) => x)) fromRoles(); touch(); }} /> Fijar los minutos de cada puesto</label>
@@ -277,5 +278,31 @@ export function RotationEditor({ clubId, nav }: { clubId: number; nav: Nav }) {
         <button className="sec" onClick={() => { setStarters([null, null, null, null, null]); setRoles(Object.fromEntries(data.map((p) => [p.id, 'rot' as Role]))); setManual(false); touch(); }}>Todo automático</button>
       </div>
     </div>
+  );
+}
+
+type PM = { id: number; name: string; pos1: string; min: number; pct: number[] }[];
+/** v0.27: dónde han jugado sus minutos esta temporada. */
+function PosMinutes({ clubId, nav }: { clubId: number; nav: Nav }) {
+  const { data } = useData<PM>('posMinutes', { clubId }, [clubId]);
+  if (!data?.length) return null;
+  return (
+    <section>
+      <h3>Minutos por puesto esta temporada</h3>
+      <div className="tbl">
+        <table>
+          <thead><tr><th className="l">Jugador</th><th>Min</th><th className="l">Puestos</th></tr></thead>
+          <tbody>
+            {data.map((r) => (
+              <tr key={r.id} className="tap" onClick={() => nav.player(r.id)}>
+                <td className="l">{shortName(r.name)}</td><td>{r.min}</td>
+                <td className="l">{r.pct.map((x, i) => [POSITIONS[i]!, x] as const).filter(([, x]) => x > 0).sort((a, b) => b[1] - a[1]).map(([p, x]) => `${p} ${x} %`).join(' · ')}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="muted small">Min: minutos totales. Desde la versión 0.27, en todos los partidos con el motor completo.</p>
+    </section>
   );
 }

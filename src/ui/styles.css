@@ -791,3 +791,17 @@ details.stopcfg label.kmode { display: flex; margin: 4px 0; }
 @keyframes cbounce { 50% { transform: translateY(-8px) rotate(-6deg); } }
 @keyframes cfade { from { opacity: 0; } }
 .legrank li { display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; } .legrank li > span { flex: 1; min-width: 0; } .legrank li > b { flex-shrink: 0; }
+.legrank li > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.legrank li > span .recs { white-space: normal; }
+
+/* v0.27: vitrina de trofeos */
+.trophies { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 10px; background: linear-gradient(180deg, #2a2f38, #1b1f26); border-radius: 12px; padding: 12px 8px; box-shadow: inset 0 -6px 0 #444b57; }
+.trophy { text-align: center; color: #e9edf3; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.trophy svg { filter: drop-shadow(0 2px 6px rgba(255,255,255,0.15)); }
+.trophy .tcount { font-size: 1.4rem; line-height: 1; }
+.trophy .tname { font-size: 0.72rem; font-weight: 600; }
+.trophy .tyears { font-size: 0.65rem; line-height: 1.2; color: #9aa4b2; }
+/* v0.30: formulario de club propio */
+.field { display: flex; flex-direction: column; gap: 4px; margin: 6px 0; font-size: 0.9rem; }
+.field input[type='text'], .field input:not([type]) { width: 100%; }
+.field input[type='color'] { width: 64px; height: 36px; padding: 0; border: none; background: none; }

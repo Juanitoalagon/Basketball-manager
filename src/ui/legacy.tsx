@@ -28,11 +28,11 @@ export function ClubLegends({ clubId, nav, part }: { clubId: number; nav: Nav; p
   const { data } = useData<ReturnType<typeof O.clubLegends>>('clubLegends', { clubId, limit }, [clubId, limit]);
   const [open, setOpen] = useState<number | null>(null);
   if (!data || (!data.points.length && !data.numbers.length)) return null;
-  const list = (title: string, rows: { player_id: number; name: string; v: number; seasons: number }[], unit: string) => rows.length > 0 && (
+  const list = (title: string, rows: { player_id: number; name: string; v: number; seasons: number }[], unit: string) => rows.some((r) => r.v > 0) && (
     <>
       <h4 className="aw">{title}</h4>
       <ol className="plain sumlist">
-        {rows.map((r) => <li key={r.player_id} className="tap" onClick={() => nav.player(r.player_id)}><span>{shortName(r.name)} <small className="muted">{r.seasons} {r.seasons === 1 ? 'temporada' : 'temporadas'}</small></span><b>{f0(r.v)} {unit}</b></li>)}
+        {rows.filter((r) => r.v > 0).map((r) => <li key={r.player_id} className="tap" onClick={() => nav.player(r.player_id)}><span>{shortName(r.name)} <small className="muted">{r.seasons} {r.seasons === 1 ? 'temporada' : 'temporadas'}</small></span><b>{f0(r.v)} {unit === 'partidos' && r.v === 1 ? 'partido' : unit}</b></li>)}
       </ol>
     </>
   );
@@ -49,14 +49,14 @@ export function ClubLegends({ clubId, nav, part }: { clubId: number; nav: Nav; p
           <li key={r.player_id} className="tap" onClick={() => (r.records.length && open !== r.player_id ? setOpen(r.player_id) : nav.player(r.player_id))}>
             <span>
               {i + 1}. {shortName(r.name)}{r.records.length > 0 && <span className="recb" title={r.records.join(' · ')}> 🏅{r.records.length > 1 ? `×${r.records.length}` : ''}</span>}
-              {' '}<small className="muted">{r.seasons} {r.seasons === 1 ? 'temp.' : 'temps.'} · {r.gp} PJ · {f0(r.pts)} pts{r.titles ? ` · ${r.titles} 🏆` : ''}{r.retired ? ' · retirado' : ''}</small>
+              {' '}<small className="muted">{r.seasons} {r.seasons === 1 ? 'temp.' : 'temps.'} · {r.gp} PJ{r.titles ? ` · ${r.titles} 🏆` : ''}{r.awards ? ` · ${r.awards} ⭐` : ''}{r.retired ? ' · ret.' : ''}</small>
               {open === r.player_id && <small className="recs">Récords: {r.records.join(' · ')}. Toca otra vez para ver su ficha.</small>}
             </span>
             <b>{r.score}</b>
           </li>
         ))}
       </ol>
-      <p className="muted small">Puntos de leyenda: temporadas, partidos, valoración, anotación, defensa (robos, tapones y rebotes), títulos ganados con el club y +1 por cada récord del club que tenga ahora (🏅; si se lo quitan, lo pierde).</p>
+      <p className="muted small">Puntos de leyenda: temporadas, partidos, valoración, anotación, defensa (robos, tapones y rebotes), títulos ganados con el club (🏆), +2 por cada premio individual con el club (⭐: MVP, quintetos, mejor defensor, jugador del mes…) y +1 por cada récord del club que tenga ahora (🏅; si se lo quitan, lo pierde).</p>
     </section>
   ) : null;
   const gcats: [string, string][] = [['pts', 'Puntos'], ['reb', 'Rebotes'], ['ast', 'Asistencias'], ['val', 'Valoración'], ['t3', 'Triples'], ['stl', 'Robos'], ['blk', 'Tapones']];
@@ -74,6 +74,8 @@ export function ClubLegends({ clubId, nav, part }: { clubId: number; nav: Nav; p
           {list('Más partidos', data.games, 'partidos')}
           {list('Más rebotes', data.rebounds, 'reb')}
           {list('Más asistencias', data.assists, 'ast')}
+          {list('Más robos', data.steals, 'rob')}
+          {list('Más tapones', data.blocks, 'tap')}
           {list('Más dobles-dobles', data.dd, '')}
           {list('Más triples-dobles', data.td, '')}
         </>
@@ -96,6 +98,19 @@ export function ClubLegends({ clubId, nav, part }: { clubId: number; nav: Nav; p
             );
           })}
           {!data.gameRecords.pts?.length && <p className="muted">Todavía no hay partidos.</p>}
+          {data.teamRecords.length > 0 && (
+            <>
+              <h4 className="aw">Del equipo</h4>
+              <ul className="plain sumlist">
+                {data.teamRecords.map((r) => (
+                  <li key={r.label} className="tap" onClick={() => nav.game(r.game_id)}>
+                    <span>{r.label} <small className="muted">vs {r.rival} · {seasonLabel(r.season)}</small></span><b>{r.value}</b>
+                  </li>
+                ))}
+              </ul>
+              <p className="muted small">Récords del equipo de recuerdo: no dan puntos de leyenda.</p>
+            </>
+          )}
         </>
       )}
       <p className="muted small">Solo cuenta lo jugado en esta partida con el club, en todas las competiciones. Cuando alguien de tu equipo bate un récord en un partido, te llega un aviso.</p>

@@ -20,17 +20,20 @@ type LoanOpt = { club_id: number; name: string; comp: number; compShort: string;
 /** Ceder a un jugador: clubes españoles que lo quieren y el papel que tendría allí. */
 function LoanOutPanel({ id, onDone, onCancel }: { id: number; onDone: (r: Result) => void; onCancel: () => void }) {
   const { data, error } = useData<LoanOpt[]>('loanOptions', { id }, [id]);
+  const { data: fee } = useData<number>('optionFee', { id }, [id]);
   const [busy, setBusy] = useState(false);
+  const [option, setOption] = useState(false);
   if (!data) return <Loading error={error} />;
   return (
     <div className="card">
       <p className="small">Cesión hasta final de temporada a un club donde juegue (España o las ligas europeas). Los menores de 24 que juegan 20 minutos o más mejoran algo más cada verano; los que no juegan, se estancan. Lo puedes recuperar con el mercado abierto. Arriba, donde jugaría más minutos en un equipo de más nivel.</p>
       {data.length === 0 && <p className="muted">Ningún club lo quiere ahora mismo (o no le cabe en el cupo o la plantilla).</p>}
+      {data.length > 0 && <label className="check"><input type="checkbox" checked={option} onChange={(e) => setOption(e.target.checked)} /> Con opción de compra{fee ? ` por ${eur(fee)}` : ''} (si le va bien allí, lo compran al acabar la temporada)</label>}
       <ul className="plain">
         {data.map((o) => (
           <li key={o.club_id} className="row tight" style={{ justifyContent: 'space-between' }}>
             <span><b>{o.name}</b> <span className="muted small">{o.compShort} · media del equipo {o.teamOvr.toFixed(1).replace('.', ',')} · sería su {o.rank}º · {o.role} (~{o.minutes} min) · paga el {Math.round(o.share * 100)} %</span></span>
-            <button className="sec" disabled={busy} onClick={async () => { setBusy(true); onDone(await call<Result>('loanOut', { id, clubId: o.club_id })); setBusy(false); }}>Ceder</button>
+            <button className="sec" disabled={busy} onClick={async () => { setBusy(true); onDone(await call<Result>('loanOut', { id, clubId: o.club_id, option })); setBusy(false); }}>Ceder</button>
           </li>
         ))}
       </ul>
@@ -112,7 +115,7 @@ export function PlayersScreen({ nav, myClub }: { nav: Nav; myClub: number }) {
     if (data && sw) for (const r of data) m.set(r.id, styleFit(styleScores(r.attrs, r.height_cm), sw).fit);
     return m;
   }, [data, sw]);
-  const [scope, setScope] = useSticky<'acb' | 'feb' | 'europa' | 'nba' | 'ncaa' | 'libres' | 'seguidos' | 'jovenes' | 'todos'>('pl.scope', 'acb');
+  const [scope, setScope] = useSticky<'acb' | 'feb' | 'europa' | 'nba' | 'ncaa' | 'libres' | 'transferibles' | 'instituto' | 'seguidos' | 'jovenes' | 'todos'>('pl.scope', 'acb');
   const [cupo, setCupo] = useSticky('pl.cupo', '');
   const [poss, setPoss] = useSticky<string[]>('pl.poss', []);
   const [minAge, setMinAge] = useSticky('pl.agemin', 16);
@@ -130,10 +133,10 @@ export function PlayersScreen({ nav, myClub }: { nav: Nav; myClub: number }) {
     if (!data) return [];
     const needle = q.trim().toLowerCase();
     return data.filter((r) =>
-      (scope === 'todos' || (scope === 'seguidos' ? r.watched : scope === 'libres' ? r.club_id === null : scope === 'europa' ? r.club_id !== null && r.country !== 'ES' && r.comp !== 12 && r.comp !== 13 : scope === 'nba' ? r.comp === 12 : scope === 'ncaa' ? r.comp === 13 : scope === 'acb' ? r.comp === 1 : r.comp === 2)) &&
+      (scope === 'instituto' ? r.hs : !r.hs && (scope === 'todos' || (scope === 'seguidos' ? r.watched : scope === 'libres' ? r.club_id === null : scope === 'transferibles' ? r.out > 0 && r.club_id !== myClub : scope === 'europa' ? r.club_id !== null && r.country !== 'ES' && r.comp !== 12 && r.comp !== 13 : scope === 'nba' ? r.comp === 12 : scope === 'ncaa' ? r.comp === 13 : scope === 'acb' ? r.comp === 1 : r.comp === 2))) &&
       (!cupo || cupoOf(r.nationality) === cupo) &&
       (!poss.length || poss.includes(r.pos1) || (r.pos2 !== null && poss.includes(r.pos2))) &&
-      r.age >= minAge && r.age <= maxAge && (r.line?.gp ?? 0) >= minGp && r.ovr >= minOvr &&
+      (r.age >= minAge || scope === 'instituto') && r.age <= maxAge && (r.line?.gp ?? 0) >= minGp && r.ovr >= minOvr &&
       (!arch || r.archs.includes(arch as ArchetypeKey)) &&
       conds.every(([k, v]) => r.attrs[k] >= v) &&
       (!maxFee || r.club_id === null || r.value <= maxFee) &&
@@ -147,8 +150,8 @@ export function PlayersScreen({ nav, myClub }: { nav: Nav; myClub: number }) {
   const L = (r: PRow) => r.line;
   const pg = (r: PRow, v: (l: NonNullable<PRow['line']>) => number) => (L(r) && L(r)!.gp ? v(L(r)!) / L(r)!.gp : null);
   const base: Col<PRow>[] = [
-    { key: 'name', label: 'Jugador', left: true, value: (r) => r.name, render: (r) => <>{r.watched && <span className="warn">★ </span>}<CupoTag nationality={r.nationality} /> {shortName(r.name)}</> },
-    { key: 'club', label: 'Club', left: true, value: (r) => r.club ?? 'Libre', render: (r) => (r.club_id === null ? <span className="good">Libre</span> : r.club_id === myClub ? <b>{r.club}</b> : r.club) },
+    { key: 'name', label: 'Jugador', left: true, value: (r) => r.name, render: (r) => <>{r.watched && <span className="warn">★ </span>}<CupoTag nationality={r.nationality} /> {shortName(r.name)}{r.out === 1 ? <span title="Pide el traspaso"> 😠</span> : r.out === 2 ? <span title="Transferible"> 📋</span> : null}</> },
+    { key: 'club', label: 'Club', left: true, value: (r) => r.club ?? (r.hs ? 'Instituto' : 'Libre'), render: (r) => (r.hs ? <span className="muted">🎓 Instituto</span> : r.club_id === null ? <span className="good">Libre</span> : r.club_id === myClub ? <b>{r.club}</b> : r.club) },
     { key: 'pos', label: 'Pos.', asc: true, value: (r) => posSort(r.pos1, r.pos2), render: (r) => `${r.pos1}${r.pos2 ? `/${r.pos2}` : ''}` },
     { key: 'ovr', label: 'Media', value: (r) => r.ovr, render: (r) => <b className={`ovr ${ovrClass(r.ovr)}`}>{r.ovr}</b> },
     { key: 'age', label: 'Edad', value: (r) => r.age },
@@ -197,7 +200,7 @@ export function PlayersScreen({ nav, myClub }: { nav: Nav; myClub: number }) {
       <h2>Jugadores</h2>
       <MoneyBar clubId={myClub} />
       <MarketBanner nav={nav} />
-      <Tabs<typeof scope> value={scope} onChange={setScope} options={[['acb', 'Liga ACB'], ['feb', 'Primera FEB'], ['europa', 'Europa'], ['nba', 'NBA'], ['ncaa', 'NCAA'], ['libres', 'Agentes libres'], ['seguidos', '★ Seguidos'], ['jovenes', 'Jóvenes'], ['todos', 'Todos']]} />
+      <Tabs<typeof scope> value={scope} onChange={setScope} options={[['acb', 'Liga ACB'], ['feb', 'Primera FEB'], ['europa', 'Europa'], ['nba', 'NBA'], ['ncaa', 'NCAA'], ['libres', 'Agentes libres'], ['transferibles', '📋 Transferibles'], ['instituto', '🎓 Instituto'], ['seguidos', '★ Seguidos'], ['jovenes', 'Jóvenes'], ['todos', 'Todos']]} />
       {scope === 'jovenes' ? <YouthReport nav={nav} myClub={myClub} /> : <>
       <div className="filters">
         <input type="text" placeholder="Buscar por nombre" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar" />
@@ -303,7 +306,9 @@ export function MarketBanner({ nav }: { nav: Nav }) {
 type Market = {
   club_id: number | null; salary: number | null; until: number | null; ask: number; value: number; yearsLeft: number; releaseCost: number; morale: number; injury_games: number;
   canRenew: boolean; marketOpen: boolean; phase: string; window: { open: boolean; label: string }; clause: number | null; age: number; preferredYears: number;
-  loan: { owner_id: number; club_id: number; owner: string; club: string; share: number } | null;
+  loan: { owner_id: number; club_id: number; owner: string; club: string; share: number; option_fee: number | null } | null;
+  hs?: boolean;
+  optionFee: number | null;
   patience: number; clubPatience: number; need: number; sellerWants: number | null; trusts?: boolean; offers: { id: number; club: string; fee: number; expires_day: number }[];
   stepDown: number; stepDownStarter: number; ncaa: boolean; nba: boolean; loanBlock?: string | null; bonus?: number; optOut?: boolean; loanOwner: number | null; nationality: string; myCupo: { NAC: number; COM: number; EXT: number } | null;
   pre: { ok: boolean; label: string; detail: string; ask: number; years: number; ncaa: boolean; now: boolean; mine: boolean } | null;
@@ -365,6 +370,7 @@ export function ContractCard({ id, myClub, injury, onChanged, nav }: { id: numbe
   const [fee, setFee] = useState(0);
   const [salary, setSalary] = useState(0);
   const [years, setYears] = useState(2);
+  const [loanOpt, setLoanOpt] = useState(false);
   const [clause, setClause] = useState<number | null>(null);
   const [offers, setOffers] = useState<{ club_id: number; club: string; fee: number }[] | null>(null);
   const [res, setRes] = useState<Result | null>(null);
@@ -513,7 +519,11 @@ export function ContractCard({ id, myClub, injury, onChanged, nav }: { id: numbe
       {data.loan && (
         <div className="card">
           <p className="small">Cedido por <b>{data.loan.owner}</b> a <b>{data.loan.club}</b> hasta final de temporada ({Math.round(data.loan.share * 100)} % del sueldo lo paga {data.loan.club}).</p>
-          {(data.loan.owner_id === myClub || data.loan.club_id === myClub) && <button className="sec" disabled={busy || !data.window.open} onClick={() => run('recallLoan', {})}>{data.loan.owner_id === myClub ? 'Recuperarlo' : 'Devolverlo'}</button>}
+          {data.loan.option_fee ? <p className="small">Con opción de compra por <b>{eur(data.loan.option_fee)}</b>{data.loan.club_id === myClub ? ' (la puedes ejercer hasta que empiece la temporada que viene).' : ' (si le va bien allí, la ejercen al acabar la temporada).'}</p> : null}
+          <div className="row">
+            {data.loan.club_id === myClub && data.loan.option_fee ? <button disabled={busy} onClick={() => run('exerciseOption', {})}>Ejercer la opción ({eur(data.loan.option_fee)})</button> : null}
+            {(data.loan.owner_id === myClub || data.loan.club_id === myClub) && <button className="sec" disabled={busy || !data.window.open} onClick={() => run('recallLoan', {})}>{data.loan.owner_id === myClub ? 'Recuperarlo' : 'Devolverlo'}</button>}
+          </div>
         </div>
       )}
       {data.loan && data.loanOwner === myClub && data.canRenew && !mode && <div className="row"><button onClick={() => open('renew')}>Renovar (está cedido)</button></div>}
@@ -535,7 +545,8 @@ export function ContractCard({ id, myClub, injury, onChanged, nav }: { id: numbe
         </div>
       )}
       {res && <p className={res.ok ? 'ok' : 'error'}>{res.message}</p>}
-      {data.marketOpen && !mode && !data.loan && (
+      {data.hs && <p className="muted small">Está en el instituto: no se puede fichar hasta que llegue a la universidad (al empezar la temporada de su promoción).</p>}
+      {data.marketOpen && !mode && !data.loan && !data.hs && (
         <div className="row">
           {free && <button onClick={() => open('sign')}>Fichar</button>}
           {!free && !mine && !data.ncaa && <button onClick={() => open('buy')} disabled={!data.window.open}>Hacer oferta</button>}
@@ -553,8 +564,9 @@ export function ContractCard({ id, myClub, injury, onChanged, nav }: { id: numbe
         <div className="card">
           <p className="small">Su club solo lo cede si no está entre sus 8 mejores. Tú eliges qué parte del sueldo pagas (mínimo la mitad); se queda hasta final de temporada y lo puedes devolver con el mercado abierto.</p>
           {data.loanBlock && <p className="error small">{data.loanBlock}</p>}
+          {!data.loanBlock && <label className="check"><input type="checkbox" checked={loanOpt} onChange={(e) => setLoanOpt(e.target.checked)} /> Con opción de compra{data.optionFee ? ` por ${eur(data.optionFee)}` : ''}: lo puedes comprar a ese precio cuando quieras hasta que empiece la temporada que viene</label>}
           {!data.loanBlock && <div className="row">
-            {[0.5, 0.75, 1].map((sh) => <button key={sh} className="sec" disabled={busy} onClick={() => run('loanIn', { share: sh })}>Pagar el {sh * 100} % ({eur((data.salary ?? 0) * sh)})</button>)}
+            {[0.5, 0.75, 1].map((sh) => <button key={sh} className="sec" disabled={busy} onClick={() => run('loanIn', { share: sh, option: loanOpt })}>Pagar el {sh * 100} % ({eur((data.salary ?? 0) * sh)})</button>)}
             <button className="sec" onClick={() => setMode(null)}>Cancelar</button>
           </div>}
         </div>
@@ -744,6 +756,21 @@ export function FinanceScreen({ clubId, nav }: { clubId: number; nav: Nav }) {
         </div>
         <p className="muted small">Cada partido en casa deja taquilla: más con buena racha, rivales grandes, afición contenta, pabellón grande y en playoffs. El patrocinio se cobra al final según las victorias y los gastos fijos son una cuarta parte del presupuesto (más o menos según tu cuerpo técnico). Lo que ganes así sube el presupuesto de la temporada siguiente; si pierdes dinero, baja.</p>
       </section>
+      {data.cashBy.length > 0 && (
+        <section>
+          <h3>Caja: de dónde entra y a dónde va</h3>
+          <ul className="plain sumlist">
+            {data.cashBy.map((r) => <li key={r.reason ?? 'x'}><span>{r.reason} <small className="muted">{r.n} {r.n === 1 ? 'movimiento' : 'movimientos'}</small></span><b className={r.total < 0 ? 'bad' : 'good'}>{r.total > 0 ? '+' : ''}{eur(r.total)}</b></li>)}
+          </ul>
+          <details className="small">
+            <summary>Últimos movimientos</summary>
+            <ul className="plain sumlist">
+              {data.cashLog.map((r, i) => <li key={i}><span>Día {r.day} · {r.reason ?? 'Otros'}</span><b className={r.delta < 0 ? 'bad' : 'good'}>{r.delta > 0 ? '+' : ''}{eur(r.delta)} <small className="muted">→ {eur(r.cash_after)}</small></b></li>)}
+            </ul>
+          </details>
+          <p className="muted small">Desde la versión 0.27. Taquilla y traspasos entran; fichajes de cuerpo técnico, obras, pasaportes y lo que pasas a sueldos salen. Al cerrar la temporada entran el patrocinio, los premios y lo que sobró del presupuesto, y salen los gastos fijos.</p>
+        </section>
+      )}
       <SponsorsPanel clubId={clubId} />
       <OrgPanel clubId={clubId} />
       {expiring.length > 0 && (

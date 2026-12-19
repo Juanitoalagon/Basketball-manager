@@ -24,7 +24,7 @@ const TIER: Record<string, string> = { alto: 'alto', medio: 'medio', bajo: 'mode
 interface S {
   id: number; name: string; pos: string; ovr: number; age: number; potential: number; club: string | null; kind: SuggestKind; gain: number; score: number;
   salary: number; fee: number; reasons: string[]; how: string; style: number; styleGood: string[]; styleWeak: string[]; fits: boolean;
-  nationality: string; interest: 'quiere' | 'convencer' | 'dificil';
+  nationality: string; interest: 'quiere' | 'convencer' | 'dificil'; out: 0 | 1 | 2;
 }
 interface SV {
   window: string; room: number; roomNext: number; tier: string; rank: number; clubs: number; budget: number; styleTop: string[]; needs: string[];
@@ -50,6 +50,7 @@ function Card({ s, nav }: { s: S; nav: Nav }) {
       <div className="sugtags">
         <span className="chip">{KIND[s.kind]}</span>
         <span className={`chip ${INTEREST[s.interest][1]}`}>{INTEREST[s.interest][0]}</span>
+        {s.out > 0 && <span className="chip i-good">{s.out === 1 ? '😠 Pide salir' : '📋 Transferible'}</span>}
         {s.reasons[0] && <small className="muted">{s.reasons[0]}</small>}
       </div>
     </li>
@@ -65,7 +66,7 @@ export function SuggestionsView({ clubId, nav }: { clubId: number; nav: Nav }) {
   const goal = f.goal ?? data.suggestedGoal;
   const src = f.sources?.length ? f.sources : (['ahora', 'cesion', 'proxima'] as SuggestKind[]);
   const toggleSrc = (k: SuggestKind) => { const n = src.includes(k) ? src.filter((x) => x !== k) : [...src, k]; up({ sources: n.length ? n : undefined }); };
-  const active = [f.pos, f.ovrMin, f.ovrMax, f.maxSalary, f.maxFee, f.maxAge, f.sources?.length && f.sources.length < 3, f.affordable === false, f.cupo?.length, f.reluctant].filter((x) => x !== undefined && x !== null && x !== '' && x !== false).length;
+  const active = [f.pos, f.ovrMin, f.ovrMax, f.maxSalary, f.maxFee, f.maxAge, f.sources?.length && f.sources.length < 3, f.affordable === false, f.cupo?.length, f.reluctant, f.onlyOut].filter((x) => x !== undefined && x !== null && x !== '' && x !== false).length;
   return (
     <div>
       <section>
@@ -114,6 +115,7 @@ export function SuggestionsView({ clubId, nav }: { clubId: number; nav: Nav }) {
               {(['ahora', 'cesion', 'proxima'] as SuggestKind[]).map((k) => <button key={k} className={src.includes(k) ? 'on' : ''} onClick={() => toggleSrc(k)}>{k === 'ahora' ? 'Fichar ahora' : k === 'cesion' ? 'Cedidos' : 'Próxima temporada'}</button>)}
             </div>
             <label className="check"><input type="checkbox" checked={f.affordable === false} onChange={(e) => up({ affordable: e.target.checked ? false : undefined })} /> Ver también los que no caben en el presupuesto</label>
+            <label className="check"><input type="checkbox" checked={!!f.onlyOut} onChange={(e) => up({ onlyOut: e.target.checked || undefined })} /> Solo los que piden el traspaso o son transferibles (más baratos)</label>
             <label className="check"><input type="checkbox" checked={!!f.reluctant} onChange={(e) => up({ reluctant: e.target.checked || undefined })} /> Ver también los que no querrían venir</label>
             <div className="row"><button className="sec" onClick={() => setF({ goal: f.goal, order: f.order })}>Quitar filtros</button></div>
           </div>

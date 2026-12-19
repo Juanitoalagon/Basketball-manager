@@ -174,7 +174,32 @@ export function IndividualTraining({ clubId, nav }: { clubId: number; nav: Nav }
           )}
         </div>
       ))}
+      <TrainingLog clubId={clubId} nav={nav} />
     </section>
+  );
+}
+
+type TLog = { id: number; name: string; ovr: number; trainOvr: number; formOvr: number; points: number; gains: { label: string; n: number }[] }[];
+/** v0.27: lo que llevan ganado esta temporada (entrenamiento y rendimiento). */
+function TrainingLog({ clubId, nav }: { clubId: number; nav: Nav }) {
+  const { data } = useData<TLog>('trainingLog', { clubId }, [clubId]);
+  if (!data) return null;
+  const rows = data.filter((p) => p.points || p.trainOvr || p.formOvr);
+  return (
+    <>
+      <h4 className="aw">Lo que llevan esta temporada</h4>
+      {rows.length === 0 ? <p className="muted small">Aún nada: el entrenamiento se nota poco a poco (sobre todo en los jóvenes) y las medias por rendimiento se revisan cada 4 semanas.</p> : (
+        <ul className="plain sumlist">
+          {rows.map((p) => (
+            <li key={p.id} className="tap" onClick={() => nav.player(p.id)}>
+              <span><b>{p.name}</b> <small className="muted">{p.gains.map((g) => `${g.label} ${g.n > 0 ? '+' : ''}${g.n}`).join(' · ')}{p.points > p.gains.reduce((a, g) => a + g.n, 0) ? ' …' : ''}</small></span>
+              <b>{p.trainOvr ? `+${p.trainOvr} entreno` : ''}{p.trainOvr && p.formOvr ? ' · ' : ''}{p.formOvr ? `${p.formOvr > 0 ? '+' : ''}${p.formOvr} forma` : ''}</b>
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="muted small">Los de 30 o más casi no mejoran entrenando y nadie pasa de su potencial entrenando. La forma (lo que rinden en los partidos) puede subir o bajar la media hasta 3 puntos por temporada.</p>
+    </>
   );
 }
 

@@ -48,8 +48,8 @@ export function fmtDate(iso: string, withDay = false): string {
 const STAGE_LABEL: Record<string, string> = { regular: 'Liga regular', playoffs: 'Playoffs', copa: 'Copa del Rey', grupos: 'Fase de grupos', eliminatoria: 'Eliminatoria' };
 const stageLabel = (s: string) => STAGE_LABEL[s] ?? s;
 const COMP_NAME: Record<number, string> = { 1: 'Liga ACB', 2: 'Primera FEB', 3: 'Copa del Rey', 4: 'EuroLeague', 5: 'EuroCup', 6: 'Basketball Champions League' };
-const AWARD_NAME: Record<string, string> = { mvp: 'MVP', joven: 'Mejor joven', defensor: 'Mejor defensor', sexto: 'Sexto hombre', mejorado: 'Más mejorado', quinteto: 'Quinteto ideal', mvp_final: 'MVP de la final' };
-const COMP_SHORT: Record<number, string> = { 1: 'ACB', 2: 'FEB', 3: 'Copa', 4: 'EL', 5: 'EC', 6: 'BCL' };
+const AWARD_NAME: Record<string, string> = { mvp: 'MVP', joven: 'Mejor joven', defensor: 'Mejor defensor', sexto: 'Sexto hombre', mejorado: 'Más mejorado', quinteto: 'Quinteto ideal', quinteto2: 'Segundo quinteto', mvp_final: 'MVP de la final' };
+const COMP_SHORT: Record<number, string> = { 1: 'ACB', 2: 'FEB', 3: 'Copa', 4: 'EL', 5: 'EC', 6: 'BCL', 14: 'NBAE' };
 const roundLabel = (stage: string, day: number, round?: number | null) =>
   stage === 'regular' ? `J${round ?? day}` : stage === 'grupos' ? `J${round ?? Math.round(day / 2)}` : stage === 'playoffs' ? 'PO' : 'Elim.';
 /** Etiqueta corta de un partido: competición (si no es la liga) y jornada. */
@@ -500,7 +500,7 @@ export function PlayerScreen({ id, nav, myClub, onChanged }: { id: number; nav: 
           {p.origin !== 'real' && <Face id={id} nationality={String(p.nationality)} age={data.age} colors={(p.club_colors as string | null) ?? null} size={64} />}
           <div>
             <div className="muted tap" onClick={() => p.club_id && nav.club(Number(p.club_id))}>
-              {p.number !== null ? `#${p.number} · ` : ''}{Number(p.retired) ? 'Retirado' : p.club ?? (p.youth_club ? `Cantera · ${p.youth_club}` : 'Sin club')} · {POS_LABEL[p.pos1 as Pos]}{p.pos2 ? ` / ${POS_LABEL[p.pos2 as Pos]}` : ''}
+              {p.number !== null ? `#${p.number} · ` : ''}{Number(p.retired) === 2 ? `🎓 Instituto · promoción de ${(() => { try { return JSON.parse(String(p.ext_ids ?? '{}')).promocion ?? '?'; } catch { return '?'; } })()}` : Number(p.retired) ? 'Retirado' : p.club ?? (p.youth_club ? `Cantera · ${p.youth_club}` : 'Sin club')} · {POS_LABEL[p.pos1 as Pos]}{p.pos2 ? ` / ${POS_LABEL[p.pos2 as Pos]}` : ''}
             </div>
             <h2>{p.name}</h2>
             <div className="keyline">
@@ -552,12 +552,14 @@ export function PlayerScreen({ id, nav, myClub, onChanged }: { id: number; nav: 
           <ContractCard id={id} myClub={myClub} nav={nav} injury={(p.injury as string | null) ?? null} onChanged={() => { reload(); onChanged(); }} />
           <h3>Tendencias de tiro</h3>
           <Tendencies natural={data.tendencies.natural} real={data.tendencies.real} shots={data.tendencies.shots} />
-          {data.awards.length > 0 && (
+          {(data.awards.length > 0 || data.months.length > 0 || data.gameMvps > 0) && (
             <>
               <h3>Palmarés individual</h3>
               <ul className="plain">
+                {data.gameMvps > 0 && <li>⭐ MVP del partido: {data.gameMvps} {data.gameMvps === 1 ? 'vez' : 'veces'}</li>}
+                {data.months.map((m, i) => <li key={`m${i}`}>🏅 Jugador del mes ({m.month.slice(5, 7)}/{m.month.slice(0, 4)}) · {COMP_SHORT[m.competition_id]} {seasonLabel(m.season)}</li>)}
                 {data.awards.map((a, i) => (
-                  <li key={i}>{a.rank === 1 || a.award === 'quinteto' || a.award === 'mvp_final' ? '🏅 ' : ''}{AWARD_NAME[a.award] ?? a.award}{a.award !== 'quinteto' && a.award !== 'mvp_final' && a.rank > 1 ? ` (${a.rank}º)` : ''} · {COMP_SHORT[a.competition_id]} {seasonLabel(a.season)}</li>
+                  <li key={i}>{a.rank === 1 || a.award === 'quinteto' || a.award === 'quinteto2' || a.award === 'mvp_final' ? '🏅 ' : ''}{AWARD_NAME[a.award] ?? a.award}{a.award !== 'quinteto' && a.award !== 'quinteto2' && a.award !== 'mvp_final' && a.rank > 1 ? ` (${a.rank}º)` : ''} · {COMP_SHORT[a.competition_id]} {seasonLabel(a.season)}</li>
                 ))}
               </ul>
             </>
@@ -608,6 +610,7 @@ export function PlayerScreen({ id, nav, myClub, onChanged }: { id: number; nav: 
                   <span className="av">{data.marketing.appeal}</span>
                 </div>
               )}
+              {g === 'men' && data.marketing?.idol && <p className="small">❤️ Ídolo de la afición: tira más en marketing y anima a la grada. Si lo vendes mientras sea importante, la afición se enfada.</p>}
               {g === 'men' && data.marketing && data.marketing.money > 0 && <p className="muted small">Aporta unos {Math.round(data.marketing.money / 1000)} mil € al año en marketing a su club.</p>}
               {g === 'fis' && data.longevo.l >= 0 && (() => {
                 // v0.20: la longevidad como un valor más (no suma a la media): 50 normal; cada año de más que tarda en notar la edad, +6.
@@ -951,6 +954,7 @@ export function GameScreen({ id, nav }: { id: number; nav: Nav }) {
         </div>
         {g.ot > 0 && <div className="muted">{g.ot === 1 ? 'Tras una prórroga' : `Tras ${g.ot} prórrogas`}</div>}
         {data.series && <div className="muted">Eliminatoria: {String(data.series.high_wins)}-{String(data.series.low_wins)}</div>}
+        {data.mvp && <div className="tap small" onClick={() => nav.player(data.mvp!.player_id)}>⭐ MVP del partido: <b>{data.mvp.name}</b> <span className="muted">({Math.round(data.mvp.value)})</span></div>}
       </section>
       {data.teams.length > 0 && <Chronicle gameId={g.id} />}
       {!data.teams.length ? (
@@ -1093,8 +1097,10 @@ export function LeagueScreen({ nav, myClub }: { nav: Nav; myClub: number }) {
   const [comp, setComp] = useSticky('league.comp', 1);
   const [tab, setTab] = useSticky<LTab>('league.tab', 'table');
   const groups: [string, [number, string][]][] = [
+    ['General', [[100, 'Resumen de las ligas'], [101, 'Ranking de clubes']]],
     ['España', [[1, 'Liga ACB'], [2, 'Primera FEB'], [3, 'Copa del Rey']]],
     ['Europa', [[14, 'NBA Europe'], [4, 'EuroLeague'], [5, 'EuroCup'], [6, 'Basketball Champions League']]],
+    ['Copas (simulación rápida)', [[99, 'Supercopa, copas de otras ligas y Copa NBA']]],
     ['Ligas extranjeras (simulación rápida)', [[7, 'Francia · Betclic ÉLITE'], [8, 'Italia · Serie A'], [9, 'Alemania · BBL'], [10, 'Turquía · Süper Ligi'], [11, 'Grecia · Basket League'], [12, 'NBA'], [15, 'NBA G League'], [13, 'NCAA']]],
   ];
   const picker = (
@@ -1102,6 +1108,22 @@ export function LeagueScreen({ nav, myClub }: { nav: Nav; myClub: number }) {
       {groups.map(([g, cs]) => <optgroup key={g} label={g}>{cs.map(([id, n]) => <option key={id} value={id}>{n}</option>)}</optgroup>)}
     </select>
   );
+  if (comp === 100 || comp === 101) {
+    return (
+      <div>
+        {picker}
+        {comp === 100 ? <LeaguesSummary nav={nav} myClub={myClub} onOpen={setComp} /> : <ClubRanking nav={nav} myClub={myClub} />}
+      </div>
+    );
+  }
+  if (comp === 99) {
+    return (
+      <div>
+        {picker}
+        <FastCups nav={nav} myClub={myClub} />
+      </div>
+    );
+  }
   if ((comp >= 3 && comp <= 6) || comp === 14) {
     return (
       <div>
@@ -1237,6 +1259,95 @@ function Playoffs({ comp, nav }: { comp: number; nav: Nav }) {
 type CompView = ReturnType<typeof Q.competitionView>;
 
 /** Copa del Rey y competiciones europeas: grupos, cuadro y líderes. */
+type LSum = { comp: number; name: string; note: string | null; champion: string | null; rows: { pos: number; club_id: number; name: string; w: number; l: number }[] }[];
+/** v0.28: los primeros de cada liga principal en una sola pantalla. */
+function LeaguesSummary({ nav, myClub, onOpen }: { nav: Nav; myClub: number; onOpen: (c: number) => void }) {
+  const { data, error } = useData<LSum>('leaguesSummary', {}, []);
+  if (!data) return <Loading error={error} />;
+  if (!data.length) return <p className="muted">Aún no hay clasificaciones esta temporada.</p>;
+  return (
+    <div className="lsum">
+      {data.map((L) => (
+        <section key={L.comp}>
+          <h3 className="tap" onClick={() => onOpen(L.comp)}>{L.name} <small className="muted">›</small></h3>
+          {L.champion && <p className="small">🏆 {L.champion}</p>}
+          {L.note && <p className="muted small">{L.note}</p>}
+          <ol className="plain sumlist">
+            {L.rows.map((r) => (
+              <li key={`${r.pos}-${r.club_id}`} className={`tap${r.club_id === myClub ? ' mine' : ''}`} onClick={() => nav.club(r.club_id)}>
+                <span><span className="muted">{r.pos}.</span> {r.name}</span><b>{r.w}-{r.l}</b>
+              </li>
+            ))}
+          </ol>
+        </section>
+      ))}
+    </div>
+  );
+}
+
+type Rank = { rows: RankRow[]; mine: RankRow | null; levels: { comp: number; short: string; level: number }[] };
+type RankRow = { rank: number; club_id: number; name: string; short: string; league: string; score: number; ovr8: number; titles: number; w: number; l: number };
+/** v0.28: ranking de clubes de Europa, de Estados Unidos y mundial. */
+function ClubRanking({ nav, myClub }: { nav: Nav; myClub: number }) {
+  const [region, setRegion] = useSticky<'europa' | 'usa' | 'mundo'>('rank.region', 'europa');
+  const { data, error } = useData<Rank>('clubRanking', { region }, [region]);
+  return (
+    <div>
+      <Tabs small value={region} onChange={setRegion} options={[['europa', 'Europa'], ['usa', 'EE. UU.'], ['mundo', 'Mundial']]} />
+      {!data ? <Loading error={error} /> : (
+        <>
+          <Table
+            cols={[
+              { key: 'rank', label: '#', left: true, value: (r) => r.rank },
+              { key: 'club', label: 'Club', left: true, value: (r) => r.name, render: (r) => <>{r.name} <small className="muted">{r.league}</small></> },
+              { key: 'score', label: 'Puntos', value: (r) => r.score, render: (r) => <b>{r.score}</b> },
+              { key: 'ovr8', label: 'Top 8', title: 'Media de sus 8 mejores', value: (r) => r.ovr8, render: (r) => f1(r.ovr8) },
+              { key: 'wl', label: 'Liga', title: 'Victorias y derrotas en su liga esta temporada', value: (r) => r.w - r.l, render: (r) => `${r.w}-${r.l}` },
+              { key: 'titles', label: '🏆', title: 'Títulos en las últimas 4 temporadas', value: (r) => r.titles },
+            ]}
+            rows={data.mine ? [...data.rows, data.mine] : data.rows}
+            rowKey={(r) => r.club_id}
+            highlight={(r) => r.club_id === myClub}
+            onRow={(r) => nav.club(r.club_id)}
+          />
+          <p className="muted small">Puntos: la plantilla (media de los 8 mejores; cuenta mucho), el % de victorias en su liga según el nivel de esa liga, los playoffs, las victorias en Europa y los títulos de las últimas 4 temporadas (pesan más las recientes). Nivel de las ligas: {data.levels.map((x) => `${x.short} ${x.level.toLocaleString('es-ES')}`).join(' · ')}.</p>
+        </>
+      )}
+    </div>
+  );
+}
+
+type FastCup = { id: number; name: string; short: string; date: string; host: string | null; teams: number; champion: string | null; runner: string | null; games: { id: number; round: number; date: string; home_id: number; away_id: number; home: string; away: string; home_pts: number; away_pts: number; ot: number }[] };
+/** v0.27: Supercopa, copas de Francia, Italia, Alemania, Turquía y Grecia y Copa de la NBA (resultados). */
+function FastCups({ nav, myClub }: { nav: Nav; myClub: number }) {
+  const { data, error } = useData<FastCup[]>('cups', {}, []);
+  if (!data) return <Loading error={error} />;
+  const fmt = (d: string) => new Date(d).toLocaleDateString('es-ES', { day: 'numeric', month: 'short' });
+  const rn = (c: FastCup, r: number) => (c.teams === 8 ? ['Cuartos', 'Semifinales', 'Final'][r - 1] : ['', 'Semifinales', 'Final'][r - 1]) ?? '';
+  return (
+    <div>
+      <p className="muted small fastnote">⚡ Simulación rápida a partido único. La sede cambia cada año (sin repetir en 4 temporadas) y cobra 250.000 €.</p>
+      {data.map((c) => (
+        <section key={c.id}>
+          <h3>{c.name}</h3>
+          <p className="small muted">{fmt(c.date)}{c.host ? ` · 📍 ${c.host}` : ''}{c.champion ? '' : ' · pendiente'}</p>
+          {c.champion && <p className="small">🏆 <b>{c.champion}</b>{c.runner ? ` · finalista: ${c.runner}` : ''}</p>}
+          {c.games.length > 0 && (
+            <ul className="plain small">
+              {c.games.map((g) => (
+                <li key={g.id} className={g.home_id === myClub || g.away_id === myClub ? 'mine' : ''}>
+                  <span className="muted">{rn(c, g.round)}</span>{' '}
+                  <a onClick={() => nav.club(g.home_id)}>{g.home}</a> {g.home_pts}-{g.away_pts}{g.ot ? ' (pr.)' : ''} <a onClick={() => nav.club(g.away_id)}>{g.away}</a>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      ))}
+    </div>
+  );
+}
+
 function CupView({ comp, nav, myClub }: { comp: number; nav: Nav; myClub: number }) {
   const [tab, setTab] = useState<'groups' | 'po' | 'leaders'>(comp === 3 ? 'po' : 'groups');
   const { data, error } = useData<CompView>('competition', { comp }, [comp]);
@@ -1288,6 +1399,7 @@ function Bracket({ data, nav, myClub }: { data: CompView; nav: Nav; myClub: numb
   if (!data.series.length) return <p className="muted">{data.comp === 3 ? 'El cuadro se sortea al terminar la jornada 17 de la ACB.' : 'Los cruces se conocen al terminar la fase de grupos.'}</p>;
   return (
     <section>
+      {data.host && <p className="small">📍 Sede: <b>{data.host.city}</b> <span className="muted">({data.host.name})</span></p>}
       <div className="bracket">
         {data.rounds.map(({ round: r, name }) => (
           <div key={r} className="col">

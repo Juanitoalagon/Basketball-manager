@@ -15,7 +15,8 @@ const AWARD_LABEL: Record<string, string> = {
 const AWARD_ORDER = ['mvp', 'quinteto', 'joven', 'defensor', 'sexto', 'mejorado'];
 const VALUE_LABEL: Record<string, string> = { mvp: 'puntuación', joven: 'VA', defensor: 'puntuación', sexto: 'VA', mejorado: 'media', quinteto: '', mvp_final: 'VAL' };
 
-type Awards = { seasons: number[]; season: number; rows: ReturnType<typeof AW.awardsView> };
+type Awards = { seasons: number[]; season: number; rows: ReturnType<typeof AW.awardsView>; months: ReturnType<typeof AW.monthAwards> };
+const MONTH_NAME = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 
 export function AwardsView({ nav, myClub }: { nav: Nav; myClub: number }) {
   const [season, setSeason] = useState<number | undefined>(undefined);
@@ -25,7 +26,7 @@ export function AwardsView({ nav, myClub }: { nav: Nav; myClub: number }) {
   const row = (r: Awards['rows'][number], big = false) => (
     <li key={`${r.award}-${r.rank}-${r.player_id}`} className={`tap award ${r.club_id === myClub ? 'me' : ''}`} onClick={() => nav.player(r.player_id)}>
       {big && <Face id={r.player_id} nationality={r.nationality} age={data.season - r.birth_year} size={30} />}
-      <span>{r.award !== 'quinteto' && r.award !== 'mvp_final' ? <b className="muted">{r.rank}. </b> : <span className="muted">{r.pos1} </span>}{r.name} <span className="muted">{r.club ?? ''}</span></span>
+      <span>{r.award !== 'quinteto' && r.award !== 'quinteto2' && r.award !== 'mvp_final' ? <b className="muted">{r.rank}. </b> : <span className="muted">{r.pos1} </span>}{r.name} <span className="muted">{r.club ?? ''}</span></span>
       {VALUE_LABEL[r.award] ? <b className="small">{r.award === 'mejorado' ? `+${Math.round(r.value)}` : f1(r.value)}</b> : <span />}
     </li>
   );
@@ -36,9 +37,10 @@ export function AwardsView({ nav, myClub }: { nav: Nav; myClub: number }) {
           {data.seasons.map((s) => <option key={s} value={s}>{seasonLabel(s)}</option>)}
         </select>
       </div>
-      {[1, 2].map((comp) => {
+      {[1, 2, 4, 5, 14].map((comp) => {
         const rows = data.rows.filter((r) => r.competition_id === comp);
-        if (!rows.length) return null;
+        const months = (data.months ?? []).filter((m) => m.competition_id === comp);
+        if (!rows.length && !months.length) return null;
         return (
           <section key={comp}>
             <h3>{COMP_INFO[comp]!.name}</h3>
@@ -52,6 +54,19 @@ export function AwardsView({ nav, myClub }: { nav: Nav; myClub: number }) {
                 </div>
               );
             })}
+            {months.length > 0 && (
+              <div>
+                <h4 className="aw">Jugador del mes</h4>
+                <ul className="plain awards">
+                  {months.map((m) => (
+                    <li key={m.month} className={`tap award ${m.club_id === myClub ? 'me' : ''}`} onClick={() => nav.player(m.player_id)}>
+                      <span><span className="muted">{MONTH_NAME[Number(m.month.slice(5, 7)) - 1]} </span>{m.name} <span className="muted">{m.club ?? ''}</span></span>
+                      <b className="small">{Math.round(m.value)} VAL</b>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
           </section>
         );
       })}
@@ -76,7 +91,7 @@ export function AwardsView({ nav, myClub }: { nav: Nav; myClub: number }) {
 type Rec = ReturnType<typeof AW.records>;
 const GAME_CATS: [keyof Rec['game'], string][] = [['pts', 'Puntos'], ['reb', 'Rebotes'], ['ast', 'Asistencias'], ['val', 'Valoración'], ['t3', 'Triples'], ['stl', 'Robos'], ['blk', 'Tapones']];
 const SEASON_CATS: [keyof Rec['season'], string][] = [['pts', 'Puntos por partido'], ['reb', 'Rebotes por partido'], ['ast', 'Asistencias por partido'], ['val', 'Valoración por partido']];
-const CAREER_CATS: [keyof Rec['career'], string][] = [['pts', 'Puntos'], ['reb', 'Rebotes'], ['ast', 'Asistencias'], ['t3', 'Triples'], ['gp', 'Partidos'], ['dd', 'Dobles-dobles'], ['td', 'Triples-dobles']];
+const CAREER_CATS: [keyof Rec['career'], string][] = [['pts', 'Puntos'], ['reb', 'Rebotes'], ['ast', 'Asistencias'], ['stl', 'Robos'], ['blk', 'Tapones'], ['t3', 'Triples'], ['gp', 'Partidos'], ['dd', 'Dobles-dobles'], ['td', 'Triples-dobles']];
 
 export function RecordsView({ nav }: { nav: Nav }) {
   const [scope, setScope] = useSticky<'game' | 'season' | 'career'>('rec.scope', 'game');
@@ -122,11 +137,7 @@ export function ClubHistory({ clubId, nav }: { clubId: number; nav: Nav }) {
     <div>
       <section>
         <h3>Palmarés</h3>
-        {won.length === 0 ? <p className="muted">Aún sin títulos en esta partida.</p> : (
-          <ul className="plain">
-            {won.map((t, i) => <li key={i}>🏆 {COMP_INFO[t.competition_id]?.name ?? ''} {seasonLabel(t.season)}</li>)}
-          </ul>
-        )}
+        {won.length === 0 ? <p className="muted">Aún sin títulos en esta partida.</p> : <TrophyCase titles={won} />}
         {data.titles.some((t) => t.kind === 'finalista') && (
           <p className="muted small">Finalista: {data.titles.filter((t) => t.kind === 'finalista').map((t) => `${COMP_INFO[t.competition_id]?.short ?? ''} ${seasonLabel(t.season)}`).join(' · ')}</p>
         )}
@@ -300,5 +311,40 @@ export function PlayerCompare({ a, myClub, nav }: { a: PD; myClub: number; nav: 
       })}
       <p className="muted small">Arriba de cada barra, este jugador (naranja); abajo, el tuyo (azul). Estadísticas: liga regular de esta temporada.</p>
     </section>
+  );
+}
+
+/** v0.27: vitrina: un trofeo por competición con las veces que se ha ganado y las temporadas. */
+const TROPHY_STYLE: Record<number, { shape: 'cup' | 'tall' | 'ball' | 'star'; color: string }> = {
+  1: { shape: 'cup', color: '#d9dee6' }, 2: { shape: 'cup', color: '#c9a86a' }, 3: { shape: 'tall', color: '#e8c25a' }, 4: { shape: 'ball', color: '#d9dee6' },
+  5: { shape: 'tall', color: '#9fb4c9' }, 6: { shape: 'star', color: '#e2675a' }, 14: { shape: 'ball', color: '#5b8de8' }, 16: { shape: 'star', color: '#e8b04a' },
+  12: { shape: 'tall', color: '#e8c25a' }, 22: { shape: 'cup', color: '#9fb4c9' },
+};
+function TrophySvg({ shape, color }: { shape: string; color: string }) {
+  const base = <><rect x="14" y="52" width="20" height="5" rx="1" fill="#555" /><rect x="11" y="57" width="26" height="6" rx="1" fill="#eee" /></>;
+  if (shape === 'tall') return <svg viewBox="0 0 48 64" width="40" height="54"><path d="M12 4h24l-6 30h-12z" fill={color} /><rect x="21" y="34" width="6" height="16" fill={color} />{base}</svg>;
+  if (shape === 'ball') return <svg viewBox="0 0 48 64" width="40" height="54"><circle cx="24" cy="18" r="13" fill={color} /><path d="M18 30q6 8 0 18M30 30q-6 8 0 18" stroke={color} strokeWidth="4" fill="none" /><rect x="20" y="46" width="8" height="6" fill={color} />{base}</svg>;
+  if (shape === 'star') return <svg viewBox="0 0 48 64" width="40" height="54"><path d="M24 3l5 11 12 1-9 8 3 12-11-6-11 6 3-12-9-8 12-1z" fill={color} /><rect x="21" y="34" width="6" height="16" fill={color} />{base}</svg>;
+  return <svg viewBox="0 0 48 64" width="40" height="54"><path d="M10 6h28v12a14 14 0 0 1-28 0z" fill={color} /><path d="M10 9H4v5a8 8 0 0 0 8 8M38 9h6v5a8 8 0 0 1-8 8" stroke={color} strokeWidth="3" fill="none" /><rect x="21" y="32" width="6" height="18" fill={color} />{base}</svg>;
+}
+export function TrophyCase({ titles }: { titles: { season: number; competition_id: number }[] }) {
+  const by = new Map<number, number[]>();
+  for (const t of titles) by.set(t.competition_id, [...(by.get(t.competition_id) ?? []), t.season]);
+  const order = [...by.keys()].sort((a, b) => (by.get(b)!.length - by.get(a)!.length) || a - b);
+  return (
+    <div className="trophies">
+      {order.map((c) => {
+        const st = TROPHY_STYLE[c] ?? { shape: 'cup', color: '#d9dee6' };
+        const ss = by.get(c)!.sort((a, b) => a - b);
+        return (
+          <div key={c} className="trophy">
+            <TrophySvg shape={st.shape} color={st.color} />
+            <b className="tcount">{ss.length}</b>
+            <div className="tname">{COMP_INFO[c]?.name ?? 'Título'}</div>
+            <div className="tyears muted">{ss.map((x) => seasonLabel(x).replace(/^20/, '').replace('-20', '-')).join(' · ')}</div>
+          </div>
+        );
+      })}
+    </div>
   );
 }

@@ -433,6 +433,40 @@ function NewGame({ onDone, hasGame }: { onDone: (s: Status) => void; hasGame: bo
   );
 }
 
+/** v0.30: crear tu propio club desde cero (ocupa la plaza del club más flojo de la liga, sin Europa). */
+function OwnClubForm({ onDone }: { onDone: (s: Status) => void }) {
+  const [open, setOpen] = useState(false);
+  const [f, setF] = useState({ name: '', short: '', city: '', c1: '#1f4fa3', c2: '#ffffff', league: 2 as 1 | 2 });
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const { data: slot } = useData<{ id: number; name: string; level: number } | null>('ownClubSlot', { league: f.league }, [f.league]);
+  if (!open) return <p><button className="secondary" onClick={() => setOpen(true)}>🏗️ Crear tu propio club desde cero</button></p>;
+  const up = (p: Partial<typeof f>) => setF((x) => ({ ...x, ...p }));
+  const go = async () => {
+    setBusy(true); setErr(null);
+    try { onDone(await call<Status>('createOwnClub', { name: f.name, short: f.short, city: f.city, colors: [f.c1, f.c2], league: f.league })); }
+    catch (e) { setErr(e instanceof Error ? e.message : String(e)); }
+    finally { setBusy(false); }
+  };
+  return (
+    <section className="card">
+      <h3>Tu propio club</h3>
+      <p className="muted small">Empiezas con lo justo: 12 jugadores modestos (casi todos españoles, algunos jóvenes con margen), un presupuesto pequeño, un pabellón de nivel 1 y 300.000 € de caja. A crecer con resultados, ascensos, obras y fichajes.</p>
+      <label className="field">Nombre <input value={f.name} maxLength={40} onChange={(e) => up({ name: e.target.value })} placeholder="Club Baloncesto Mi Ciudad" /></label>
+      <label className="field">Abreviatura (3) <input value={f.short} maxLength={3} onChange={(e) => up({ short: e.target.value.toUpperCase() })} placeholder="MIC" /></label>
+      <label className="field">Ciudad de la sede <input value={f.city} maxLength={40} onChange={(e) => up({ city: e.target.value })} placeholder="Mi ciudad" /></label>
+      <div className="row"><label className="field">Color 1 <input type="color" value={f.c1} onChange={(e) => up({ c1: e.target.value })} /></label><label className="field">Color 2 <input type="color" value={f.c2} onChange={(e) => up({ c2: e.target.value })} /></label></div>
+      <Tabs<string> small value={String(f.league)} onChange={(v) => up({ league: Number(v) as 1 | 2 })} options={[['2', 'Primera FEB'], ['1', 'Liga ACB (más difícil)']]} />
+      {slot && <p className="muted small">Ocupará la plaza de <b>{slot.name}</b> (el más flojo de la liga, sin Europa). Sus jugadores quedan libres.</p>}
+      {err && <p className="error">{err}</p>}
+      <div className="row">
+        <button disabled={busy || f.name.trim().length < 3 || f.short.length !== 3 || f.city.trim().length < 2} onClick={() => void go()}>{busy ? 'Un momento…' : 'Fundar el club'}</button>
+        <button className="secondary" onClick={() => setOpen(false)}>Cancelar</button>
+      </div>
+    </section>
+  );
+}
+
 function ChooseClub({ onDone }: { onDone: (s: Status) => void }) {
   const { data, error } = useData<ReturnType<typeof Q.listClubs>>('clubs', null, []);
   const [comp, setComp] = useState(1);
@@ -442,6 +476,7 @@ function ChooseClub({ onDone }: { onDone: (s: Status) => void }) {
     <main>
       <h1>Elige tu club</h1>
       <p className="muted">«Nivel» es la media de sus 8 mejores jugadores. Un club modesto es un reto mayor. Las etiquetas indican quién juega en Europa (EL EuroLeague, EC EuroCup, BCL Champions League).</p>
+      <OwnClubForm onDone={onDone} />
       <Tabs<string> value={String(comp)} onChange={(v) => setComp(Number(v))} options={[['1', 'Liga ACB'], ['2', 'Primera FEB']]} />
       <ul className="plain clubs">
         {data.filter((c) => c.competition_id === comp).map((c) => (

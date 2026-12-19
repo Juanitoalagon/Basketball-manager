@@ -164,6 +164,14 @@ export function TacticsEditor({ clubId, nav }: { clubId: number; nav: Nav }) {
         <label className="row tight"><input type="checkbox" checked={t.assistant ?? true} onChange={(e) => up({ assistant: e.target.checked })} /> Que el ayudante ajuste la defensa en el descanso</label>
         <label className="row tight"><input type="checkbox" checked={t.autoFloat ?? true} onChange={(e) => up({ autoFloat: e.target.checked })} /> Flotar solo a los malos tiradores rivales (si no hay otro marcaje especial)</label>
         <label className="row tight"><input type="checkbox" checked={t.loadMgmt ?? true} onChange={(e) => up({ loadMgmt: e.target.checked })} /> Gestión de cargas: contra rivales claramente peores, descansan los que llegan cansados</label>
+        <label className="row tight">Minutos de los suplentes{' '}
+          <select value={t.bench ?? 'facil'} onChange={(e) => up({ bench: e.target.value as 'normal' | 'facil' | 'siempre' })} aria-label="Minutos de los suplentes">
+            <option value="facil">Más en partidos fáciles</option>
+            <option value="siempre">Más en todos los partidos</option>
+            <option value="normal">Como siempre</option>
+          </select>
+        </label>
+        <p className="muted small">En playoffs, eliminatorias y la Copa los mejores juegan más (salvo con «más en todos»). Si fijas minutos a mano en la rotación, mandan los tuyos.</p>
         <p className="muted small">Como hacen los rivales: en el descanso niega el balón a quien más os está anotando (con 13 puntos o más) o le hace un 2 contra 1 (con 20 o más). Si en directo ya has elegido un ajuste especial, respeta el tuyo. Durante el partido, tu defensa también cambia sola el emparejamiento o manda ayudas cuando castigan un desajuste.</p>
       </section>
       <section>

@@ -38,15 +38,17 @@ export function OrgPanel({ clubId }: { clubId: number }) {
             </span>
           </div>
         ))}
-        <p className="muted small">Con todos a nivel 3, su sueldo ya va en los gastos fijos. Cada nivel de más cuesta un 1,5 % del presupuesto al año ({data.staffCost >= 0 ? 'ahora pagas' : 'ahora ahorras'} {eur(Math.abs(data.staffCost))} al año) y fichar a alguien mejor, un 5 % por nivel ({eur(data.hireFee)}) de la caja.</p>
+        <p className="muted small">Con todos a nivel 3, su sueldo ya va en los gastos fijos. Cada nivel de más cuesta un 1,5 % del presupuesto al año ({data.staffCost >= 0 ? 'ahora pagas' : 'ahora ahorras'} {eur(Math.abs(data.staffCost))} al año) y fichar a alguien mejor, un 5 % por nivel ({eur(data.hireFee)}) de la caja. Si bajas de nivel a alguien que subiste esta misma temporada, te devuelven lo que pagaste por ese nivel.</p>
       </section>
       <section>
         <h3>Pabellón y afición</h3>
         <label className="chk small"><input type="checkbox" checked={data.auto} onChange={(e) => void run('setArenaAuto', { on: e.target.checked })} /><span><b>Gestión automática</b>: el club pone los precios y hace obras cuando se pagan solas en pocas temporadas</span></label>
+        <p className="muted small">El ánimo de la afición sube con las victorias y los ídolos, y baja con las derrotas, las entradas caras y si vendes a un ídolo que aún era importante (no si ya apenas jugaba o pedía salir). Con la afición contenta va más gente al pabellón y la taquilla sube. Ídolo: 3 temporadas o más en el club y 18 minutos o más por partido; tira más en marketing (+12 de tirón).</p>
         <div className="kvgrid small">
           <span>Pabellón</span><b>nivel {data.arena.arena} de 5 · unas {data.seats.toLocaleString('es-ES')} plazas</b>
           <span>Palcos y servicios</span><b>nivel {data.arena.vip} de 3</b>
           <span>Afición</span><b>{fansLabel} ({Math.round(data.arena.fans)})</b>
+          <span>Ídolos de la afición</span><b>{data.idols.length ? data.idols.map((x) => `❤️ ${x.name} (${x.seasons} temp.)`).join(' · ') : <span className="muted">ninguno aún</span>}</b>
           {o && <><span>Demanda de entradas</span><b className={o.demand > o.capacity ? 'warn' : ''}>{Math.round((o.demand / o.capacity) * 100)} % del aforo{o.demand > o.capacity ? ' · te quedas sin entradas' : ''}</b></>}
           {o && <><span>Taquilla por partido en casa</span><b>{eur(o.gate)} <small className="muted">(entradas {o.ticket === 'alto' ? 'caras' : o.ticket === 'bajo' ? 'baratas' : 'normales'})</small></b></>}
           <span>Taquilla esta temporada</span><b>{eur(data.gate)}</b>

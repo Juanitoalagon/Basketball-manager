@@ -21,6 +21,11 @@ export function LoansView({ clubId, nav }: { clubId: number; nav: Nav }) {
     setMsg(r);
     if (r.ok) reload();
   };
+  const exercise = async (id: number) => {
+    const r = await call<Res>('exerciseOption', { id });
+    setMsg(r);
+    if (r.ok) reload();
+  };
   const card = (l: Loan, mine: boolean) => {
     const mpg = l.gp ? (l.sec ?? 0) / 60 / l.gp : null;
     const verdict = mpg === null ? 'Aún no ha jugado' : mpg >= 20 ? 'Juega mucho' : mpg >= 12 ? 'Juega lo justo' : 'Apenas juega';
@@ -30,7 +35,7 @@ export function LoansView({ clubId, nav }: { clubId: number; nav: Nav }) {
           <span className="tap" onClick={() => nav.player(l.player_id)}><b>{shortName(l.name)}</b> <small className="muted">{l.pos1} · {l.ovr} · {l.age} años</small></span>
           <span className={`pill ${mpg !== null && mpg < 12 ? 'bad' : ''}`}>{verdict}</span>
         </div>
-        <div className="small muted">{mine ? `En ${l.club}` : `De ${l.owner}`} · pagas el {Math.round((mine ? 1 - l.share : l.share) * 100)} % de su sueldo</div>
+        <div className="small muted">{mine ? `En ${l.club}` : `De ${l.owner}`} · pagas el {Math.round((mine ? 1 - l.share : l.share) * 100)} % de su sueldo{l.option_fee ? ` · opción de compra: ${eur(l.option_fee)}` : ''}</div>
         <div className="loan-stats">
           <span><b>{l.gp ?? 0}</b><small>partidos</small></span>
           <span><b>{mpg === null ? '—' : f1(mpg)}</b><small>min/partido</small></span>
@@ -39,7 +44,10 @@ export function LoansView({ clubId, nav }: { clubId: number; nav: Nav }) {
           <span><b>{l.gp ? f1((l.reb ?? 0) / l.gp) : '—'}</b><small>rebotes</small></span>
           <span><b>{l.gp ? f1((l.ast ?? 0) / l.gp) : '—'}</b><small>asist.</small></span>
         </div>
-        <div className="row"><button className="sec" onClick={() => void recall(l.player_id)}>{mine ? 'Recuperarlo' : 'Devolverlo'}</button></div>
+        <div className="row">
+          {!mine && l.option_fee ? <button onClick={() => void exercise(l.player_id)}>Ejercer la opción ({eur(l.option_fee)})</button> : null}
+          <button className="sec" onClick={() => void recall(l.player_id)}>{mine ? 'Recuperarlo' : 'Devolverlo'}</button>
+        </div>
       </li>
     );
   };
