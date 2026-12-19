@@ -37,6 +37,9 @@ import { COMP, loadTeam, seasonSetup, advanceDay, chooseClub, createUniverse, ge
 import { simulateGame, type Intervention } from '../core/engine';
 import type { Level, Role, Tactics } from '../core/engine';
 import * as Q from '../core/queries';
+import { cupsView } from '../core/cups';
+import { type OwnClubInput, createOwnClub, ownClubCandidates } from '../core/ownclub';
+import { type Region, clubRanking, leaguesSummary } from '../core/ranking';
 import { Rng } from '../core/rng';
 import * as W from '../core/world';
 import * as C from '../core/coach';
@@ -437,6 +440,9 @@ const ops: Record<string, (a: any) => unknown> = {
     await snapshot('antes-de-nueva-partida');
     await storeActiveSlot();
     createUniverse(db, { name, seed, id: crypto.randomUUID(), pack: p });
+    // v0.31: los arreglos de datos (fichajes reales, medias revisadas, Euroliga completa…) ya desde el primer día, no
+    // solo al volver a abrir la app.
+    transaction(db, () => RP.applyDataFixes(db));
     return status();
   },
   loadTest: ({ seasons }: { seasons: number }) => loadTest(seasons),
@@ -559,8 +565,10 @@ const ops: Record<string, (a: any) => unknown> = {
     return Q.inbox(db, clubId);
   },
   loanOptions: ({ id }: { id: number }) => CL.loanOptions(db, id),
-  loanOut: ({ id, clubId }: { id: number; clubId: number }) => CL.loanOut(db, id, clubId),
-  loanIn: ({ id, share }: { id: number; share: number }) => CL.loanIn(db, id, share),
+  loanOut: ({ id, clubId, option }: { id: number; clubId: number; option?: boolean }) => CL.loanOut(db, id, clubId, !!option),
+  loanIn: ({ id, share, option }: { id: number; share: number; option?: boolean }) => CL.loanIn(db, id, share, !!option),
+  optionFee: ({ id }: { id: number }) => CL.optionFee(db, id),
+  exerciseOption: ({ id }: { id: number }) => CL.exerciseOption(db, id),
   recallLoan: ({ id }: { id: number }) => CL.recallLoan(db, id),
   loans: ({ clubId }: { clubId: number }) => CL.loansOf(db, clubId),
   precontracts: ({ clubId }: { clubId: number }) => M.precontractView(db, clubId),
@@ -591,9 +599,9 @@ const ops: Record<string, (a: any) => unknown> = {
   moveCash: ({ clubId, amount }: { clubId: number; amount: number }) => M.moveCash(db, clubId, amount),
   setCashAuto: ({ on }: { on: boolean }) => M.setCashAuto(db, on),
   awards: ({ season }: { season?: number }) => {
-    const seasons = AW.awardSeasons(db);
+    const seasons = [...new Set([...AW.awardSeasons(db), ...db.rows<{ s: number }>('SELECT DISTINCT season AS s FROM month_award').map((r) => r.s)])].sort((a, b) => b - a);
     const sel = season ?? seasons[0] ?? getUniverse(db)!.game_season;
-    return { seasons, season: sel, rows: AW.awardsView(db, sel) };
+    return { seasons, season: sel, rows: AW.awardsView(db, sel), months: AW.monthAwards(db, sel) };
   },
   records: () => AW.records(db),
   clubHistory: ({ clubId }: { clubId: number }) => AW.clubHistory(db, clubId),
@@ -606,6 +614,11 @@ const ops: Record<string, (a: any) => unknown> = {
   tradeSearch: ({ id }: { id: number }) => TR.tradeSearch(db, id),
   sponsors: ({ clubId }: { clubId: number }) => { const season = getUniverse(db)!.game_season; const c = db.rows<{ budget: number; budget_extra: number }>('SELECT budget, budget_extra FROM club WHERE id = ?', [clubId])[0]!; return { ...SP.sponsorState(db, clubId, season), base: c.budget - c.budget_extra, generic: FIN.seasonIncome(db, clubId, season, c.budget - c.budget_extra).sponsor }; },
   signSponsors: ({ clubId, ids }: { clubId: number; ids: string[] }) => transaction(db, () => { const r = SP.signSponsors(db, clubId, getUniverse(db)!.game_season, ids); bumpRevision(db); return r; }),
+  cups: () => cupsView(db, getUniverse(db)!.game_season),
+  clubRanking: ({ region }: { region: Region }) => clubRanking(db, region),
+  leaguesSummary: () => leaguesSummary(db),
+  posMinutes: ({ clubId }: { clubId: number }) => Q.posMinutes(db, clubId, getUniverse(db)!.game_season),
+  trainingLog: ({ clubId }: { clubId: number }) => TRN.trainingLog(db, clubId, getUniverse(db)!.game_season),
   trainingIntensity: ({ clubId }: { clubId: number }) => { const u = getUniverse(db)!; return TRN.intensityOverview(db, clubId, u.game_season, u.game_day); },
   setPlayerIntensity: ({ clubId, id, v }: { clubId: number; id: number; v: TRN.PIntensity }) => transaction(db, () => { TRN.setPlayerIntensity(db, clubId, id, v); bumpRevision(db); return { ok: true, message: 'Guardado.' }; }),
   passportInfo: ({ id }: { id: number }) => PAS.passportInfo(db, id),
@@ -636,6 +649,17 @@ const ops: Record<string, (a: any) => unknown> = {
   clubs: () => Q.listClubs(db),
   chooseClub: ({ clubId }: { clubId: number }) => {
     chooseClub(db, clubId);
+    return status();
+  },
+  ownClubSlot: ({ league }: { league: 1 | 2 }) => ownClubCandidates(db, league)[0] ?? null,
+  createOwnClub: (inp: OwnClubInput) => {
+    const r = createOwnClub(db, inp);
+    if (!r.ok || !r.clubId) throw new Error(r.message);
+    // La IA y los objetivos se rehacen con tu plantilla nueva.
+    const u = getUniverse(db)!;
+    db.exec('DELETE FROM objective WHERE season = ? AND club_id = ?', [u.game_season, r.clubId]);
+    seasonSetup(db, u.game_season, r.clubId, new Rng(u.seed ^ 0x0c1b));
+    chooseClub(db, r.clubId);
     return status();
   },
   home: () => Q.home(db),
