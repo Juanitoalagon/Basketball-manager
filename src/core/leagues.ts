@@ -126,6 +126,10 @@ export const LEAGUES: LeagueDef[] = [
       C('Houston', 'UHO', 'Houston', 4, '#c8102e'), C('Purdue', 'PUR', 'West Lafayette', 3, '#111111', '#cfb991'),
       C('Indiana', 'IND2', 'Bloomington', 2, '#990000'), C('Syracuse', 'SYR', 'Syracuse', 2, '#f76900', '#000e54'),
       C('Louisville', 'LOU', 'Louisville', 2, '#ad0000', '#111111'), C('Texas', 'TEX', 'Austin', 3, '#bf5700'),
+      // v0.27: universidades de las grandes promesas del draft de 2027 y de españoles.
+      C('Illinois', 'ILL', 'Champaign', 3, '#e84a27', '#13294b'), C('BYU', 'BYU', 'Provo', 2, '#002e5d'), C('Arkansas', 'ARK', 'Fayetteville', 2, '#9d2235'),
+      C('Alabama', 'ALA', 'Tuscaloosa', 2, '#9e1b32'), C('USC', 'USC', 'Los Angeles', 1, '#990000', '#ffc72c'), C('Utah', 'UTH', 'Salt Lake City', 0, '#cc0000'),
+      C('Davidson', 'DAV', 'Davidson', -1, '#c8102e', '#000000'), C('Florida', 'FLA', 'Gainesville', 3, '#0021a5', '#fa4616'),
     ],
   },
   {
@@ -194,7 +198,32 @@ export function setupLeagues(db: Db): void {
   for (const L of LEAGUES) db.exec('INSERT OR IGNORE INTO competition (id, name, short, kind, country, tier) VALUES (?,?,?,?,?,1)', [L.id, L.name, L.short, 'extranjera', L.country]);
   if (!db.rows('SELECT 1 FROM club WHERE competition_id = ? LIMIT 1', [NBA]).length) createLeagueClubs(db);
   ensureGLeague(db);
+  ensureNcaaClubs(db);
   scheduleFast(db, u.game_season, u.seed);
+}
+
+/** v0.27: universidades nuevas en partidas ya empezadas (juegan desde la temporada siguiente si el calendario ya está hecho). */
+export function ensureNcaaClubs(db: Db): void {
+  const u = getUniverse(db)!;
+  if (!db.rows('SELECT 1 FROM club WHERE competition_id = ? LIMIT 1', [NCAA]).length) return;
+  const have = new Set(db.rows<{ name: string }>('SELECT name FROM club WHERE competition_id = ?', [NCAA]).map((c) => c.name));
+  const L = LEAGUE_BY_ID.get(NCAA)!;
+  const missing = L.clubs.filter((c) => !have.has(c.name));
+  if (!missing.length) return;
+  const rng = new Rng(mixSeed(u.seed, 1313));
+  const used = new Set(db.rows<{ name: string }>('SELECT name FROM player').map((p) => p.name));
+  const shorts = new Set(db.rows<{ short: string }>('SELECT short FROM club').map((c) => c.short));
+  let id = Number(db.rows<{ m: number }>('SELECT MAX(id) AS m FROM club')[0]!.m);
+  for (const seed of missing) {
+    id++;
+    let short = seed.short.slice(0, 3);
+    for (let k = 2; shorts.has(short); k++) short = seed.short.slice(0, 2) + k;
+    shorts.add(short);
+    insertClub(db, id, { ...seed, short }, NCAA, 'US', 72 + seed.strength * 2);
+    const nums = new Set<number>();
+    const pos = rng.shuffle([...POSITIONS, ...POSITIONS, rng.pick(POSITIONS), rng.pick(POSITIONS), rng.pick(POSITIONS)]);
+    NCAA_AGES.slice(0, 11).forEach((age, i) => insertPlayer(db, ncaaPlayer(rng, pos[i]!, age, seed.strength, u.game_season, used), id, freeNumber(rng, nums), u.game_season));
+  }
 }
 
 function createLeagueClubs(db: Db): void {
@@ -255,8 +284,9 @@ export function scheduleFast(db: Db, season: number, seed: number): void {
     if (db.rows('SELECT 1 FROM game WHERE season = ? AND competition_id = ? LIMIT 1', [season, L.id]).length) continue;
     const ids = db.rows<{ id: number }>('SELECT id FROM club WHERE competition_id = ? ORDER BY id', [L.id]).map((c) => c.id);
     if (ids.length < 4) continue;
+    // v0.27: la NCAA (24 universidades) juega 30 jornadas, como antes con 16.
     // La G League juega 24 jornadas (cada uno contra 24 de los 29 rivales), no una liga entera de 58.
-    const games = L.id === GLEAGUE ? roundRobin(ids, rng).filter((g) => g[0] <= 24) : roundRobin(ids, rng);
+    const games = L.id === GLEAGUE ? roundRobin(ids, rng).filter((g) => g[0] <= 24) : L.id === NCAA ? roundRobin(ids, rng).filter((g) => g[0] <= 30) : roundRobin(ids, rng);
     const R = Math.max(...games.map((g) => g[0]));
     // Europa juega los miércoles: las ligas europeas, en los sábados de la ACB (repartidos entre las 34 jornadas).
     // La NBA y la NCAA, en fechas propias: la NBA de octubre a mediados de abril; la NCAA, de noviembre a principios de marzo.
@@ -278,22 +308,22 @@ export function scheduleFast(db: Db, season: number, seed: number): void {
 
 /* ───────────── Simulación rápida ───────────── */
 
-interface FP { id: number; ovr: number; a: Attrs; h: number }
+interface FP { id: number; ovr: number; a: Attrs; h: number; w?: number }
 interface FTeam { id: number; rating: number; players: FP[] }
 const W = [1, 1, 1, 1, 1, 0.7, 0.55, 0.4, 0.3];
 const MIN40 = [32, 30, 29, 27, 25, 20, 16, 12, 9];
 
-function loadFastTeams(db: Db, season: number, clubs: number[]): Map<number, FTeam> {
+export function loadFastTeams(db: Db, season: number, clubs: number[]): Map<number, FTeam> {
   const out = new Map<number, FTeam>();
   if (!clubs.length) return out;
   const rows = db.rows<Record<string, number>>(
-    `SELECT p.id, p.club_id, p.height_cm, a.* FROM player p JOIN player_attributes a ON a.player_id = p.id AND a.season = ?
+    `SELECT p.id, p.club_id, p.height_cm, p.wingspan_cm, a.* FROM player p JOIN player_attributes a ON a.player_id = p.id AND a.season = ?
      WHERE p.club_id IN (${clubs.join(',')}) AND p.retired = 0 AND p.injury_games = 0 ORDER BY a.ovr DESC`,
     [season],
   );
   for (const r of rows) {
     const t = out.get(r.club_id!) ?? out.set(r.club_id!, { id: r.club_id!, rating: 0, players: [] }).get(r.club_id!)!;
-    t.players.push({ id: r.player_id ?? r.id!, ovr: r.ovr!, h: r.height_cm!, a: Object.fromEntries(ATTR_KEYS.map((k) => [k, r[k]!])) as Attrs });
+    t.players.push({ id: r.player_id ?? r.id!, ovr: r.ovr!, h: r.height_cm!, w: r.wingspan_cm || undefined, a: Object.fromEntries(ATTR_KEYS.map((k) => [k, r[k]!])) as Attrs });
   }
   for (const t of out.values()) {
     const top = t.players.slice(0, 9);
@@ -328,12 +358,19 @@ function distribute(acc: Acc, comp: number, stage: string, t: FTeam, L: LeagueDe
   const stlW = share((p) => Math.exp(0.05 * (p.a.stl - 60)));
   // v0.23: los tapones se reparten como en el motor (protección del aro: tapón, intimidación, defensa interior,
   // anticipación, ayudas y, sobre todo, la altura), no solo por el atributo de tapón.
-  const blkW = share((p) => Math.pow(Math.max(5, 0.4 * p.a.blk + 0.2 * p.a.intim + 0.15 * p.a.intd + 0.1 * p.a.ant + 0.15 * p.a.hlpd + 0.85 * (p.h - 200) * 0.6) / 50, 4));
+  // v0.31: tapones por jugador, no repartidos dentro del equipo (así un equipo con dos grandes taponadores pone más).
+  // En estas ligas los atributos de las estrellas están casi todos arriba (Jokić o LeBron con 97-98 de tapón), así que
+  // pesa sobre todo el tamaño: altura y envergadura, más el atributo de tapón. Por 36 minutos:
+  // máx(0,2; 0,75 + 0,11 · protección), con protección = 0,51 · (altura − 200) + 0,36 · (envergadura − altura − 5) + 0,3 · (tapón − 80).
+  const blkPer36 = (p: FP) => {
+    const prot = 0.51 * (p.h - 200) + 0.36 * Math.max(-6 / 0.45, Math.min(8 / 0.45, (p.w ?? p.h + 5) - p.h - 5)) + 0.3 * (p.a.blk - 80);
+    return Math.max(0.2, 0.75 + 0.11 * prot);
+  };
+  const blkLeague = (L.id === NBA ? 1 : L.id === NCAA ? 1.25 : 1.15) * (1 + 0.35 * gauss(rng)); // NBA ~4,9 por equipo; Europa ~2,8; NCAA ~3,2
   const tovW = share((p, i) => scorer[i]! * 4 + Math.exp(0.03 * (60 - p.a.hdl)));
   const nba = L.id === NBA ? 1 : 0;
   const teamReb = (36 + nba * 8) + gauss(rng) * 5;
   const teamStl = 7 + gauss(rng) * 3;
-  const teamBlk = 3.5 + nba + gauss(rng) * 2;
   const teamTov = 13 + gauss(rng) * 4;
   const teamPf = 19 + gauss(rng) * 4;
   let teamFgm = 0;
@@ -361,7 +398,7 @@ function distribute(acc: Acc, comp: number, stage: string, t: FTeam, L: LeagueDe
     f[FI.orb] = teamReb * rebW[i]! * 0.27;
     f[FI.drb] = teamReb * rebW[i]! * 0.73;
     f[FI.stl] = teamStl * stlW[i]!;
-    f[FI.blk] = teamBlk * blkW[i]!;
+    f[FI.blk] = Math.max(0, (blkPer36(p) * min[i]! / 36) * blkLeague);
     f[FI.tov] = teamTov * tovW[i]!;
     f[FI.pf] = (teamPf * min[i]!) / L.minutes;
     f[FI.fd] = f[FI.fta]! / 2.2;
@@ -382,7 +419,7 @@ function distribute(acc: Acc, comp: number, stage: string, t: FTeam, L: LeagueDe
 }
 
 /** Resultado de un partido rápido: diferencia según el nivel y la pista; total de puntos según la liga. */
-function playFast(h: FTeam, a: FTeam, L: LeagueDef, neutral: boolean, rng: Rng): { hp: number; ap: number; ot: number } {
+export function playFast(h: FTeam, a: FTeam, L: LeagueDef, neutral: boolean, rng: Rng): { hp: number; ap: number; ot: number } {
   const margin = (h.rating - a.rating) * 1.1 + (neutral ? 0 : L.home) + gauss(rng) * 19;
   const total = 2 * L.pts + gauss(rng) * 20;
   let hp = Math.round((total + margin) / 2);
@@ -690,6 +727,18 @@ export function ensureGLeague(db: Db): void {
     });
   }
   db.exec("INSERT OR REPLACE INTO settings (key, value) VALUES ('gl.aff', ?)", [JSON.stringify(aff)]);
+  fundGLeague(db);
+}
+
+/**
+ * v0.28: presupuesto y caja de los equipos de la G League (se creaban a 0 y, al pagar sueldos, se iban a números
+ * rojos). Presupuesto = sus sueldos × 1,1; caja = 40 % del presupuesto. Solo a los que no tienen presupuesto.
+ */
+export function fundGLeague(db: Db): void {
+  for (const c of db.rows<{ id: number; pay: number | null; cash: number }>('SELECT c.id, (SELECT SUM(salary) FROM contract k WHERE k.club_id = c.id) AS pay, c.cash FROM club c WHERE c.competition_id = ? AND c.budget = 0', [GLEAGUE])) {
+    const budget = Math.max(500_000, Math.round((Number(c.pay ?? 0) * 1.1) / 50_000) * 50_000);
+    db.exec('UPDATE club SET budget = ?, cash = MAX(cash, 0) + ? WHERE id = ?', [budget, Math.round((budget * 0.4) / 10_000) * 10_000, c.id]);
+  }
 }
 
 /** Afiliación: id del equipo G League → id de su franquicia NBA. */

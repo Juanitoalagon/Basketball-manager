@@ -26,7 +26,7 @@
  *    no ocupa el hueco de nacionalizado y no cuenta para el límite de 2. Las raíces son inventadas (fijas para cada
  *    jugador, un 12 %); en la ficha se ve si las tiene.
  */
-import { type Db, getSetting, setSetting } from './schema';
+import { type Db, getSetting, setSetting, cashReason } from './schema';
 import { cupoOf } from './names';
 import { qualifierWindow, summerTournament } from './nationals';
 import { addNews } from './market';
@@ -173,6 +173,7 @@ export function requestPassport(db: Db, clubId: number, pid: number, code: strin
   }
   const cash = db.rows<{ cash: number }>('SELECT cash FROM club WHERE id = ?', [clubId])[0]!.cash;
   if (cash < cost) return { ok: false, message: `No tienes caja para los trámites (${Math.round(cost / 1000)} mil €).` };
+  cashReason(db, 'Pasaporte');
   db.exec('UPDATE club SET cash = cash - ? WHERE id = ?', [cost, clubId]);
   save(db, 'natz.req', [...reqs(db), { pid, code, club: clubId, day: u.d, season: u.s }]);
   return { ok: true, message: `Solicitud enviada a ${label}. Se resuelve en la próxima ventana FIBA (o en verano).` };

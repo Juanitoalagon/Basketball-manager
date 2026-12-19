@@ -8,11 +8,13 @@ import { nbaeDecide, nbaeHandover, nbaeSetup } from './nbaeurope';
 import { bloomChance, bloomScores } from './bloom';
 import { setBudgetAnchor } from './market';
 import { workEthic, clutchOf, assignTraits, revealSeason, revealAfterGame } from './personality';
-import { ATTR_KEYS, type Attrs, type NewPlayer, type Pos, developAttrs, generatePlayer, overall, makePotential, capToPotential } from './attributes';
+import { ATTR_KEYS, type Attrs, type NewPlayer, type Pos, developAttrs, generatePlayer, overall, makePotential, capToPotential, nudgeOverall } from './attributes';
 import { BOX_FIELDS, type EngineTeam, type Intervention, type Level, type Role, type Tactics, type TendKey, simulateGame } from './engine';
 import { ROSTER_SIZE, TIER_QUALITY, generateProspect, generateRoster } from './generate';
 import { CUPO_RULES, REAL_CLUBS, cupoOf, makeName } from './names';
-import { computeAwards } from './awards';
+import { computeAwards, gameMvp, monthlyAwards } from './awards';
+import { graduateProspects } from './import1219';
+import { progressCups } from './cups';
 import { nextForm, pirOf } from './rotation';
 import { ACTION_KEYS, type ActionKey } from './actions';
 import { aiGamePlan, addFatigue, aiTactics, endLoans, evaluateObjectives, individualBonus, recoverFatigue, setObjectives, updateChemistry, updateMorale } from './club';
@@ -268,10 +270,13 @@ export function convocados(db: Db, clubId: number, season: number, comp: number 
 export const MAX_CONVOCADOS = 12;
 
 /** v0.20: los dos equipos de un partido, con el plan de partido de la IA según el rival (no en tu club). */
-export function matchTeams(db: Db, g: { home_id: number; away_id: number; competition_id: number }, season: number, userClub: number | null): [EngineTeam, EngineTeam] {
+export function matchTeams(db: Db, g: { home_id: number; away_id: number; competition_id: number; stage?: string }, season: number, userClub: number | null): [EngineTeam, EngineTeam] {
   const h = withInjuryRisk(db, g.home_id, loadTeam(db, g.home_id, season, g.competition_id));
   const a = withInjuryRisk(db, g.away_id, loadTeam(db, g.away_id, season, g.competition_id));
-  return [g.home_id === userClub ? h : aiGamePlan(h, a), g.away_id === userClub ? a : aiGamePlan(a, h)];
+  // v0.27: partidos importantes (playoffs, eliminatorias, Copa): los mejores juegan más.
+  const st = (g as { stage?: string }).stage;
+  const big = st !== undefined && st !== 'regular' && st !== 'grupos';
+  return [{ ...(g.home_id === userClub ? h : aiGamePlan(h, a)), big }, { ...(g.away_id === userClub ? a : aiGamePlan(a, h)), big }];
 }
 /**
  * v0.24: riesgo de lesión de cada uno en 30 minutos de juego (el mismo que antes se tiraba después del partido):
@@ -479,6 +484,8 @@ export function advanceDay(db: Db, opts: { interventions?: Intervention[]; liveG
     anniversary(db, season, next, u.user_club_id);
     // Ligas extranjeras, NBA y NCAA: lo que toque hasta la fecha de hoy.
     if (nextDate) events.push(...progressFast(db, season, nextDate).slice(0, 4));
+    // v0.27: copas de las otras ligas, Copa de la NBA y Supercopa.
+    if (nextDate) events.push(...progressCups(db, season, nextDate));
     // v0.16: «Jugar para» solo para el próximo partido: después se quita.
     if (userGames.length && u.user_club_id) {
       const tr = db.rows<{ data: string }>('SELECT data FROM tactics WHERE club_id = ?', [u.user_club_id])[0];
@@ -494,6 +501,12 @@ export function advanceDay(db: Db, opts: { interventions?: Intervention[]; liveG
     for (const sl of seasonCalendar(season).slots) if (sl.kind === 'fiba' && sl.day > u.game_day && sl.day <= next) events.push(...fibaWindow(db, season, `fiba${sl.round}`, u.seed, u.user_club_id));
     // v0.19: entrenamiento de la semana (cada lunes).
     if (u.phase === 'regular' || u.phase === 'playoffs') weeklyTraining(db, season, next, u.seed);
+    // v0.27: jugador del mes al cambiar de mes.
+    {
+      const prevM = (dateOfDay(season, u.game_day) ?? '').slice(0, 7);
+      const curM = (nextDate ?? '').slice(0, 7);
+      if (prevM && curM && prevM !== curM) events.push(...monthlyAwards(db, season, prevM, u.user_club_id));
+    }
     // v0.17: vuelve a casa (leyendas y exjugadores que llegan a su club).
     events.push(...welcomeHome(db, u.user_club_id));
     // v0.16: terminan los contratos temporales.
@@ -506,6 +519,7 @@ export function advanceDay(db: Db, opts: { interventions?: Intervention[]; liveG
       if (res.finished) {
         // Lo que quede de las ligas rápidas se juega antes de cerrar la temporada.
         events.push(...progressFast(db, season, '9999-12-31'));
+        events.push(...progressCups(db, season, '9999-12-31'));
         db.exec("UPDATE universe SET phase = 'fin'");
         // Verano: tres meses sin partidos curan casi todas las lesiones (cada mes ≈ 13 partidos).
         const healed = db.rows<{ id: number; name: string }>('SELECT id, name FROM player WHERE club_id = ? AND injury_games > 0 AND injury_games <= 40', [u.user_club_id]);
@@ -591,6 +605,7 @@ function afterGame(db: Db, g: GameRow, r: ReturnType<typeof simulateGame>, userC
   const rng = new Rng(seed);
   const gs = getUniverse(db)!.game_season;
   // v0.17: la EuroLeague de 20 da 19 partidos en casa (antes 7): cada uno deja menos taquilla para que el total no se dispare.
+  gameMvp(db, g.id);
   creditGate(db, gs, g.home_id, g.away_id, g.stage === 'grupos' && g.competition_id === 4 && euroV3(gs) ? 'grupos_el' : g.stage);
   for (const [side, club] of [[0, g.home_id], [1, g.away_id]] as const) {
     const inten = INTENSITY[getTraining(db, club).intensity];
@@ -675,10 +690,15 @@ function saveGame(db: Db, g: GameRow, season: number, r: ReturnType<typeof simul
     }
     if (tot <= 0) continue;
     for (const [pid, [sec, pf, pa]] of acc) {
+      // v0.27: más los segundos en cada puesto (PG..C).
+      const ps = r.slotSec.get(pid) ?? [0, 0, 0, 0, 0];
+      const prev = db.rows<{ pos_sec: string | null }>('SELECT pos_sec FROM player_onoff WHERE season = ? AND competition_id = ? AND player_id = ? AND club_id = ?', [season, g.competition_id, pid, clubOf(sd)])[0]?.pos_sec;
+      const old = prev ? (JSON.parse(prev) as number[]) : [0, 0, 0, 0, 0];
+      const merged = JSON.stringify(old.map((x, i) => Math.round(x + (ps[i] ?? 0))));
       db.exec(
-        `INSERT INTO player_onoff (season, competition_id, player_id, club_id, sec, poss, pf, pa) VALUES (?,?,?,?,?,?,?,?)
-         ON CONFLICT(season, competition_id, player_id, club_id) DO UPDATE SET sec = sec + excluded.sec, poss = poss + excluded.poss, pf = pf + excluded.pf, pa = pa + excluded.pa`,
-        [season, g.competition_id, pid, clubOf(sd), sec, (r.poss[sd] * sec) / tot, pf, pa],
+        `INSERT INTO player_onoff (season, competition_id, player_id, club_id, sec, poss, pf, pa, pos_sec) VALUES (?,?,?,?,?,?,?,?,?)
+         ON CONFLICT(season, competition_id, player_id, club_id) DO UPDATE SET sec = sec + excluded.sec, poss = poss + excluded.poss, pf = pf + excluded.pf, pa = pa + excluded.pa, pos_sec = excluded.pos_sec`,
+        [season, g.competition_id, pid, clubOf(sd), sec, (r.poss[sd] * sec) / tot, pf, pa, merged],
       );
     }
   }
@@ -843,6 +863,11 @@ export function scheduleKnockout(db: Db, season: number, comp: number, day: numb
 /** Clubes que suben de la Primera FEB a la ACB (y bajan de la ACB) cada temporada. */
 export const PROMOTED = 2;
 
+/** v0.30: qué se queda en verano de la forma de la temporada (medias dinámicas) y cuánto sube el potencial. */
+export function formCarry(form: number, age: number): { keep: number; pot: number } {
+  return { keep: form > 0 ? Math.ceil(form / 2) : Math.trunc(form / 3) || 0, pot: form >= 2 && age <= 31 ? (form >= 3 ? 2 : 1) : 0 };
+}
+
 export function startNewSeason(db: Db): { season: number; retired: number; prospects: number; events: string[] } {
   const u = getUniverse(db)!;
   if (u.phase !== 'fin') throw new Error('La temporada todavía no ha terminado.');
@@ -863,6 +888,8 @@ export function startNewSeason(db: Db): { season: number; retired: number; prosp
     events.push(`${ups.map((x) => x.name).join(' y ')} suben a la ACB; ${downs.map((x) => x.name).join(' y ')} bajan a la Primera FEB.`);
     // Los cedidos vuelven a su club antes de la evolución y de los contratos.
     endLoans(db, u.user_club_id, events);
+    // v0.31: la reserva de instituto que acaba su promoción pasa a la universidad antes de la evolución.
+    events.push(...graduateProspects(db, season, u.seed));
     // Minutos por partido de la temporada que acaba (para el desarrollo de los jóvenes).
     const bloomZ = bloomScores(db, old);
     const academyOf = new Map(db.rows<{ id: number; academy: number }>('SELECT id, academy FROM club').map((c) => [c.id, c.academy]));
@@ -883,9 +910,10 @@ export function startNewSeason(db: Db): { season: number; retired: number; prosp
        JOIN player_attributes a ON a.player_id = p.id AND a.season = ? WHERE p.retired = 0`,
       [old],
     );
+    const dynOld = JSON.parse(getSetting(db, `dyn.${old}`) ?? '{}') as Record<number, number>;
     for (const r of players) {
       const age = season - Number(r.birth_year);
-      const ovr = Number(r.ovr);
+      let ovr = Number(r.ovr);
       const tier = Number(db.rows<{ t: number | null }>('SELECT competition_id AS t FROM club WHERE id = ?', [r.club_id])[0]?.t ?? 2);
       if (Number(r.retiring) === old) {
         db.exec('UPDATE player SET retired = 1, club_id = NULL WHERE id = ?', [r.id]);
@@ -897,13 +925,25 @@ export function startNewSeason(db: Db): { season: number; retired: number; prosp
         continue;
       }
       void tier;
-      const attrs = Object.fromEntries(ATTR_KEYS.map((k) => [k, Number(r[k])])) as Attrs;
+      let attrs = Object.fromEntries(ATTR_KEYS.map((k) => [k, Number(r[k])])) as Attrs;
+      // v0.30: la forma de la temporada (medias dinámicas) se asienta en verano. De una subida se queda más de la mitad
+      // (+3 → +2, +2 → +1, +1 → +1) y, si fue de +2 o más, el potencial sube 1 o 2 (hasta 30 años). De una bajada se
+      // queda solo un tercio (−3 → −1; −2 y −1 se recuperan del todo): nadie se hunde por una mala temporada.
+      const form = Number(dynOld[Number(r.id)] ?? 0);
+      let potForm = 0;
+      if (form !== 0) {
+        const fc = formCarry(form, age);
+        const back = fc.keep - form; // pasos que se devuelven (signo contrario a la forma)
+        for (let i = 0; i < Math.abs(back); i++) attrs = nudgeOverall(attrs, r.pos1 as Pos, Number(r.height_cm), back > 0 ? 1 : -1);
+        ovr = overall(attrs, r.pos1 as Pos, Number(r.height_cm));
+        potForm = fc.pot;
+      }
       // v0.20: los juveniles de 18-19 juegan en el vinculado (como unos 20 minutos); la cantera buena forma mejor.
       const isYouth = r.club_id === null && Number(r.youth ?? 0) > 0;
       const mpg = r.club_id !== null ? (mpgOf.get(Number(r.id)) ?? 0) : isYouth && age >= 18 ? 20 : null;
       const work = workEthic(r.traits as string | null) * (isYouth ? academyDev(academyOf.get(Number(r.youth)) ?? 2) : 1);
       // v0.20: explosiones tardías (25-30 años) según cómo ha jugado (ver bloom.ts).
-      let potIn = Number(r.potential);
+      let potIn = Math.min(95, Number(r.potential) + potForm);
       const bloom = r.club_id !== null && rng.chance(bloomChance(age, mpg ?? 0, bloomZ.get(Number(r.id)) ?? 0, r.traits as string | null));
       if (bloom) potIn = Math.min(95, Math.max(potIn, ovr) + rng.int(3, 8));
       let next = developAttrs(rng, attrs, age, ovr, potIn, Number(r.longevity ?? 0), { mpg, work, bloom });

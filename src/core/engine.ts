@@ -34,8 +34,12 @@ export const TUNE = {
   nonShootingFoul: 0.19,
   shootFoul: { rim: 0.22, paint: 0.135, mid: 0.042, three: 0.0175 } as Record<ShotKind, number>, // v0.15: −3,5 % (las acciones llevan más balones al aro)
   /** Tapones. */
-  block: { rim: 0.081, paint: 0.068, mid: 0.024, three: 0.012 } as Record<ShotKind, number>,
+  block: { rim: 0.075, paint: 0.063, mid: 0.024, three: 0.012 } as Record<ShotKind, number>, // v0.31: base algo menor, porque los grandes taponadores ahora taponan mucho más
   bBlock: 0.55,
+  /** v0.31: reparto de los tapones en la pintura: cada 6 puntos más de protección del aro, ×2,7 de opciones de ser quien tapona. */
+  blkSpread: 7,
+  /** v0.31: extra de los taponadores de élite (por punto de protección del aro por encima de 90). */
+  bBlockElite: 0.05,
   /** Asistencias: probabilidad de que el tiro venga de un pase. */
   assistOpp: { rim: 0.49, paint: 0.34, mid: 0.37, three: 0.8 } as Record<ShotKind, number>,
   bAssist: 0.3,
@@ -290,6 +294,11 @@ export interface Tactics {
   autoFloat?: boolean;
   /** v0.16: gestión de cargas contra rivales claramente peores (por defecto, sí). */
   loadMgmt?: boolean;
+  /**
+   * v0.27: reparto de minutos. 'facil' (por defecto): contra un rival 3 o más de media peor (en sus 8 mejores) los
+   * suplentes juegan más; 'siempre': más reparto en todos los partidos; 'normal': sin cambios.
+   */
+  bench?: 'normal' | 'facil' | 'siempre';
 }
 export const DEFAULT_TACTICS: Tactics = {
   shot: { rim: 'normal', paint: 'normal', mid: 'normal', three: 'normal' },
@@ -308,6 +317,8 @@ export interface EngineTeam {
   chemistry?: number;
   /** Ventaja extra en casa por el ánimo de la afición (logit, ±0,03). */
   crowd?: number;
+  /** v0.27: partido importante (playoffs, eliminatorias, Copa, finales): los mejores juegan más. */
+  big?: boolean;
 }
 
 /** Reparto natural de tiros de un jugador según sus atributos (sin órdenes del entrenador). */
@@ -489,7 +500,8 @@ export function ratings(a: Attrs, heightCm: number, form: number, wingspanCm?: n
 function weighted<T>(rng: Rng, items: T[], w: (t: T) => number): T {
   let total = 0;
   const ws = items.map((it) => {
-    const x = Math.max(1e-9, w(it));
+    // v0.31: un lesionado que aún no ha salido (se cambia en la siguiente parada) ya no participa en la jugada.
+    const x = (it as { injured?: boolean }).injured ? 1e-12 : Math.max(1e-9, w(it));
     total += x;
     return x;
   });
@@ -750,8 +762,21 @@ export function simulateGame(home: EngineTeam, away: EngineTeam, seed: number, o
       if (mins >= 6) {
         const b = l.box;
         const pir = b[F.pts]! + b[F.orb]! + b[F.drb]! + b[F.ast]! + b[F.stl]! + b[F.blk]! - (b[F.fga2]! + b[F.fga3]! - b[F.fgm2]! - b[F.fgm3]!) - (b[F.fta]! - b[F.ftm]!) - b[F.tov]!;
-        const perf = Math.max(-5, Math.min(5, (pir - 0.42 * mins) * 0.5));
+        // v0.27: quien está teniendo un gran partido juega algo más (hasta +7; antes +5).
+        const perf = Math.max(-5, Math.min(7, (pir - 0.42 * mins) * 0.5));
         v += nat <= 1 ? perf : Math.min(0, perf);
+      }
+    }
+    // v0.27: emparejamientos. Si su mejor anotador del partido está en pista, gana sitio quien lo puede defender
+    // (defensa exterior contra bases, escoltas y aleros; interior contra ala-pívots y pívots): hasta +3.
+    if (!fixed && period <= 4 && !garbage()) {
+      const me = sides.find((sd) => sd.all.includes(l));
+      const opp = me ? sides[1 - me.idx] : undefined;
+      const star = opp?.court.reduce<Live | null>((b, x) => (x.box[F.pts]! >= 10 && (!b || x.box[F.pts]! > b.box[F.pts]!) ? x : b), null);
+      if (star) {
+        const big = star.p.pos1 === 'PF' || star.p.pos1 === 'C';
+        const d = big ? l.r.intD : l.r.perD;
+        v += Math.max(-1.5, Math.min(3, (d - 60) / 8)) * Math.min(1, (star.box[F.pts]! - 8) / 10);
       }
     }
     // v0.12: el entrenador dosifica: quien va camino de más de 32 minutos pierde prioridad (salvo en el cierre).
@@ -788,6 +813,14 @@ export function simulateGame(home: EngineTeam, away: EngineTeam, seed: number, o
   const top8 = (s: (typeof sides)[number]) => { const v = s.all.map((l) => oa(l, l.p.pos1)).sort((a, b) => b - a).slice(0, 8); return v.reduce((a, b) => a + b, 0) / Math.max(1, v.length); };
   const strength = sides.map(top8);
   const resting = sides.map((s) => (teamsIn[s.idx]!.tactics?.loadMgmt ?? true) && strength[s.idx]! - strength[1 - s.idx]! >= 4);
+  // v0.27: más o menos reparto de minutos: 1,5 en partidos fáciles (o siempre, si se elige), 0,75 en los importantes.
+  const spread = sides.map((s) => {
+    const t = teamsIn[s.idx]!;
+    const mode = t.tactics?.bench ?? 'facil';
+    if (t.big && mode !== 'siempre') return 0.75;
+    if (mode === 'siempre') return 1.5;
+    return mode === 'facil' && strength[s.idx]! - strength[1 - s.idx]! >= 3 ? 1.5 : 1;
+  });
   for (const s of sides) {
     const lu = teamsIn[s.idx]!.lineup;
     const rest = resting[s.idx]!;
@@ -800,7 +833,7 @@ export function simulateGame(home: EngineTeam, away: EngineTeam, seed: number, o
       fatigue: rest && l.fat >= 0.2 ? Math.min(1, l.fat * 1.8) : l.fat,
       sta: l.p.attrs.sta,
       role: lu?.roles[l.p.id] && lu.roles[l.p.id] !== 'rot' ? lu.roles[l.p.id] : undefined,
-    })));
+    })), spread[s.idx]!);
     for (const l of s.all) {
       const pl = plan.get(l.p.id)!;
       planMin.set(l, pl.min);
@@ -1340,7 +1373,7 @@ export function simulateGame(home: EngineTeam, away: EngineTeam, seed: number, o
           const pSteal = T.stealShare + 0.25 * (avg(D.court, (l) => l.r.steal) - 50) / 50;
           let stealer = 0;
           if (rng.chance(pSteal)) {
-            const st = weighted(rng, D.court, (l) => Math.pow(Math.max(5, l.r.steal) / 50, 3) * Math.exp(0.03 * l.d.robo));
+            const st = weighted(rng, D.court, (l) => Math.pow(Math.max(5, l.r.steal) / 50, 4) * Math.exp(0.03 * l.d.robo));
             st.box[F.stl] += 1;
             stealer = st.p.id;
           }
@@ -1458,7 +1491,7 @@ export function simulateGame(home: EngineTeam, away: EngineTeam, seed: number, o
           shooter.box[F.tov] += 1;
           let stealer = 0;
           if (rng.chance(T.stealShare + 0.25 * (avg(D.court, (l) => l.r.steal) - 50) / 50)) {
-            const st = weighted(rng, D.court, (l) => Math.pow(Math.max(5, l.r.steal) / 50, 3) * Math.exp(0.03 * l.d.robo));
+            const st = weighted(rng, D.court, (l) => Math.pow(Math.max(5, l.r.steal) / 50, 4) * Math.exp(0.03 * l.d.robo));
             st.box[F.stl] += 1;
             stealer = st.p.id;
           }
@@ -1587,8 +1620,8 @@ export function simulateGame(home: EngineTeam, away: EngineTeam, seed: number, o
       const pFoul = sig(logit(T.shootFoul[kind]) + 0.4 * (shooter.r.foulDraw - 50) / 20 + 0.3 * (50 - defender.r.disc) / 20 + 0.008 * defender.d.defensa + (kind === 'rim' || kind === 'paint' ? 0.006 * avg(D.court, (l) => l.d.tapon) : 0));
       const fouled = !buzzer && rng.chance(pFoul);
       if (fouled) lg -= 0.55; // los tiros con falta entran menos
-      const blocker = kind === 'rim' || kind === 'paint' ? weighted(rng, D.court, (l) => Math.pow(Math.max(5, l.r.rimProt) / 50, 4) * Math.exp(0.04 * l.d.tapon)) : defender;
-      const blocked = !fouled && rng.chance(sig(logit(T.block[kind]) + T.bBlock * (eff(blocker, blocker.r.rimProt) - off) / 20 + 0.012 * blocker.d.tapon));
+      const blocker = kind === 'rim' || kind === 'paint' ? weighted(rng, D.court, (l) => Math.exp((eff(l, l.r.rimProt) - 85) / T.blkSpread) * Math.exp(0.05 * l.d.tapon)) /* v0.31: mucho más concentrado en los grandes taponadores */ : defender;
+      const blocked = !fouled && rng.chance(sig(logit(T.block[kind]) + T.bBlock * (eff(blocker, blocker.r.rimProt) - off) / 20 + T.bBlockElite * Math.max(0, eff(blocker, blocker.r.rimProt) - 90) + 0.012 * blocker.d.tapon));
       const made = !blocked && rng.chance(sig(lg));
       if (!putbackBy && (made || fouled) && (kind === 'paint' || kind === 'rim') && edge * skillOf(shooter, kind) >= 4) react(D.idx, shooter);
       spend(dur);
@@ -1810,6 +1843,8 @@ export function simulateGame(home: EngineTeam, away: EngineTeam, seed: number, o
         }
       }
       autoTimeouts(o);
+      // v0.31: el lesionado sale en cuanto acaba la jugada, aunque no haya parada.
+      for (const s of sides) if (s.court.some((l) => l.injured)) autoSubs(s, o);
       if (timeline) {
         const energy: Record<number, number> = {};
         const fouls: Record<number, number> = {};

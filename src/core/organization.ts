@@ -18,11 +18,12 @@
  * hacia la reputación del club.
  */
 import { REAL_CLUBS } from './names';
-import { type Db, bumpRevision, getSetting, setSetting, transaction } from './schema';
+import { type Db, bumpRevision, getSetting, setSetting, transaction, cashReason } from './schema';
 import { Rng, mixSeed } from './rng';
 import { getUniverse } from './season';
 import { addNews, payroll, type MarketResult } from './market';
 import { arenaOutlook } from './finance';
+import { idolHomeBoost, idolsOf } from './fans';
 
 /* ───────────── Cuerpo técnico ───────────── */
 
@@ -49,13 +50,23 @@ export function setStaff(db: Db, clubId: number, role: StaffRole, level: number)
   const base = c.budget - c.budget_extra;
   // Fichar a alguien mejor cuesta un 5 % del presupuesto por cada nivel que sube.
   const fee = lvl > s[role] ? Math.round((base * 0.05 * (lvl - s[role])) / 5000) * 5000 : 0;
+  // v0.27: si bajas de nivel a alguien que subiste esta misma temporada, se devuelve lo que pagaste por esos niveles
+  // (te arrepientes y no lo fichas). Lo de temporadas anteriores ya está gastado.
+  const season = getUniverse(db)?.game_season ?? 0;
+  const pkey = `staff.paid.${season}.${clubId}.${role}`;
+  const paid = JSON.parse(getSetting(db, pkey) ?? '[]') as number[]; // lo pagado por cada nivel subido, de abajo arriba
+  let refund = 0;
+  if (lvl < s[role]) for (let i = 0; i < s[role] - lvl && paid.length; i++) refund += paid.pop()!;
   const cash = c.cash;
   if (fee > cash) return { ok: false, message: 'No hay caja suficiente para el fichaje.' };
+  if (fee) for (let i = 0; i < lvl - s[role]; i++) paid.push(fee / (lvl - s[role]));
   transaction(db, () => {
-    db.exec('UPDATE club SET staff = ?, cash = cash - ? WHERE id = ?', [JSON.stringify({ ...s, [role]: lvl }), fee, clubId]);
+    cashReason(db, 'Cuerpo técnico');
+    db.exec('UPDATE club SET staff = ?, cash = cash - ? + ? WHERE id = ?', [JSON.stringify({ ...s, [role]: lvl }), fee, refund, clubId]);
+    setSetting(db, pkey, JSON.stringify(paid));
     bumpRevision(db);
   });
-  return { ok: true, message: `${STAFF_INFO[role].label}: nivel ${lvl}${fee ? ` (fichaje: ${Math.round(fee / 1000)} mil €)` : ''}.` };
+  return { ok: true, message: `${STAFF_INFO[role].label}: nivel ${lvl}${fee ? ` (fichaje: ${Math.round(fee / 1000)} mil €)` : ''}${refund ? ` (te devuelven ${Math.round(refund / 1000)} mil € del fichaje de esta temporada)` : ''}.` };
 }
 /** Coste anual del cuerpo técnico por encima (o por debajo) del normal, que ya está en los gastos fijos. */
 export const staffExtraCost = (s: Staff, base: number) => Math.round(base * 0.015 * (s.assistant + s.fitness + s.doctor - 9));
@@ -87,7 +98,9 @@ export function arenaOf(db: Db, clubId: number): ArenaInfo {
  */
 export const ARENA_SEATS = [0, 3_000, 5_000, 7_500, 10_500, 15_000];
 export const arenaCapacity = (level: number) => 0.6 + 0.15 * level;
-const demandOf = (a: ArenaInfo, baseFill: number, tk: Exclude<Ticket, 'auto'>) => Math.max(0.25, baseFill + 0.2 * ((a.fans - 50) / 50) + PRICE[tk].fill);
+// v0.27: un pabellón más grande y nuevo también atrae a más gente (+0,05 de demanda por nivel por encima de 3).
+// v0.30: la afición pesa más en la gente que va al pabellón (±0,3 de demanda entre 0 y 100; antes ±0,2).
+const demandOf = (a: ArenaInfo, baseFill: number, tk: Exclude<Ticket, 'auto'>) => Math.max(0.25, baseFill + 0.3 * ((a.fans - 50) / 50) + PRICE[tk].fill + 0.05 * (a.arena - 3));
 /** Precio efectivo: con «automático», el que más recauda con esa demanda y ese aforo. */
 export function effectiveTicket(a: ArenaInfo, baseFill: number): Exclude<Ticket, 'auto'> {
   if (a.ticket !== 'auto') return a.ticket;
@@ -121,7 +134,8 @@ const clubBase = (db: Db, clubId: number) => {
   return Math.max(0, (b?.budget ?? 0) - (b?.budget_extra ?? 0));
 };
 /** v0.24: obras según el tamaño del club: ampliar, 8 % del presupuesto base por nivel; palcos, 4 % por nivel. */
-export const arenaCost = (level: number, base = 8_000_000) => Math.round(Math.max(600_000, base * 0.08 * level) / 50_000) * 50_000;
+/** v0.27: ampliar cuesta un 5 % del presupuesto base por nivel actual (antes un 8 %: no se pagaba nunca). */
+export const arenaCost = (level: number, base = 8_000_000) => Math.round(Math.max(500_000, base * 0.05 * level) / 50_000) * 50_000;
 export const vipCost = (vip: number, base = 8_000_000) => Math.round(Math.max(300_000, base * 0.04 * (vip + 1)) / 50_000) * 50_000;
 export function expandArena(db: Db, clubId: number): MarketResult {
   const a = arenaOf(db, clubId);
@@ -130,6 +144,7 @@ export function expandArena(db: Db, clubId: number): MarketResult {
   const cash = db.rows<{ cash: number }>('SELECT cash FROM club WHERE id = ?', [clubId])[0]!.cash;
   if (cost > cash) return { ok: false, message: `Hacen falta ${(cost / 1e6).toLocaleString('es-ES')} M€ de caja.` };
   transaction(db, () => {
+    cashReason(db, 'Obras del pabellón');
     db.exec('UPDATE club SET arena = arena + 1, cash = cash - ? WHERE id = ?', [cost, clubId]);
     bumpRevision(db);
   });
@@ -142,6 +157,7 @@ export function upgradeVip(db: Db, clubId: number): MarketResult {
   const cash = db.rows<{ cash: number }>('SELECT cash FROM club WHERE id = ?', [clubId])[0]!.cash;
   if (cost > cash) return { ok: false, message: `Hacen falta ${(cost / 1e6).toLocaleString('es-ES')} M€ de caja.` };
   transaction(db, () => {
+    cashReason(db, 'Palcos y servicios');
     db.exec('UPDATE club SET vip = vip + 1, cash = cash - ? WHERE id = ?', [cost, clubId]);
     bumpRevision(db);
   });
@@ -160,10 +176,12 @@ export function setArenaAuto(db: Db, on: boolean): MarketResult {
 }
 /** Tras cada partido: ánimo de la afición. */
 export function updateFans(db: Db, homeId: number, awayId: number, homeWon: boolean) {
+  const season = getUniverse(db)!.game_season;
   for (const [id, won, home] of [[homeId, homeWon, true], [awayId, !homeWon, false]] as [number, boolean, boolean][]) {
     const a = arenaOf(db, id);
     const tk = a.ticket === 'auto' ? 'normal' : a.ticket;
-    const d = (won ? 0.8 : -0.6) + (home ? PRICE[tk].mood : 0);
+    // v0.30: los ídolos animan a la grada en cada partido en casa (+0,15 por ídolo, como mucho 3).
+    const d = (won ? 0.8 : -0.6) + (home ? PRICE[tk].mood + idolHomeBoost(db, id, season) : 0);
     db.exec('UPDATE club SET fans = MAX(0, MIN(100, fans + ?)) WHERE id = ?', [d, id]);
   }
 }
@@ -294,6 +312,41 @@ export function clubGameRecords(db: Db, clubId: number, limit = 5) {
   return out;
 }
 
+/**
+ * v0.27: récords del equipo (de recuerdo, no dan puntos de leyenda): mayor victoria y peor derrota, más y menos
+ * puntos anotados, más recibidos, y más asistencias, rebotes y triples en un partido.
+ */
+export function clubTeamRecords(db: Db, clubId: number) {
+  const g = (order: string, expr: string) => db.rows<{ game_id: number; season: number; v: number; pf: number; pa: number; rival: string }>(
+    `SELECT g.id AS game_id, g.season, ${expr} AS v,
+       CASE WHEN g.home_id = ? THEN g.home_pts ELSE g.away_pts END AS pf, CASE WHEN g.home_id = ? THEN g.away_pts ELSE g.home_pts END AS pa,
+       (SELECT short FROM club WHERE id = CASE WHEN g.home_id = ? THEN g.away_id ELSE g.home_id END) AS rival
+     FROM game g WHERE (g.home_id = ? OR g.away_id = ?) AND g.status = 'jugado' AND g.home_pts IS NOT NULL ORDER BY v ${order}, g.id LIMIT 1`,
+    [clubId, clubId, clubId, clubId, clubId],
+  )[0] ?? null;
+  const diff = '(CASE WHEN g.home_id = ? THEN g.home_pts - g.away_pts ELSE g.away_pts - g.home_pts END)'.replace('?', String(clubId));
+  const pf = `(CASE WHEN g.home_id = ${clubId} THEN g.home_pts ELSE g.away_pts END)`;
+  const pa = `(CASE WHEN g.home_id = ${clubId} THEN g.away_pts ELSE g.home_pts END)`;
+  const t = (expr: string) => db.rows<{ game_id: number; season: number; v: number; rival: string }>(
+    `SELECT t.game_id, g.season, ${expr} AS v, (SELECT short FROM club WHERE id = CASE WHEN g.home_id = ? THEN g.away_id ELSE g.home_id END) AS rival
+     FROM game_team_box t JOIN game g ON g.id = t.game_id WHERE t.club_id = ? ORDER BY v DESC LIMIT 1`,
+    [clubId, clubId],
+  )[0] ?? null;
+  return [
+    ['Mayor victoria', g('DESC', diff), (r: { pf: number; pa: number }) => `${r.pf}-${r.pa}`],
+    ['Peor derrota', g('ASC', diff), (r: { pf: number; pa: number }) => `${r.pf}-${r.pa}`],
+    ['Más puntos anotados', g('DESC', pf), (r: { pf: number; pa: number }) => `${r.pf}-${r.pa}`],
+    ['Menos puntos anotados', g('ASC', pf), (r: { pf: number; pa: number }) => `${r.pf}-${r.pa}`],
+    ['Más puntos recibidos', g('DESC', pa), (r: { pf: number; pa: number }) => `${r.pf}-${r.pa}`],
+    ['Más asistencias', t('t.ast'), null],
+    ['Más rebotes', t('t.orb + t.drb'), null],
+    ['Más triples', t('t.fgm3'), null],
+  ].filter(([, r]) => r).map(([label, r, fmt]) => {
+    const x = r as { game_id: number; season: number; v: number; rival: string; pf?: number; pa?: number };
+    return { label: label as string, game_id: x.game_id, season: x.season, rival: x.rival, value: fmt ? (fmt as (r: { pf: number; pa: number }) => string)({ pf: x.pf!, pa: x.pa! }) : String(Math.round(x.v)) };
+  });
+}
+
 /** Dobles-dobles y triples-dobles con el club, por jugador. */
 export function clubDoubles(db: Db, clubId: number, limit = 5) {
   const q = (min: number) => db.rows<{ player_id: number; name: string; v: number; seasons: number }>(
@@ -313,7 +366,7 @@ function recordHolders(db: Db, clubId: number, totals: Record<string, { player_i
   const holders = new Map<number, string[]>();
   const put = (pid: number | undefined, label: string) => { if (pid !== undefined) holders.set(pid, [...(holders.get(pid) ?? []), label]); };
   for (const [k, label] of CLUB_GAME_RECS) { const r = games[k]?.[0]; if (r && r.v > 0) put(r.player_id, `${label} en un partido (${Math.round(r.v)})`); }
-  const TOT: Record<string, string> = { points: 'Puntos', pir: 'Valoración', games: 'Partidos', rebounds: 'Rebotes', assists: 'Asistencias', dd: 'Dobles-dobles', td: 'Triples-dobles' };
+  const TOT: Record<string, string> = { points: 'Puntos', pir: 'Valoración', games: 'Partidos', rebounds: 'Rebotes', assists: 'Asistencias', steals: 'Robos', blocks: 'Tapones', dd: 'Dobles-dobles', td: 'Triples-dobles' };
   for (const [k, rows] of Object.entries(totals)) { const r = rows[0]; if (r && r.v > 0) put(r.player_id, `${TOT[k] ?? k} con el club (${Math.round(r.v)})`); }
   return holders;
 }
@@ -329,13 +382,20 @@ export function legendRanking(db: Db, clubId: number, limit = 20, holders?: Map<
   const played = new Map<string, number>();
   for (const r of db.rows<{ player_id: number; season: number; gp: number }>("SELECT player_id, season, SUM(gp) AS gp FROM player_season_stats WHERE club_id = ? AND source = 'sim' GROUP BY player_id, season", [clubId])) played.set(`${r.player_id}|${r.season}`, r.gp);
   const h = holders ?? new Map<number, string[]>();
+  // v0.27: logros individuales con el club (premios de temporada principales y jugador del mes): +2 cada uno.
+  const indiv = new Map<number, number>();
+  for (const a of db.rows<{ player_id: number; n: number }>(
+    "SELECT player_id, COUNT(*) AS n FROM (SELECT player_id FROM award WHERE club_id = ? AND (rank = 1 OR award IN ('quinteto', 'quinteto2')) UNION ALL SELECT player_id FROM month_award WHERE club_id = ?) GROUP BY player_id",
+    [clubId, clubId],
+  )) indiv.set(a.player_id, a.n);
   return rows.map((r) => {
     const won = titles.filter((t) => (played.get(`${r.player_id}|${t.season}`) ?? 0) >= 10);
     const tScore = won.reduce((a, t) => a + (t.competition_id === 3 ? 8 : [1, 4, 5, 6, 14].includes(t.competition_id) ? 15 : 10), 0);
     // v0.26: +1 por cada récord del club que tenga ahora mismo (se pierde si se lo quitan).
     const recs = h.get(r.player_id) ?? [];
+    const ind = indiv.get(r.player_id) ?? 0;
     const score = 6 * r.seasons + 0.15 * r.gp + 0.02 * r.pir + 0.005 * r.pts + 0.05 * (r.stl + r.blk) + 0.01 * r.drb + tScore + recs.length;
-    return { player_id: r.player_id, name: r.name, seasons: r.seasons, gp: r.gp, pts: r.pts, pir: r.pir, titles: won.length, records: recs, retired: r.retired, score: Math.round(score) };
+    return { player_id: r.player_id, name: r.name, seasons: r.seasons, gp: r.gp, pts: r.pts, pir: r.pir, titles: won.length, awards: ind, records: recs, retired: r.retired, score: Math.round(score + 2 * ind) };
   }).sort((a, b) => b.score - a.score).slice(0, limit);
 }
 
@@ -353,6 +413,8 @@ export function clubLegends(db: Db, clubId: number, limit = 20) {
     rebounds: top('s.orb + s.drb'),
     assists: top('s.ast'),
     pir: top('s.pts + s.orb + s.drb + s.ast + s.stl + s.blk + s.fd - (s.fga2 + s.fga3 - s.fgm2 - s.fgm3) - (s.fta - s.ftm) - s.tov - s.blka - s.pf'),
+    steals: top('s.stl'),
+    blocks: top('s.blk'),
     dd: doubles.dd,
     td: doubles.td,
   };
@@ -360,6 +422,7 @@ export function clubLegends(db: Db, clubId: number, limit = 20) {
   return {
     ...totals,
     gameRecords: clubGameRecords(db, clubId),
+    teamRecords: clubTeamRecords(db, clubId),
     ranking: legendRanking(db, clubId, limit, holders),
     numbers: db.rows<{ number: number; player_id: number; name: string; season: number }>('SELECT r.number, r.player_id, p.name, r.season FROM retired_number r JOIN player p ON p.id = r.player_id WHERE r.club_id = ? ORDER BY r.number', [clubId]),
   };
@@ -419,7 +482,7 @@ export function organization(db: Db, clubId: number) {
   return {
     staff, staffCost: staffExtraCost(staff, base), hireFee: Math.round((base * 0.05) / 5000) * 5000, arena: a, arenaCost: a.arena < 5 ? arenaCost(a.arena, base) : null,
     vipCost: a.vip < 3 ? vipCost(a.vip, base) : null, seats: ARENA_SEATS[a.arena] ?? 0, auto: arenaAuto(db), outlook: arenaOutlook(db, clubId, season),
-    cash: c.cash, reputation: c.reputation, gate: c.gate, payroll: payroll(db, clubId),
+    cash: c.cash, reputation: c.reputation, gate: c.gate, payroll: payroll(db, clubId), idols: idolsOf(db, clubId, season),
   };
 }
 

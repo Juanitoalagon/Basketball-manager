@@ -12,10 +12,11 @@ import { NBAE_TV, isPermanent, nbaeMembers } from './nbaeurope';
 import { makeName, pickNationality } from './names';
 import { Rng, mixSeed } from './rng';
 import { dateOfDay } from './calendar';
-import { type Db, bumpRevision, getSetting, setSetting, transaction } from './schema';
+import { fansOnMove } from './fans';
+import { type Db, bumpRevision, getSetting, setSetting, transaction, cashReason } from './schema';
 import { getUniverse, insertPlayer, freeNumber } from './season';
 import { aiRefillNationals, cupoAllowsIn, cupoAllowsOut, cupoCounts } from './world';
-import { loanBlocker as loanBlockerFn, objectiveDelta } from './club';
+import { loanBlocker as loanBlockerFn, objectiveDelta, optionFee as optionFeeFn } from './club';
 import { seasonIncome } from './finance';
 import { NBA, NCAA, NCAA_MSG, isNcaaClub } from './leagues';
 import { outlookOf } from './outlook';
@@ -236,6 +237,7 @@ export function signFreeAgent(db: Db, clubId: number, playerId: number, salary: 
   if (!say.ok) return say;
   const until = e.season + years - 1 + (e.phase === 'fin' ? 1 : 0);
   transaction(db, () => {
+    fansOnMove(db, playerId, null, clubId);
     if (promise) makePromise(db, playerId, clubId, promise);
     db.exec('UPDATE player SET club_id = ?, morale = MAX(morale, 70) WHERE id = ?', [clubId, playerId]);
     const nums = new Set(db.rows<{ number: number }>('SELECT number FROM player WHERE club_id = ? AND number IS NOT NULL', [clubId]).map((x) => x.number));
@@ -305,6 +307,7 @@ export function expireTemporary(db: Db, today: string, userClub: number | null):
   const ev: string[] = [];
   for (const c of db.rows<{ player_id: number; club_id: number; salary: number; name: string }>(
     'SELECT k.player_id, k.club_id, k.salary, p.name FROM contract k JOIN player p ON p.id = k.player_id WHERE k.until_date IS NOT NULL AND k.until_date <= ?', [today])) {
+    cashReason(db, 'Contrato temporal');
     db.exec('UPDATE club SET cash = cash - ? WHERE id = ?', [c.salary, c.club_id]);
     db.exec('DELETE FROM contract WHERE player_id = ?', [c.player_id]);
     db.exec('DELETE FROM lineup WHERE player_id = ?', [c.player_id]);
@@ -345,6 +348,8 @@ export function buyPlayer(db: Db, buyer: number, playerId: number, fee: number, 
   if (!say.ok) return { ...say, message: `El club acepta ${eur(fee)}, pero falta el jugador. ${say.message}` };
   const until = e.season + years - 1 + (e.phase === 'fin' ? 1 : 0);
   transaction(db, () => {
+    fansOnMove(db, playerId, seller, buyer);
+    cashReason(db, 'Traspaso (compra)');
     db.exec('UPDATE club SET cash = cash - ? WHERE id = ?', [fee, buyer]);
     db.exec('UPDATE club SET cash = cash + ? WHERE id = ?', [fee, seller]);
     db.exec('DELETE FROM lineup WHERE player_id = ?', [playerId]);
@@ -403,6 +408,8 @@ export function sellPlayer(db: Db, playerId: number, toClub: number): MarketResu
   if (cupoOut) return { ok: false, message: cupoOut };
   const from = e.club_id!;
   transaction(db, () => {
+    fansOnMove(db, playerId, from, toClub);
+    cashReason(db, 'Traspaso (venta)');
     db.exec('UPDATE club SET cash = cash + ? WHERE id = ?', [offer.fee, from]);
     db.exec('UPDATE club SET cash = cash - ? WHERE id = ?', [offer.fee, toClub]);
     db.exec('DELETE FROM lineup WHERE player_id = ?', [playerId]);
@@ -441,6 +448,7 @@ export function setCashAuto(db: Db, on: boolean): MarketResult {
   if (u?.user_club_id && moved > 0) {
     const extra = db.rows<{ budget_extra: number }>('SELECT budget_extra FROM club WHERE id = ?', [u.user_club_id])[0]?.budget_extra ?? 0;
     const back = Math.max(0, Math.min(moved, extra));
+    cashReason(db, 'Caja común: vuelve a la caja');
     if (back > 0) db.exec('UPDATE club SET cash = cash + ?, budget = budget - ?, budget_extra = budget_extra - ? WHERE id = ?', [back, back, back, u.user_club_id]);
     setSetting(db, autoKey(db), '0');
   }
@@ -462,6 +470,7 @@ export function settleWages(db: Db): void {
   if (over <= 0 || c.cash <= 0) return;
   const amount = Math.min(Math.ceil(over / 5_000) * 5_000, Math.floor(c.cash / 5_000) * 5_000);
   if (amount > 0) {
+    cashReason(db, 'Caja común: sueldos');
     db.exec('UPDATE club SET cash = cash - ?, budget = budget + ?, budget_extra = budget_extra + ? WHERE id = ?', [amount, amount, amount, u.user_club_id]);
     setSetting(db, autoKey(db), String(Number(getSetting(db, autoKey(db)) ?? '0') + amount));
   }
@@ -483,6 +492,7 @@ export function moveCash(db: Db, clubId: number, amount: number): MarketResult {
     if (-amount > back) return { ok: false, message: back > 0 ? `Solo puedes devolver ${eur(back)} (lo que pasaste y no estás usando).` : 'No hay nada que devolver: o no pasaste dinero o ya lo usas en sueldos.' };
   }
   transaction(db, () => {
+    cashReason(db, 'Pasar a salarios');
     db.exec('UPDATE club SET cash = cash - ?, budget = budget + ?, budget_extra = budget_extra + ? WHERE id = ?', [amount, amount, amount, clubId]);
     bumpRevision(db);
   });
@@ -504,6 +514,8 @@ export function releasePlayer(db: Db, playerId: number): MarketResult {
   const cost = releaseCost(db, playerId);
   const from = e.club_id;
   transaction(db, () => {
+    fansOnMove(db, playerId, from, null);
+    cashReason(db, 'Rescisión');
     db.exec('UPDATE club SET cash = cash - ? WHERE id = ?', [cost, from]);
     db.exec('DELETE FROM lineup WHERE player_id = ?', [playerId]);
     db.exec('DELETE FROM contract WHERE player_id = ?', [playerId]);
@@ -575,12 +587,12 @@ export function preInfo(db: Db, playerId: number) {
 export function marketInfo(db: Db, playerId: number) {
   const e = econOf(db, playerId);
   return {
-    club_id: e.club_id, youth: e.youth, nationality: e.nationality, salary: e.salary, until: e.until, ask: e.ask, value: e.value, yearsLeft: e.yearsLeft,
+    club_id: e.club_id, youth: e.youth, hs: e.retired === 2, nationality: e.nationality, salary: e.salary, until: e.until, ask: e.ask, value: e.value, yearsLeft: e.yearsLeft,
     releaseCost: e.club_id ? releaseCost(db, playerId) : 0, morale: e.econ.morale, injury_games: e.injury_games,
     canRenew: e.club_id !== null && !retiringNow(db, playerId), marketOpen: blockedWindow(e.phase) === null, phase: e.phase,
     window: windowState(db),
-    loan: db.rows<{ owner_id: number; club_id: number; owner: string; club: string; share: number }>(
-      'SELECT l.owner_id, l.club_id, o.name AS owner, c.name AS club, l.share FROM loan l JOIN club o ON o.id = l.owner_id JOIN club c ON c.id = l.club_id WHERE l.player_id = ?',
+    loan: db.rows<{ owner_id: number; club_id: number; owner: string; club: string; share: number; option_fee: number | null }>(
+      'SELECT l.owner_id, l.club_id, o.name AS owner, c.name AS club, l.share, l.option_fee FROM loan l JOIN club o ON o.id = l.owner_id JOIN club c ON c.id = l.club_id WHERE l.player_id = ?',
       [playerId],
     )[0] ?? null,
     clause: db.rows<{ clause: number | null }>('SELECT clause FROM contract WHERE player_id = ?', [playerId])[0]?.clause ?? null,
@@ -600,6 +612,8 @@ export function marketInfo(db: Db, playerId: number) {
     nba: e.club_id !== null && clubComp(db, e.club_id) === NBA,
     /** v0.24: por qué su club no lo cedería (null si lo cede). */
     loanBlock: e.userClub && e.club_id !== null && e.club_id !== e.userClub ? loanBlockerFn(db, playerId) : null,
+    /** v0.31: precio de la opción de compra si se pide cedido (o se cede) con opción. */
+    optionFee: e.club_id !== null ? optionFeeFn(db, playerId) : null,
     /** v0.16: contrato temporal (fecha de fin) y si se puede ofrecer uno (agente libre en temporada regular). */
     untilDate: db.rows<{ d: string | null }>('SELECT until_date AS d FROM contract WHERE player_id = ?', [playerId])[0]?.d ?? null,
     tempOk: e.club_id === null && e.phase === 'regular',
@@ -632,14 +646,17 @@ export function finances(db: Db, clubId: number) {
      LEFT JOIN club cf ON cf.id = t.from_club LEFT JOIN club ct ON ct.id = t.to_club WHERE t.from_club = ? OR t.to_club = ? ORDER BY t.id DESC LIMIT 30`,
     [clubId, clubId],
   );
-  return { club, income, season: u.game_season, payroll: contracts.reduce((a, c) => a + c.salary, 0), contracts, history, transfers };
+  // v0.27: de dónde entra y a dónde va la caja (movimientos de tu club).
+  const cashLog = db.rows<{ season: number; day: number; delta: number; cash_after: number; reason: string | null }>('SELECT season, day, delta, cash_after, reason FROM cash_log WHERE season = ? ORDER BY id DESC LIMIT 60', [u.game_season]);
+  const cashBy = db.rows<{ reason: string | null; total: number; n: number }>("SELECT COALESCE(reason, 'Otros') AS reason, SUM(delta) AS total, COUNT(*) AS n FROM cash_log WHERE season = ? GROUP BY COALESCE(reason, 'Otros') ORDER BY ABS(SUM(delta)) DESC", [u.game_season]);
+  return { club, income, season: u.game_season, payroll: contracts.reduce((a, c) => a + c.salary, 0), contracts, history, transfers, cashLog, cashBy };
 }
 
 /** Premios en metálico de una temporada: título y final de cada competición y 350.000 € por jugar los playoffs ACB. */
 export function seasonPrizes(db: Db, season: number): Map<number, number> {
   const results = db.rows<{ competition_id: number; champion_id: number | null; runner_up_id: number | null }>('SELECT competition_id, champion_id, runner_up_id FROM season_result WHERE season = ?', [season]);
   const prize = new Map<number, number>();
-  const PRIZE: Record<number, [number, number]> = { 1: [2_000_000, 750_000], 2: [600_000, 0], 3: [1_000_000, 400_000], 4: [4_000_000, 1_500_000], 5: [1_500_000, 600_000], 6: [1_200_000, 500_000], 14: [6_000_000, 2_000_000] };
+  const PRIZE: Record<number, [number, number]> = { 1: [2_000_000, 750_000], 2: [600_000, 0], 3: [1_000_000, 400_000], 4: [4_000_000, 1_500_000], 5: [1_500_000, 600_000], 6: [1_200_000, 500_000], 14: [6_000_000, 2_000_000], 16: [300_000, 100_000] };
   for (const r of results) {
     const [win, fin] = PRIZE[r.competition_id] ?? [0, 0];
     if (r.champion_id) prize.set(r.champion_id, (prize.get(r.champion_id) ?? 0) + win);
@@ -772,6 +789,7 @@ export function offseason(db: Db, oldSeason: number, newSeason: number, userClub
     if (c.id !== userClub && c.base > 0) cash = Math.min(cash, c.base * 0.5);
     // v0.21: el tamaño natural también crece (o mengua) con la temporada (ver growAnchor).
     if (c.base > 0) growAnchor(db, c.id, oldSeason, c.base);
+    cashReason(db, 'Cierre de temporada (patrocinio, premios, gastos y lo que sobró del presupuesto)');
     db.exec('UPDATE club SET cash = ?, budget = ?, budget_extra = 0, gate = 0 WHERE id = ?', [cash, c.base > 0 ? round(nextBase(db, c.id, c.base, factor), 50_000) : 0, c.id]);
   }
 
@@ -1001,6 +1019,7 @@ export function closeSeasonDeals(db: Db, season: number, userClub: number | null
   if (bon.length) {
     const total = bon.reduce((a, b) => a + b.bonus, 0);
     if (res === 'cumplido' || res === 'superado') {
+      cashReason(db, 'Primas por objetivos');
       db.exec('UPDATE club SET cash = cash - ? WHERE id = ?', [total, userClub]);
       const msg = `Objetivo cumplido: pagas ${eur(total)} en primas (${bon.map((b) => b.name).join(', ')}).`;
       addNews(db, 'finanzas', msg, userClub, null, { type: 'finanzas' });

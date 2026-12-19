@@ -17,12 +17,14 @@ import { REAL_YOUTH } from '../data/youth2026';
 import { LIGAU, LIGAU_KNOWN, LIGAU_SOURCE } from '../data/ligau2026';
 import { assignAcademies } from './academy';
 import { nbaeFixups } from './nbaeurope';
-import { ATTRS, ATTR_KEYS, PROFILE, type AttrKey, type Attrs, type NewPlayer, type Pos, generatePlayer, makePotential, overall, overallFit } from './attributes';
+import { ATTRS, ATTR_KEYS, PROFILE, type AttrKey, type Attrs, type NewPlayer, type Pos, generatePlayer, makePotential, nudgeOverall, overall, overallFit } from './attributes';
 import { cupoOf } from './names';
 import { Rng, mixSeed } from './rng';
 import { type Db, getSetting, setSetting } from './schema';
 import { insertPlayer, freeNumber } from './season';
-import { ACB_ROSTERS, ACB_ROW_SOURCES, ACB_SOURCE, REAL_MOVES_V026, USER_TWEAKS, USER_TWEAKS_V016, USER_TWEAKS_V023, type RealProf, type RealRow } from '../data/acb2026';
+import { NCAA, ensureNcaaClubs, fundGLeague } from './leagues';
+import { applyImportV031 } from './import1219';
+import { ACB_ROSTERS, ACB_ROW_SOURCES, ACB_SOURCE, NCAA_ES_OVR, NCAA_REAL_SOURCE, NCAA_REAL_V027, REAL_MOVES_V026, REAL_MOVES_V027, REAL_MOVES_V029, RATING_REVIEW_V030, FREE_AGENTS_V030, USER_TWEAKS, USER_TWEAKS_V016, USER_TWEAKS_V023, type RealProf, type RealRow } from '../data/acb2026';
 import { askSalary } from './market';
 import { FREE_AGENTS, FREE_AGENTS_SOURCE, FREE_ROW_SOURCES, WORLD_ROSTERS, WORLD_SOURCE } from '../data/world2026';
 /** Fuente propia de algunos jugadores (fichajes y agentes libres comprobados aparte). */
@@ -185,9 +187,12 @@ export function insertRealRoster(db: Db, rng: Rng, clubId: number | null, rows: 
     const pid = insertPlayer(db, np, clubId, number, season);
     const extra = [...(est ?? '')].map((c) => EST_LABEL[c]).filter((x): x is string => !!x);
     if (!(num > 0)) extra.push('dorsal');
-    db.exec("UPDATE player SET origin = 'real', ext_ids = ?, estimated = ? WHERE id = ?", [
+    // v0.31: envergadura desconocida → la media para su altura (×1,03), no un sorteo que pueda dejar a un pívot de 2,20
+    // con brazos de 2,12. Si se conoce, la pone luego la tabla de datos reales.
+    db.exec("UPDATE player SET origin = 'real', ext_ids = ?, estimated = ?, wingspan_cm = ? WHERE id = ?", [
       JSON.stringify({ fuente: `${ROW_SOURCES[name] ?? source}${!lic && DUAL_PASSPORTS[name] ? `; ${DUAL_SOURCE}` : ''}`, cupo: lic || licenseCupo('', country), stats: prof ? 1 : 0 }),
       JSON.stringify(['media', 'atributos', 'potencial', 'peso', 'envergadura', 'mano', ...extra]),
+      Math.round(np.heightCm * 1.03),
       pid,
     ]);
     if ((est ?? '').includes('i')) db.exec('UPDATE player SET injury_games = 18 WHERE id = ?', [pid]);
@@ -396,6 +401,29 @@ export function recomputeOvrV018(db: Db, key = 'datafix.v018ovr'): void {
  * v0.15: en partidas ya empezadas con jugadores reales, aplica una vez los ajustes de puesto y perfil que indicó el
  * usuario (USER_TWEAKS): cambia esos atributos (su media se recalcula) y lo apunta en su ficha.
  */
+/** v0.31: envergaduras reales conocidas (con fuente). */
+export const WINGSPANS_V031: [string, number, string][] = [
+  ['Edy Tavares', 236, 'Wikipedia y Olympics.com: 2,21 m de altura y 2,36 m de envergadura'],
+  ['Victor Wembanyama', 244, 'ESPN (vía Sports Illustrated): 8 pies de envergadura'],
+];
+/**
+ * v0.31: las envergaduras sin fuente de los jugadores reales eran un sorteo (altura × 1,03 ± 2,5 %), y a algunos les
+ * tocaba muy poca (Tavares, 2,12 con 2,20 de altura). Ahora: la media para su altura, salvo las conocidas.
+ */
+export function fixWingspansV031(db: Db): void {
+  if (getSetting(db, 'datafix.v031wing')) return;
+  db.exec("UPDATE player SET wingspan_cm = CAST(ROUND(height_cm * 1.03) AS INTEGER) WHERE origin = 'real' AND estimated LIKE '%\"envergadura\"%'");
+  for (const [name, w, src] of WINGSPANS_V031) {
+    for (const p of db.rows<{ id: number; ext_ids: string | null; estimated: string | null }>("SELECT id, ext_ids, estimated FROM player WHERE name = ? AND origin = 'real'", [name])) {
+      const ext = p.ext_ids ? (JSON.parse(p.ext_ids) as Record<string, unknown>) : {};
+      ext.fuente = `${ext.fuente ?? ''}; envergadura: ${src}`.replace(/^; /, '');
+      const est = (p.estimated ? (JSON.parse(p.estimated) as string[]) : []).filter((x) => x !== 'envergadura');
+      db.exec('UPDATE player SET wingspan_cm = ?, ext_ids = ?, estimated = ? WHERE id = ?', [w, JSON.stringify(ext), JSON.stringify(est), p.id]);
+    }
+  }
+  setSetting(db, 'datafix.v031wing', '1');
+}
+
 export function applyUserTweaks(db: Db): void {
   const u = db.rows<{ s: number }>('SELECT game_season AS s FROM universe')[0];
   if (!u) return;
@@ -476,6 +504,42 @@ export function applyUserTweaks(db: Db): void {
     setSetting(db, 'datafix.v026moves', '1');
     if (u.s === 2026) realMovesV026(db, u.s);
   }
+  // v0.31: base de datos del usuario del 19-12-2026 y plantillas reales de Dubai y Hapoel Tel Aviv.
+  applyImportV031(db);
+  fixWingspansV031(db);
+  // v0.30: revisión de medias con la valoración real de 2026-27 (solo en partidas de esa temporada) y Bol Bol libre.
+  if (!getSetting(db, 'datafix.v030')) {
+    setSetting(db, 'datafix.v030', '1');
+    if (u.s === 2026) for (const [name, ovr, pot] of RATING_REVIEW_V030) setOvrTarget(db, name, u.s, ovr, pot);
+    // Agentes libres con pasado NBA o Euroliga (en cualquier temporada, si no estaban; con la edad que toque).
+    for (const r0 of FREE_AGENTS_V030) {
+      if (db.rows('SELECT 1 FROM player WHERE name = ?', [r0[1]]).length) continue;
+      const row = [...r0] as RealRow;
+      row[5] = r0[5] + Math.max(0, u.s - 2026);
+      insertRealRoster(db, new Rng(0xb01b01 ^ row[1].length), null, [row], u.s, new Set(), ROW_SOURCES[row[1]] ?? '');
+    }
+    db.exec("UPDATE player SET potential = MAX(potential, 68), potential_est = MAX(potential_est, 68) WHERE name = 'Bol Bol'");
+  }
+  // v0.29: Killian Hayes al Barça.
+  if (!getSetting(db, 'datafix.v029moves')) { setSetting(db, 'datafix.v029moves', '1'); if (u.s === 2026) realMovesV026(db, u.s, REAL_MOVES_V029); }
+  // v0.28: la G League sin presupuesto (se iba a números rojos).
+  if (!getSetting(db, 'datafix.v028gl')) { setSetting(db, 'datafix.v028gl', '1'); fundGLeague(db); }
+  // v0.27: Valtonen, Tobey y Doumbouya; Joksimovic sube; españoles y promesas del draft de 2027 en la NCAA.
+  if (!getSetting(db, 'datafix.v027moves')) {
+    setSetting(db, 'datafix.v027moves', '1');
+    if (u.s === 2026) realMovesV026(db, u.s, REAL_MOVES_V027);
+    const jk = db.rows<{ id: number; ovr: number; pos1: string; height_cm: number; potential: number }>("SELECT p.id, a.ovr, p.pos1, p.height_cm, p.potential FROM player p JOIN player_attributes a ON a.player_id = p.id AND a.season = ? WHERE p.name = 'Stefan Joksimovic' AND p.retired = 0", [u.s])[0];
+    if (jk && jk.ovr < 68) {
+      let a = db.rows<Record<string, number>>('SELECT * FROM player_attributes WHERE player_id = ? AND season = ?', [jk.id, u.s])[0]!;
+      let attrs = Object.fromEntries(ATTR_KEYS.map((k) => [k, a[k]!])) as Attrs;
+      for (let i = 0; i < 20 && overall(attrs, jk.pos1 as Pos, jk.height_cm) < 68; i++) attrs = nudgeOverall(attrs, jk.pos1 as Pos, jk.height_cm, 1);
+      const o = overall(attrs, jk.pos1 as Pos, jk.height_cm);
+      db.exec(`UPDATE player_attributes SET ${ATTR_KEYS.map((k) => `${k} = ?`).join(', ')}, ovr = ? WHERE player_id = ? AND season = ?`, [...ATTR_KEYS.map((k) => attrs[k]), o, jk.id, u.s]);
+      a = a; void a;
+    }
+    if (jk) db.exec('UPDATE player SET potential = MAX(potential, 90), potential_est = MAX(potential_est, 88) WHERE id = ?', [jk.id]);
+    ncaaRealV027(db, u.s);
+  }
   // v0.16: Miguel González, algo más de tiro exterior.
   if (!getSetting(db, 'datafix.v016')) {
     setSetting(db, 'datafix.v016', '1');
@@ -487,11 +551,11 @@ export function applyUserTweaks(db: Db): void {
  * v0.26: aplica el mercado real de diciembre (REAL_MOVES_V026). No toca a tu club: si el jugador es tuyo o el destino
  * es tu club, no se mueve (y si es un fichaje de fuera, queda como agente libre para que puedas ficharlo tú).
  */
-function realMovesV026(db: Db, season: number) {
+function realMovesV026(db: Db, season: number, moves = REAL_MOVES_V026) {
   const uc = db.rows<{ c: number | null; d: number; seed: number }>('SELECT user_club_id AS c, game_day AS d, seed FROM universe')[0]!;
-  const clubOf = (short: string | null) => (short ? db.rows<{ id: number; name: string }>("SELECT id, name FROM club WHERE short = ? AND country = 'ES'", [short])[0] ?? null : null);
+  const clubOf = (short: string | null) => (short ? db.rows<{ id: number; name: string }>("SELECT id, name FROM club WHERE short = ? AND competition_id IN (1, 2) ORDER BY country = 'ES' DESC", [short])[0] ?? null : null);
   const rng = new Rng(uc.seed ^ 0x2626);
-  for (const [name, fromS, toS, kind, row] of REAL_MOVES_V026) {
+  for (const [name, fromS, toS, kind, row] of moves) {
     const from = clubOf(fromS), to = clubOf(toS);
     let p = db.rows<{ id: number; club_id: number | null }>("SELECT id, club_id FROM player WHERE name = ? AND retired = 0", [name])[0];
     if (!p && row) {
@@ -529,4 +593,45 @@ function realMovesV026(db: Db, season: number) {
     db.exec("INSERT INTO transfer (season, day, player_id, from_club, to_club, fee, salary, until, kind) VALUES (?,?,?,?,?,0,?,?,'libre')", [season, uc.d, p.id, from?.id ?? null, to.id, salary, season]);
     db.exec('INSERT INTO news (season, day, kind, text, club_id, player_id) VALUES (?,?,?,?,?,?)', [season, uc.d, 'fichaje', `Mercado real: ${name} ficha por ${to.name} hasta final de temporada (${src}).`, to.id, p.id]);
   }
+}
+
+/**
+ * v0.27: promesas del draft de 2027 y españoles en sus universidades de la NCAA (las que están en el juego).
+ * Media estimada: 67 − 0,25 × (puesto − 1), +0,5 por año por encima de 19; potencial 92 − 0,4 × (puesto − 1).
+ */
+export function ncaaRealV027(db: Db, season: number): number {
+  const u = db.rows<{ seed: number }>('SELECT seed FROM universe')[0];
+  if (!u) return 0;
+  ensureNcaaClubs(db);
+  const rng = new Rng(u.seed ^ 0x2727);
+  const used = new Set<string>();
+  let n = 0;
+  for (const [rank, name, pos, h, nat, age, school, est] of NCAA_REAL_V027) {
+    if (db.rows('SELECT 1 FROM player WHERE name = ?', [name]).length) continue;
+    const club = db.rows<{ id: number }>('SELECT id FROM club WHERE name = ? AND competition_id = ?', [school, NCAA])[0];
+    if (!club) continue;
+    const [ovr, pot] = rank ? [Math.round(67 - 0.25 * (rank - 1) + 0.5 * (age - 19)), Math.round(92 - 0.4 * (rank - 1))] : NCAA_ES_OVR[name] ?? [55, 70];
+    insertRealRoster(db, rng, club.id, [[0, name, pos as Pos, h, nat, age, '', ovr, null, `r${est}`, null]], season, used, NCAA_REAL_SOURCE);
+    const pid = db.rows<{ id: number }>('SELECT id FROM player WHERE name = ?', [name])[0]?.id;
+    if (pid) db.exec('UPDATE player SET potential = MAX(potential, ?), potential_est = MAX(potential_est, ?) WHERE id = ?', [pot, pot - 2, pid]);
+    n++;
+  }
+  return n;
+}
+
+/** v0.30: lleva la media de un jugador real a la indicada (subiendo o bajando sus atributos) y su potencial a un mínimo. */
+function setOvrTarget(db: Db, name: string, season: number, target: number, potMin: number): void {
+  const p = db.rows<{ id: number; pos1: string; height_cm: number }>('SELECT id, pos1, height_cm FROM player WHERE name = ? AND retired = 0', [name])[0];
+  if (!p) return;
+  const a = db.rows<Record<string, number>>('SELECT * FROM player_attributes WHERE player_id = ? AND season = ?', [p.id, season])[0];
+  if (!a) return;
+  let attrs = Object.fromEntries(ATTR_KEYS.map((k) => [k, a[k]!])) as Attrs;
+  for (let i = 0; i < 25; i++) {
+    const o = overall(attrs, p.pos1 as Pos, p.height_cm);
+    if (o === target) break;
+    attrs = nudgeOverall(attrs, p.pos1 as Pos, p.height_cm, o < target ? 1 : -1);
+  }
+  const o = overall(attrs, p.pos1 as Pos, p.height_cm);
+  db.exec(`UPDATE player_attributes SET ${ATTR_KEYS.map((k) => `${k} = ?`).join(', ')}, ovr = ? WHERE player_id = ? AND season = ?`, [...ATTR_KEYS.map((k) => attrs[k]), o, p.id, season]);
+  db.exec('UPDATE player SET potential = MAX(potential, ?, ?), potential_est = MAX(potential_est, ?, ?) WHERE id = ?', [o, potMin, o, potMin - 1, p.id]);
 }

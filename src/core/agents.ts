@@ -18,6 +18,8 @@ import { playerStepDown } from './transfers';
 import { NCAA } from './leagues';
 import { STYLES, clubStyleWeights, styleFit, styleScores } from './style';
 import { Rng, mixSeed } from './rng';
+import { marketSuggestions } from './advisor';
+import { windowState } from './transfers';
 
 export const AGENTS_OFF = 'agents.off';
 const GAP = 12;
@@ -115,10 +117,31 @@ export function agentOffersDay(db: Db, seed: number): string[] {
     best = { c: x.c, i: x.i, ask: pi.ask };
     break;
   }
+  // v0.29: si el interesado no te cabe, el agente llama igualmente y te dice cuánto margen tendrías que hacer
+  // (si no, sin llamadas parecía que no había nadie y no tenía sentido liberar sueldo).
+  if (!best) {
+    for (const x of scored.slice(0, 12)) {
+      const pi = preInfo(db, x.c.id);
+      if (!pi?.ok) continue;
+      const c = x.c;
+      st.last = u.game_day;
+      st.ids.push(c.id);
+      setSetting(db, key, JSON.stringify(st));
+      const need = pi.ask - Math.max(0, room);
+      addNews(db, 'agente', `El agente de ${c.name} (${c.pos1}, ${x.i.age} años, media ${c.ovr}, ${c.club}) te llama: acaba contrato y le interesaría tu club porque ${x.i.why.slice(0, 3).join(', ')}. Pediría unos ${eur(pi.ask)} por temporada, pero ahora no te cabe: para la temporada que viene ${room >= 0 ? `tienes ${eur(room)} de margen` : `te pasas en ${eur(-room)}`} y necesitarías liberar unos ${eur(need)} (rescindir, vender, no renovar o activar la caja común). Si haces hueco, toca aquí para abrir su ficha y negociar el precontrato.`, club, c.id, { type: 'player', id: c.id });
+      return [`Te llama el agente de ${c.name}: le interesas, pero tendrías que liberar unos ${eur(need)} de margen (mira la bandeja).`];
+    }
+  }
   if (!best) {
     st.last = u.game_day; // nadie interesado: no se vuelve a mirar hasta dentro de unos días
+    // v0.27: si había interesados pero ninguno te cabe en el dinero de la temporada que viene, te lo dicen (una vez).
+    const blocked = scored.length > 0 && !(st as { told?: boolean }).told;
+    if (blocked) {
+      (st as { told?: boolean }).told = true;
+      addNews(db, 'agente', `Hay agentes con jugadores interesados en tu club, pero no te llaman: para la temporada que viene no tienes margen salarial (${room >= 0 ? `solo ${eur(room)}` : `te pasas en ${eur(-room)}`}). Libera sueldo (rescindir, vender o no renovar) o activa la caja común para que cuenten también con la caja.`, club);
+    }
     setSetting(db, key, JSON.stringify(st));
-    return [];
+    return blocked ? ['Los agentes no te llaman: no tienes margen salarial para la temporada que viene (mira la bandeja).'] : [];
   }
   const { c, i } = best;
   st.last = u.game_day;
@@ -127,4 +150,33 @@ export function agentOffersDay(db: Db, seed: number): string[] {
   const text = `El agente de ${c.name} (${c.pos1}, ${i.age} años, media ${c.ovr}, ${c.club}) te lo ofrece: acaba contrato y cree que tu equipo le conviene porque ${i.why.slice(0, 3).join(', ')}. Pediría unos ${eur(best.ask)} por temporada y te cabe en lo que tienes para la que viene. Toca aquí para abrir su ficha y negociar el precontrato («Para la temporada que viene»).`;
   addNews(db, 'agente', text, club, c.id, { type: 'player', id: c.id });
   return [`Te llama el agente de ${c.name}: te lo ofrece para la temporada que viene (mira la bandeja de entrada).`];
+}
+
+/**
+ * v0.28: con el mercado abierto, el agente de un jugador que encaja muy bien en tu equipo (te mejora, cuadra con tu
+ * estilo y te cabe en el presupuesto) te lo ofrece ya, sobre todo si ha pedido el traspaso o está en la lista de
+ * transferibles. Como mucho una llamada cada 15 días y 3 por temporada, nunca dos por el mismo jugador.
+ */
+export function agentPitchDay(db: Db, seed: number): string[] {
+  const u = getUniverse(db)!;
+  const club = u.user_club_id;
+  if (!club || !agentsEnabled(db) || !windowState(db).open || u.game_day < 3) return [];
+  const season = u.game_season;
+  const key = `pitch.${season}`;
+  const st = JSON.parse(getSetting(db, key) ?? '{"last":-99,"ids":[]}') as { last: number; ids: number[] };
+  if (st.ids.length >= 3 || u.game_day - st.last < 15) return [];
+  const rng = new Rng(mixSeed(seed, season * 6007 + u.game_day * 17));
+  if (!rng.chance(0.25)) return [];
+  st.last = u.game_day;
+  const res = marketSuggestions(db, club, { sources: ['ahora'], affordable: true });
+  const pick = res.list
+    .filter((x) => !st.ids.includes(x.id) && x.interest !== 'dificil' && x.score >= 2 && (x.out > 0 || x.style >= 68))
+    .sort((a, b) => b.score + (b.out ? 1.5 : 0) + 0.05 * (b.style - 60) - (a.score + (a.out ? 1.5 : 0) + 0.05 * (a.style - 60)))[0];
+  if (!pick) { setSetting(db, key, JSON.stringify(st)); return []; }
+  st.ids.push(pick.id);
+  setSetting(db, key, JSON.stringify(st));
+  const why = [pick.out === 1 ? `ha pedido el traspaso a ${pick.club}` : pick.out === 2 ? `${pick.club} lo ha puesto en la lista de transferibles` : null, pick.reasons[0], pick.styleGood.length ? `encaja con tu estilo (${pick.styleGood.slice(0, 2).join(', ').toLowerCase()})` : null].filter(Boolean);
+  const cost = `${eur(pick.salary)} de sueldo${pick.fee ? ` y unos ${eur(pick.fee)} de traspaso` : ''}`;
+  addNews(db, 'agente', `El agente de ${pick.name} (${pick.pos}, ${pick.age} años, media ${pick.ovr}) te lo ofrece ya: ${why.join('; ')}. Costaría ${cost} y te cabe en el presupuesto. Toca aquí para abrir su ficha y hacer una oferta.`, club, pick.id, { type: 'player', id: pick.id });
+  return [`Te llama el agente de ${pick.name}: te lo ofrece ahora (mira la bandeja de entrada).`];
 }

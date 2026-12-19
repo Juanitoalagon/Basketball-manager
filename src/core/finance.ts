@@ -9,6 +9,7 @@
  *   gastos     = B · 0,26 + cuerpo técnico (B · 0,015 por cada nivel por encima de 3, sumando los tres puestos)
  */
 import type { Db } from './schema';
+import { cashReason } from './schema';
 import { sponsorIncome } from './sponsors';
 import { clubMarketing } from './marketing';
 import { type ArenaInfo, arenaAuto, arenaCost, arenaOf, expandArena, gateAdjust, staffExtraCost, staffOf, upgradeVip, vipCost } from './organization';
@@ -51,6 +52,7 @@ export function gateFor(db: Db, season: number, homeId: number, awayId: number, 
 /** Suma la taquilla a la caja y al acumulado de la temporada. */
 export function creditGate(db: Db, season: number, homeId: number, awayId: number, stage: string): void {
   const g = gateFor(db, season, homeId, awayId, stage);
+  cashReason(db, 'Taquilla');
   if (g.home) db.exec('UPDATE club SET cash = cash + ?, gate = gate + ? WHERE id = ?', [g.home, g.home, homeId]);
   if (g.away) db.exec('UPDATE club SET cash = cash + ?, gate = gate + ? WHERE id = ?', [g.away, g.away, awayId]);
 }
@@ -102,9 +104,20 @@ export function arenaOutlook(db: Db, clubId: number, season: number) {
 export function autoArenas(db: Db, season: number, userClub: number | null): string[] {
   const out: string[] = [];
   for (const { id } of db.rows<{ id: number }>('SELECT id FROM club WHERE competition_id IN (1, 2)')) {
-    if (id === userClub && !arenaAuto(db)) continue;
     const o = arenaOutlook(db, id, season);
     if (!o) continue;
+    if (id === userClub && !arenaAuto(db)) {
+      // v0.27: sin gestión automática, el club te avisa si una obra se pagaría sola en 8 temporadas o menos.
+      const best = [o.expand && { what: 'ampliar el pabellón', ...o.expand }, o.vip && { what: 'mejorar palcos y servicios', ...o.vip }]
+        .filter((x): x is NonNullable<typeof x> & { what: string } => !!x && x.payback !== null && x.payback <= 8)
+        .sort((a, b) => (a.payback ?? 99) - (b.payback ?? 99))[0];
+      if (best) {
+        const msg = `El director general propone ${best.what}: cuesta ${(best.cost / 1e6).toLocaleString('es-ES', { maximumFractionDigits: 2 })} M€ y dejaría unos ${Math.round(best.gain / 1000)} mil € más por temporada (se paga en ${Math.round(best.payback ?? 0)} temporadas). Está en Club › Finanzas › Obras.`;
+        addNews(db, 'finanzas', msg, id, null, { type: 'club' });
+        out.push(msg);
+      }
+      continue;
+    }
     const cash = db.rows<{ cash: number }>('SELECT cash FROM club WHERE id = ?', [id])[0]!.cash;
     const pick = o.expand && o.expand.payback !== null && o.expand.payback <= 6 && cash >= o.expand.cost * 1.5 ? 'expand'
       : o.vip && o.vip.payback !== null && o.vip.payback <= 5 && cash >= o.vip.cost * 1.5 ? 'vip' : null;

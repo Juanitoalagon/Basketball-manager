@@ -8,7 +8,7 @@ import { inflateSync, strFromU8 } from 'fflate';
 import { ATTR_KEYS, type Attrs, naturalPenalty, overallAt, type Pos, POSITIONS } from './attributes';
 import { BOX_FIELDS, DEFAULT_TACTICS, type Tactics, ratings, shotTendencies } from './engine';
 import { COMP, type StandingRow, getUniverse, impactOf, loadTeam, matchTeams, standings } from './season';
-import { type Db } from './schema';
+import { type Db, getSetting } from './schema';
 import { askSalary, marketValue } from './market';
 import { COMP_INFO } from './names';
 import { FAST_COMPS, gleagueAffiliates } from './leagues';
@@ -221,14 +221,15 @@ export function allPlayers(db: Db) {
   for (const comp of [4, 5, 6, 14]) for (const l of playerLines(db, u.game_season, comp, 'all')) if (!lines.has(l.id)) lines.set(l.id, l);
   const rows = db.rows<{ id: number; name: string; club_id: number | null; club: string | null; comp: number | null; country: string | null; pos1: string; pos2: string | null; birth_year: number; height_cm: number; nationality: string; potential_est: number; morale: number; injury_games: number; ovr: number; salary: number | null; until: number | null }>(
     `SELECT p.id, p.name, p.club_id, c.short AS club, c.competition_id AS comp, c.country, p.pos1, p.pos2, p.birth_year, p.height_cm, p.nationality, p.potential_est, p.morale, p.injury_games,
-       k.salary, k.until, k.clause, (w.player_id IS NOT NULL) AS watched, a.*
+       k.salary, k.until, k.clause, (w.player_id IS NOT NULL) AS watched, p.wants_out, p.listed, p.retired AS hs, a.*
      FROM player p JOIN player_attributes a ON a.player_id = p.id AND a.season = ? LEFT JOIN club c ON c.id = p.club_id LEFT JOIN contract k ON k.player_id = p.id
      LEFT JOIN watch w ON w.player_id = p.id
-     WHERE p.retired = 0 AND p.youth = 0`,
+     WHERE p.retired IN (0, 2) AND p.youth = 0`,
     [u.game_season],
   );
   return rows.map((r0) => {
-    const r = r0 as typeof r0 & Record<string, number> & { clause: number | null; watched: number };
+    const r = r0 as typeof r0 & Record<string, number> & { clause: number | null; watched: number; wants_out: number; listed: number; hs: number };
+    const out = r.club_id !== null && (r.wants_out > 0 || r.listed > 0);
     const attrs = Object.fromEntries(ATTR_KEYS.map((k) => [k, Number(r[k])])) as Attrs;
     const econ = { ovr: r.ovr, age: u.game_season - r.birth_year, potential_est: r.potential_est, morale: r.morale };
     return {
@@ -238,7 +239,11 @@ export function allPlayers(db: Db) {
       archetype: archetype(attrs, r.pos1 as Pos, r.height_cm).label,
       archs: archetypes(attrs, r.pos1 as Pos, r.height_cm).map((x) => x.key),
       attrs,
-      age: econ.age, ask: askSalary(econ), value: marketValue(econ, r.until === null ? 0 : r.until - u.game_season), line: lines.get(r.id) ?? null,
+      age: econ.age, ask: askSalary(econ), value: Math.round(marketValue(econ, r.until === null ? 0 : r.until - u.game_season) * (out ? 0.8 : 1) / 10_000) * 10_000, line: lines.get(r.id) ?? null,
+      // v0.28: 1 = pide el traspaso; 2 = su club lo ha puesto en la lista de transferibles.
+      out: (r.wants_out > 0 ? 1 : r.listed > 0 ? 2 : 0) as 0 | 1 | 2,
+      // v0.31: reserva de instituto (no se puede fichar; solo se ve en la pestaña Instituto).
+      hs: Number(r.hs) === 2,
     };
   });
 }
@@ -440,6 +445,9 @@ export function playerDetail(db: Db, id: number) {
     promise: promiseOf(db, id),
     mine: p.club_id !== null && Number(p.club_id) === u.user_club_id,
     awards: db.rows<{ season: number; competition_id: number; award: string; rank: number }>('SELECT season, competition_id, award, rank FROM award WHERE player_id = ? ORDER BY season DESC', [id]),
+    /** v0.27: jugador del mes y veces MVP del partido. */
+    months: db.rows<{ season: number; competition_id: number; month: string }>('SELECT season, competition_id, month FROM month_award WHERE player_id = ? ORDER BY season DESC, month DESC', [id]),
+    gameMvps: db.rows<{ n: number }>('SELECT COUNT(*) AS n FROM game_mvp WHERE player_id = ?', [id])[0]?.n ?? 0,
     tendencies: { natural: shotTendencies(attrs, Number(p.height_cm)), real: realTotal ? Object.fromEntries(Object.entries(real).map(([k, v]) => [k, v / realTotal])) : null, shots: realTotal },
     player: p,
     season: u.game_season,
@@ -543,6 +551,8 @@ export function gameDetail(db: Db, id: number) {
     pbp,
     names,
     series,
+    // v0.27: MVP del partido.
+    mvp: db.rows<{ player_id: number; name: string; value: number }>('SELECT m.player_id, p.name, m.value FROM game_mvp m JOIN player p ON p.id = m.player_id WHERE m.game_id = ?', [id])[0] ?? null,
   };
 }
 
@@ -599,7 +609,10 @@ export function competitionView(db: Db, season: number, comp: number) {
     : comp === 5
       ? '32 equipos en 4 grupos de 8 a doble vuelta (14 jornadas). Los 4 primeros de cada grupo, a octavos. Octavos, cuartos, semifinales y final al mejor de 3.'
       : '32 equipos en 8 grupos de 4 (6 jornadas). Los primeros, directos a los grupos de octavos (I-L); segundos y terceros, play-in al mejor de 3. Los 2 primeros de cada grupo de octavos, a cuartos (al mejor de 3) y Final Four.';
-  return { comp, info: COMP_INFO[comp]!, groups, series, champion, rounds, cuts, desc };
+  // v0.27: sede (Copa del Rey).
+  const hostId = getSetting(db, `host.${comp}.${season}`);
+  const host = hostId ? db.rows<{ name: string; city: string }>('SELECT name, city FROM club WHERE id = ?', [Number(hostId)])[0] ?? null : null;
+  return { comp, info: COMP_INFO[comp]!, groups, series, champion, rounds, cuts, desc, host };
 }
 
 /** Competiciones en las que juega un club esta temporada (para el selector de Liga y la portada). */
@@ -946,3 +959,21 @@ export function inbox(db: Db, clubId: number, limit = 80) {
 }
 
 export { SUMS };
+
+/**
+ * v0.27: reparto de los minutos de cada jugador por puesto en la temporada (partidos del motor completo, todas las
+ * competiciones), en minutos y porcentaje.
+ */
+export function posMinutes(db: Db, clubId: number, season: number) {
+  const acc = new Map<number, number[]>();
+  for (const r of db.rows<{ player_id: number; pos_sec: string | null }>('SELECT player_id, pos_sec FROM player_onoff WHERE season = ? AND club_id = ? AND pos_sec IS NOT NULL', [season, clubId])) {
+    const v = JSON.parse(r.pos_sec!) as number[];
+    const a = acc.get(r.player_id) ?? [0, 0, 0, 0, 0];
+    acc.set(r.player_id, a.map((x, i) => x + (v[i] ?? 0)));
+  }
+  const names = new Map(db.rows<{ id: number; name: string; pos1: string }>('SELECT id, name, pos1 FROM player WHERE club_id = ?', [clubId]).map((p) => [p.id, p]));
+  return [...acc.entries()].filter(([id]) => names.has(id)).map(([id, v]) => {
+    const tot = v.reduce((a, b) => a + b, 0);
+    return { id, name: names.get(id)!.name, pos1: names.get(id)!.pos1, min: Math.round(tot / 60), pct: v.map((x) => (tot ? Math.round((100 * x) / tot) : 0)) };
+  }).sort((a, b) => b.min - a.min);
+}

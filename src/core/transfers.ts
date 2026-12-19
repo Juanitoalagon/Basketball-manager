@@ -7,7 +7,8 @@
 import { traitSalaryF } from './personality';
 import { leagueRoundPlayed } from './calendar';
 import { Rng, mixSeed } from './rng';
-import { type Db, bumpRevision, transaction } from './schema';
+import { fansOnMove } from './fans';
+import { type Db, bumpRevision, transaction, cashReason } from './schema';
 import { getUniverse, freeNumber } from './season';
 import { aiRefillNationals, cupoAllowsIn, cupoAllowsOut, cupoCounts } from './world';
 import { cupoOf, CUPO_RULES } from './names';
@@ -96,7 +97,10 @@ export function playerStepDown(db: Db, playerId: number, clubId: number, promise
   const e = econOf(db, playerId);
   if (e.club_id === clubId) return 1;
   if (e.club_id !== null && (clubComp(db, e.club_id) === NBA || isNcaaClub(db, e.club_id))) return 1;
-  return stepDownFactor(clubLevel(db, e.club_id), clubLevel(db, clubId) ?? 60, e.econ.ovr, mpgThisSeason(db, playerId), promise?.kind ?? null);
+  const f = stepDownFactor(clubLevel(db, e.club_id), clubLevel(db, clubId) ?? 60, e.econ.ovr, mpgThisSeason(db, playerId), promise?.kind ?? null);
+  // v0.28: quien ha pedido el traspaso quiere irse: bajar de nivel le importa la mitad.
+  const out = e.club_id !== null && Number(db.rows<{ w: number }>('SELECT wants_out AS w FROM player WHERE id = ?', [playerId])[0]?.w ?? 0) > 0;
+  return out ? 1 + (f - 1) * 0.5 : f;
 }
 /** Años que prefiere firmar según su edad. */
 export const preferredYears = (age: number) => (age < 24 ? 4 : age < 29 ? 3 : age < 33 ? 2 : 1);
@@ -249,7 +253,10 @@ export function sellerWants(db: Db, playerId: number): { wanted: number; clause:
   const recent = recentArrival(db, playerId).recent;
   // v0.19: si le deja con el mínimo de nacionales (o por debajo), pide un 25 % más (tendrá que buscar otro).
   const nacShort = e.club_id !== null && cupoOf(e.nationality) === 'NAC' && cupoCounts(db, e.club_id).NAC <= CUPO_RULES.minNac;
-  return { wanted: round(e.value * (key ? 1.3 : 1) * (e.yearsLeft >= 2 ? 1.05 : 1) * (recent ? 1.6 : 1) * (nacShort ? 1.25 : 1), 5_000), clause, key, recent };
+  // v0.28: si pide salir o está en la lista de transferibles, su club lo deja ir un 20 % más barato (y no es intocable).
+  const st = db.rows<{ w: number; l: number }>('SELECT wants_out AS w, listed AS l FROM player WHERE id = ?', [playerId])[0];
+  const out = !!st && (st.w > 0 || st.l > 0);
+  return { wanted: round(e.value * (key && !out ? 1.3 : 1) * (e.yearsLeft >= 2 ? 1.05 : 1) * (recent ? 1.6 : 1) * (nacShort ? 1.25 : 1) * (out ? 0.8 : 1), 5_000), clause, key: key && !out, recent };
 }
 export function clubDecision(db: Db, playerId: number, buyer: number, fee: number): MarketResult & { counter?: number; patience?: number; byClause?: boolean } {
   const e = econOf(db, playerId);
@@ -290,6 +297,8 @@ export function defaultClause(value: number, rng: Rng) {
 
 function movePlayer(db: Db, playerId: number, from: number, to: number, fee: number, kind: string) {
   const u = getUniverse(db)!;
+  fansOnMove(db, playerId, from, to);
+  cashReason(db, 'Traspaso');
   db.exec('UPDATE club SET cash = cash + ? WHERE id = ?', [fee, from]);
   db.exec('UPDATE club SET cash = cash - ? WHERE id = ?', [fee, to]);
   db.exec('DELETE FROM lineup WHERE player_id = ?', [playerId]);
@@ -516,10 +525,19 @@ export function tradeValue(db: Db, p: TradeProposal) {
     })
     .sort((a, b) => b.worth - a.worth)
     .map((x, i) => ({ id: x.id, name: x.name, value: round(x.worth, 5_000), counted: round(x.worth * (i === 0 ? 1 : i === 1 ? 0.5 : 0.25), 5_000), salary: x.salary }));
-  const offered = parts.reduce((a, x) => a + x.counted, 0) + Math.max(0, p.cash);
   const w = sellerWants(db, p.get);
-  const wanted = round(tradeWorth(target, db) * 1.15 * (w.key ? 1.3 : 1) * (w.recent ? 1.6 : 1), 5_000);
-  return { other, parts, offered, wanted, target: { id: target.id, name: target.name, value: round(tradeWorth(target, db), 5_000), salary: target.salary ?? 0 } };
+  const wantedWorth = tradeWorth(target, db) * 1.15 * (w.key ? 1.3 : 1) * (w.recent ? 1.6 : 1);
+  const worthGiven = parts.reduce((a, x) => a + x.counted, 0);
+  // v0.27: todo en el mismo dinero que un fichaje normal. Lo que pide es lo que te pediría por venderlo (con lo que
+  // ya haya rebajado y nunca más que su cláusula); tus jugadores descuentan la parte de su valor que cubren.
+  // Antes se medía con otra escala y a veces un intercambio salía más caro que comprarlo.
+  const me = u.user_club_id ?? 0;
+  const direct = Math.min(currentSellerWants(db, p.get, me), w.clause ?? Infinity);
+  const share = Math.min(1, worthGiven / Math.max(1, wantedWorth));
+  const wanted = round(direct, 5_000);
+  const scaled = parts.map((x) => ({ ...x, value: round((x.value / Math.max(1, wantedWorth)) * direct, 5_000), counted: round((x.counted / Math.max(1, wantedWorth)) * direct, 5_000) }));
+  const offered = round(direct * share, 5_000) + Math.max(0, p.cash);
+  return { other, parts: scaled, offered, wanted, target: { id: target.id, name: target.name, value: wanted, salary: target.salary ?? 0 } };
 }
 
 export function proposeTrade(db: Db, p: TradeProposal): MarketResult & { counter?: number } {
@@ -586,6 +604,7 @@ export function proposeTrade(db: Db, p: TradeProposal): MarketResult & { counter
     movePlayer(db, p.get, other, me, 0, 'cambio');
     for (const id of p.give) movePlayer(db, id, me, other, 0, 'cambio');
     if (cash) {
+      cashReason(db, 'Intercambio');
       db.exec('UPDATE club SET cash = cash - ? WHERE id = ?', [cash, me]);
       db.exec('UPDATE club SET cash = cash + ? WHERE id = ?', [cash, other]);
     }

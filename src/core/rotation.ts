@@ -99,7 +99,8 @@ export function rotValues(p: RotPlayer): { v: number[]; parts: RotPlan['parts'] 
  * Reparte los 200 minutos. Primero los papeles elegidos (en sus puestos naturales); el resto, minuto a minuto
  * al jugador y puesto que más aporta en ese momento.
  */
-export function planRotation(players: RotPlayer[]): Map<number, RotPlan> {
+/** v0.27: spread > 1 reparte más los minutos (cada minuto de más cuesta más); < 1, los mejores juegan más. */
+export function planRotation(players: RotPlayer[], spread = 1): Map<number, RotPlan> {
   const out = new Map<number, RotPlan>();
   const cap = [40, 40, 40, 40, 40];
   const vals = players.map((p) => rotValues(p));
@@ -134,7 +135,7 @@ export function planRotation(players: RotPlayer[]): Map<number, RotPlan> {
     let bi = -1;
     let bk = -1;
     for (const i of auto) {
-      const cost = ROT.costK * tot[i]! + ROT.overK * Math.max(0, tot[i]! - caps[i]!) + (tot[i]! < 0.5 ? ROT.entryK : 0);
+      const cost = ROT.costK * spread * tot[i]! + ROT.overK * Math.max(0, tot[i]! - caps[i]!) + (tot[i]! < 0.5 ? ROT.entryK : 0);
       for (let k = 0; k < 5; k++) {
         if (cap[k]! <= 0.001) continue;
         const m = vals[i]!.v[k]! - cost;

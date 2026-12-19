@@ -60,6 +60,8 @@ export interface SuggestFilters {
   cupo?: ('NAC' | 'COM' | 'EXT')[];
   /** v0.16: ver también a los que no querrían venir (por defecto, no). */
   reluctant?: boolean;
+  /** v0.28: solo jugadores que piden el traspaso o que su club ha puesto en venta. */
+  onlyOut?: boolean;
 }
 export interface Suggestion {
   id: number; name: string; pos: string; ovr: number; age: number; potential: number; club: string | null; kind: SuggestKind;
@@ -74,6 +76,8 @@ export interface Suggestion {
   how: string;
   /** v0.16: nacionalidad (para el cupo) y si le interesa venir. */
   nationality: string; interest: Interest;
+  /** v0.28: 1 = pide salir; 2 = transferible (su club lo vende); 0 = ninguno. */
+  out: 0 | 1 | 2;
 }
 
 const PROFILES = {
@@ -219,6 +223,8 @@ export function marketSuggestions(db: Db, clubId: number, f: SuggestFilters = {}
   const myLevel = clubLevel(db, clubId, lvlCache) ?? 60;
   const att = attractiveness(db, clubId);
   for (const p of pool) {
+    // v0.28: solo los que piden salir o están en la lista de transferibles.
+    if (f.onlyOut && !(p.wants_out || p.listed)) continue;
     const age = season - p.birth_year;
     if (f.ovrMin != null && p.ovr < f.ovrMin) continue;
     if (f.ovrMax != null && p.ovr > f.ovrMax) continue;
@@ -331,6 +337,7 @@ export function marketSuggestions(db: Db, clubId: number, f: SuggestFilters = {}
       gain: Math.round(gain * 10) / 10, score: Math.round(score * 10) / 10, salary, fee, reasons, how,
       style: sf.fit, styleGood: sf.good.map((k) => STYLES[k].label), styleWeak: sf.weak.map((k) => STYLES[k].label), fits,
       nationality: p.nationality, interest: kind === 'cesion' || nbaNcaa ? 'quiere' : interest,
+      out: p.wants_out ? 1 : p.listed ? 2 : 0,
     });
   }
   const order = f.order ?? 'puntos';

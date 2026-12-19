@@ -309,3 +309,19 @@ export function capToPotential(prev: Attrs, next: Attrs, pos: Pos, height: numbe
   }
   return at(lo);
 }
+
+/**
+ * v0.27: mueve la media 1 punto arriba o abajo tocando los atributos que más pesan en su puesto (de uno en uno, por
+ * orden de peso, hasta que la media cambia). Para las medias dinámicas por rendimiento.
+ */
+export function nudgeOverall(a: Attrs, pos: Pos, height: number, dir: 1 | -1): Attrs {
+  const start = overall(a, pos, height);
+  const keys = Object.entries(OVR_W[pos]).sort((x, y) => (y[1] ?? 0) - (x[1] ?? 0)).map(([k]) => k as AttrKey);
+  const out = { ...a };
+  for (let step = 0; step < 40; step++) {
+    const k = keys[step % keys.length]!;
+    out[k] = clamp(out[k] + dir);
+    if (overall(out, pos, height) !== start) break;
+  }
+  return out;
+}

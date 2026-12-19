@@ -354,4 +354,11 @@ export const COMP_INFO: Record<number, { name: string; short: string; kind: stri
   13: { name: 'NCAA', short: 'NCAA', kind: 'extranjera' },
   14: { name: 'NBA Europe', short: 'NBAE', kind: 'europea' },
   15: { name: 'NBA G League', short: 'GL', kind: 'extranjera' },
+  16: { name: 'Supercopa Endesa', short: 'SC', kind: 'copa' },
+  17: { name: 'Copa de Francia', short: 'CFRA', kind: 'copa' },
+  18: { name: 'Coppa Italia', short: 'CITA', kind: 'copa' },
+  19: { name: 'BBL-Pokal', short: 'CGER', kind: 'copa' },
+  20: { name: 'Copa de Turquía', short: 'CTUR', kind: 'copa' },
+  21: { name: 'Copa de Grecia', short: 'CGRE', kind: 'copa' },
+  22: { name: 'Copa de la NBA', short: 'CNBA', kind: 'copa' },
 };

@@ -228,3 +228,26 @@ export function talkToPlayer(db: Db, playerId: number, kind: TalkKind): MarketRe
     return r;
   });
 }
+
+/**
+ * v0.28: jugadores de los clubes de la IA. Con la moral por debajo de 40 durante 6 partidos piden el traspaso y su
+ * club los pone en la lista de transferibles (más baratos y con menos reparos a bajar de nivel). Si se les pasa
+ * (moral 55 o más y sin partidos de enfado pendientes), retiran la petición.
+ */
+export function trackUnhappinessAI(db: Db, clubId: number, playerId: number, name: string, morale: number, ovr: number) {
+  const p = db.rows<{ unhappy: number; wants_out: number }>('SELECT unhappy, wants_out FROM player WHERE id = ?', [playerId])[0];
+  if (!p) return;
+  if (morale < 40) {
+    const n = p.unhappy + 1;
+    db.exec('UPDATE player SET unhappy = ? WHERE id = ?', [n, playerId]);
+    if (n >= 6 && !p.wants_out) {
+      db.exec('UPDATE player SET wants_out = 1, listed = 1 WHERE id = ?', [playerId]);
+      const club = db.rows<{ name: string }>('SELECT name FROM club WHERE id = ?', [clubId])[0]?.name ?? '';
+      if (ovr >= 62) addNews(db, 'fichaje', `${name} pide el traspaso: no está contento en ${club}, que lo pone en la lista de transferibles (más barato).`, clubId, playerId, { type: 'player', id: playerId });
+    }
+  } else {
+    const n = Math.max(0, p.unhappy - 1);
+    db.exec('UPDATE player SET unhappy = ? WHERE id = ?', [n, playerId]);
+    if (p.wants_out && n === 0 && morale >= 55) db.exec('UPDATE player SET wants_out = 0, listed = 0 WHERE id = ?', [playerId]);
+  }
+}

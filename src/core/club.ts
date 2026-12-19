@@ -10,16 +10,16 @@
  */
 import { STYLE_ATTRS, type StyleKey } from './style';
 import { NCAA_MSG, isNcaaClub } from './leagues';
-import { reviewPromises, trackUnhappiness } from './promises';
+import { reviewPromises, trackUnhappiness, trackUnhappinessAI } from './promises';
 import { chemistryTraits, moraleDelta } from './personality';
 import { ATTRS, ATTR_KEYS, type AttrKey, type Attrs, POSITIONS, type Pos, overall, overallSel } from './attributes';
 import { type ArchetypeKey, archetypeKeys } from './archetype';
 import { DEFAULT_TACTICS, DEF_C, DEF_SYS, OFF_C, OFF_SYS, type DefSystem, type EnginePlayer, type EngineTeam, type OffSystem, type Pace, type Tactics, defFitOf, offFitOf } from './engine';
-import { type Db, bumpRevision, transaction } from './schema';
+import { type Db, bumpRevision, cashReason, transaction } from './schema';
 import { COMP, getUniverse, standings } from './season';
 import { addNews, payroll, wageLimit, type MarketResult } from './market';
 import { aiRefillNationals, cupoAllowsIn } from './world';
-import { windowState } from './transfers';
+import { sellerWants, windowState } from './transfers';
 import { leagueRoundPlayed } from './calendar';
 import { Rng, mixSeed } from './rng';
 
@@ -104,7 +104,7 @@ export function updateMorale(db: Db, clubId: number, won: boolean, intensityMora
     if (clubId === userClub) {
       if (p.morale >= 40 && m < 40 && rank < 10) addNews(db, 'moral', `${p.name} está descontento: ${note.charAt(0).toLowerCase()}${note.slice(1)}.`, clubId, p.id, { type: 'player', id: p.id });
       trackUnhappiness(db, clubId, p.id, p.name, m);
-    }
+    } else trackUnhappinessAI(db, clubId, p.id, p.name, m, p.ovr);
   });
 }
 
@@ -294,13 +294,14 @@ const POS_KEYS: Record<Pos, AttrKey[]> = {
 };
 /**
  * Mejora extra del plan individual en la evolución de verano: se reparten «puntos» entre los atributos del plan.
- * Puntos = 7 (≤ 19 años), 6 (20-21), 4 (22-24), 2,5 (25-28) o 1 (29+), × intensidad × instalaciones.
+ * Puntos = 14 (≤ 19 años), 12 (20-21), 8 (22-24), 5 (25-28) o 2 (29+), × intensidad × instalaciones (v0.29: el doble).
  * Un solo atributo recibe los puntos × 0,7 (concentrado); un grupo, repartidos.
  */
 export function individualBonus(a: Attrs, plan: string, age: number, k: number, rng: Rng): Attrs {
   const keys = planAttrs(plan);
   if (!keys.length) return a;
-  const pts = (age <= 19 ? 7 : age <= 21 ? 6 : age <= 24 ? 4 : age <= 28 ? 2.5 : 1) * k * (keys.length === 1 ? 0.7 : 1);
+  // v0.29: el doble que antes (7 / 6 / 4 / 2,5 / 1), para que el plan individual se note en una temporada.
+  const pts = (age <= 19 ? 14 : age <= 21 ? 12 : age <= 24 ? 8 : age <= 28 ? 5 : 2) * k * (keys.length === 1 ? 0.7 : 1);
   const out = { ...a };
   const each = pts / keys.length;
   for (const key of keys) out[key] = Math.min(99, out[key] + Math.floor(each) + (rng.next() < each - Math.floor(each) ? 1 : 0));
@@ -393,20 +394,22 @@ export function aiLoans(db: Db, rng: Rng, userClub: number | null, max = 3): str
     if (rank < 8 || r.length < 13) continue;
     const opt = loanOptions(db, p.id).find((o) => o.club_id !== userClub && o.minutes >= 15);
     if (!opt) continue;
-    db.exec('INSERT INTO loan (player_id, owner_id, club_id, season, share, day) VALUES (?,?,?,?,?,?)', [p.id, p.club_id, opt.club_id, u.game_season, opt.share, u.game_day]);
+    // v0.31: una de cada tres, con opción de compra.
+    const withOpt = rng.chance(0.33);
+    db.exec('INSERT INTO loan (player_id, owner_id, club_id, season, share, day, option_fee) VALUES (?,?,?,?,?,?,?)', [p.id, p.club_id, opt.club_id, u.game_season, opt.share, u.game_day, withOpt ? optionFee(db, p.id) : null]);
     db.exec("INSERT INTO transfer (season, day, player_id, from_club, to_club, fee, salary, until, kind) VALUES (?,?,?,?,?,0,NULL,NULL,'cesion')", [u.game_season, u.game_day, p.id, p.club_id, opt.club_id]);
     db.exec('UPDATE player SET club_id = ? WHERE id = ?', [opt.club_id, p.id]);
     db.exec('DELETE FROM lineup WHERE player_id = ?', [p.id]);
     const from = db.rows<{ name: string; country: string }>('SELECT name, country FROM club WHERE id = ?', [p.club_id])[0]!;
     if (from.country === 'ES' || opt.comp <= 2) {
-      const msg = `${p.name} se va cedido de ${from.name} a ${opt.name} hasta final de temporada.`;
+      const msg = `${p.name} se va cedido de ${from.name} a ${opt.name} hasta final de temporada${withOpt ? ' con opción de compra' : ''}.`;
       addNews(db, 'cesion', msg, opt.club_id, p.id, { type: 'player', id: p.id });
       out.push(msg);
     }
   }
   return out;
 }
-export function loanOut(db: Db, playerId: number, toClub: number): MarketResult {
+export function loanOut(db: Db, playerId: number, toClub: number, option = false): MarketResult {
   const u = getUniverse(db)!;
   const w = windowState(db);
   if (!w.open) return { ok: false, message: `${w.label}. Las cesiones se hacen con el mercado abierto.` };
@@ -418,13 +421,13 @@ export function loanOut(db: Db, playerId: number, toClub: number): MarketResult 
   if (!opt) return { ok: false, message: 'Ese club ya no lo quiere.' };
   const club = db.rows<{ name: string }>('SELECT name FROM club WHERE id = ?', [toClub])[0]!.name;
   transaction(db, () => {
-    db.exec('INSERT INTO loan (player_id, owner_id, club_id, season, share, day) VALUES (?,?,?,?,?,?)', [playerId, p.club_id, toClub, u.game_season, opt.share, u.game_day]);
+    db.exec('INSERT INTO loan (player_id, owner_id, club_id, season, share, day, option_fee) VALUES (?,?,?,?,?,?,?)', [playerId, p.club_id, toClub, u.game_season, opt.share, u.game_day, option ? optionFee(db, playerId) : null]);
     db.exec("INSERT INTO transfer (season, day, player_id, from_club, to_club, fee, salary, until, kind) VALUES (?,?,?,?,?,0,NULL,NULL,'cesion')", [u.game_season, u.game_day, playerId, p.club_id, toClub]);
     db.exec('UPDATE player SET club_id = ? WHERE id = ?', [toClub, playerId]);
     db.exec('DELETE FROM lineup WHERE player_id = ?', [playerId]);
     db.exec('DELETE FROM player_tendency WHERE player_id = ?', [playerId]);
     db.exec('DELETE FROM player_actions WHERE player_id = ?', [playerId]);
-    addNews(db, 'cesion', `${p.name} se va cedido a ${club} hasta final de temporada (paga el ${Math.round(opt.share * 100)} % de su sueldo).`, u.user_club_id, playerId, { type: 'player', id: playerId });
+    addNews(db, 'cesion', `${p.name} se va cedido a ${club} hasta final de temporada (paga el ${Math.round(opt.share * 100)} % de su sueldo)${option ? `, con opción de compra por ${fmtEur(optionFee(db, playerId))}` : ''}.`, u.user_club_id, playerId, { type: 'player', id: playerId });
     bumpRevision(db);
   });
   return { ok: true, message: `${p.name} se va cedido a ${club}. Allí sería ${ROLE_INFO[opt.role].label.toLowerCase()} (unos ${opt.minutes} minutos).` };
@@ -447,7 +450,7 @@ export function loanBlocker(db: Db, playerId: number): string | null {
   return null;
 }
 /** Pedir cedido a un jugador de otro club: lo deja si no está entre sus 8 mejores. Tú pagas la parte del sueldo que pidas. */
-export function loanIn(db: Db, playerId: number, share: number): MarketResult {
+export function loanIn(db: Db, playerId: number, share: number, option = false): MarketResult {
   const u = getUniverse(db)!;
   const w = windowState(db);
   if (!w.open) return { ok: false, message: `${w.label}. Las cesiones se hacen con el mercado abierto.` };
@@ -462,15 +465,15 @@ export function loanIn(db: Db, playerId: number, share: number): MarketResult {
   const budget = wageLimit(db, u.user_club_id!);
   if (payroll(db, u.user_club_id!) + (p.salary ?? 0) * share > budget) return { ok: false, message: 'Su parte del sueldo no cabe en tu presupuesto.' };
   transaction(db, () => {
-    db.exec('INSERT INTO loan (player_id, owner_id, club_id, season, share, day) VALUES (?,?,?,?,?,?)', [playerId, p.club_id, u.user_club_id, u.game_season, share, u.game_day]);
+    db.exec('INSERT INTO loan (player_id, owner_id, club_id, season, share, day, option_fee) VALUES (?,?,?,?,?,?,?)', [playerId, p.club_id, u.user_club_id, u.game_season, share, u.game_day, option ? optionFee(db, playerId) : null]);
     db.exec("INSERT INTO transfer (season, day, player_id, from_club, to_club, fee, salary, until, kind) VALUES (?,?,?,?,?,0,NULL,NULL,'cesion')", [u.game_season, u.game_day, playerId, p.club_id, u.user_club_id]);
     aiRefillNationals(db, p.club_id!);
     db.exec('UPDATE player SET club_id = ? WHERE id = ?', [u.user_club_id, playerId]);
     db.exec('DELETE FROM lineup WHERE player_id = ?', [playerId]);
-    addNews(db, 'cesion', `${p.name} llega cedido hasta final de temporada (pagas el ${Math.round(share * 100)} % de su sueldo).`, u.user_club_id, playerId, { type: 'player', id: playerId });
+    addNews(db, 'cesion', `${p.name} llega cedido hasta final de temporada (pagas el ${Math.round(share * 100)} % de su sueldo)${option ? `, con opción de compra por ${fmtEur(optionFee(db, playerId))}: la puedes ejercer en su ficha hasta que empiece la temporada que viene` : ''}.`, u.user_club_id, playerId, { type: 'player', id: playerId });
     bumpRevision(db);
   });
-  return { ok: true, message: `${p.name} llega cedido hasta final de temporada.` };
+  return { ok: true, message: `${p.name} llega cedido hasta final de temporada${option ? ' con opción de compra' : ''}.` };
 }
 /** Recuperar a un cedido (con el mercado abierto). */
 export function recallLoan(db: Db, playerId: number): MarketResult {
@@ -491,6 +494,15 @@ export function recallLoan(db: Db, playerId: number): MarketResult {
 }
 /** Al acabar la temporada, cada cedido vuelve a su club. */
 export function endLoans(db: Db, userClub: number | null, events: string[]) {
+  // v0.31: antes de volver, los clubes de la IA deciden si ejercen la opción de compra (si les ha funcionado).
+  for (const l of db.rows<{ player_id: number; owner_id: number; club_id: number; name: string; option_fee: number; season: number }>('SELECT l.player_id, l.owner_id, l.club_id, p.name, l.option_fee, l.season FROM loan l JOIN player p ON p.id = l.player_id WHERE l.option_fee IS NOT NULL AND p.retired = 0')) {
+    if (l.club_id === userClub || !aiWantsOption(db, l.player_id, l.club_id, l.season, l.option_fee)) {
+      if (l.owner_id === userClub) events.push(`${l.name}: ${db.rows<{ name: string }>('SELECT name FROM club WHERE id = ?', [l.club_id])[0]?.name ?? 'su club'} no ejerce la opción de compra y vuelve.`);
+      continue;
+    }
+    buyOut(db, l.player_id, l.owner_id, l.club_id, l.option_fee);
+    if (l.owner_id === userClub || l.club_id === userClub) events.push(`${l.name}: ${db.rows<{ name: string }>('SELECT name FROM club WHERE id = ?', [l.club_id])[0]?.name ?? 'su club'} ejerce la opción de compra (${fmtEur(l.option_fee)}).`);
+  }
   for (const l of db.rows<{ player_id: number; owner_id: number; club_id: number; name: string }>('SELECT l.player_id, l.owner_id, l.club_id, p.name FROM loan l JOIN player p ON p.id = l.player_id')) {
     db.exec('UPDATE player SET club_id = ? WHERE id = ? AND retired = 0', [l.owner_id, l.player_id]);
     db.exec('DELETE FROM lineup WHERE player_id = ?', [l.player_id]);
@@ -500,8 +512,8 @@ export function endLoans(db: Db, userClub: number | null, events: string[]) {
 }
 export function loansOf(db: Db, clubId: number) {
   const u = getUniverse(db)!;
-  const rows = db.rows<{ player_id: number; name: string; owner_id: number; club_id: number; owner: string; club: string; share: number; gp: number | null; sec: number | null; pts: number | null; reb: number | null; ast: number | null; val: number | null; ovr: number; age: number; pos1: string }>(
-    `SELECT l.player_id, p.name, l.owner_id, l.club_id, o.name AS owner, c.name AS club, l.share, p.pos1, ? - p.birth_year AS age,
+  const rows = db.rows<{ player_id: number; name: string; owner_id: number; club_id: number; owner: string; club: string; share: number; option_fee: number | null; gp: number | null; sec: number | null; pts: number | null; reb: number | null; ast: number | null; val: number | null; ovr: number; age: number; pos1: string }>(
+    `SELECT l.player_id, p.name, l.owner_id, l.club_id, o.name AS owner, c.name AS club, l.share, l.option_fee, p.pos1, ? - p.birth_year AS age,
        (SELECT ovr FROM player_attributes a WHERE a.player_id = l.player_id AND a.season = ?) AS ovr,
        (SELECT SUM(gp) FROM player_season_stats s WHERE s.player_id = l.player_id AND s.season = ? AND s.club_id = l.club_id) AS gp,
        (SELECT SUM(sec) FROM player_season_stats s WHERE s.player_id = l.player_id AND s.season = ? AND s.club_id = l.club_id) AS sec,
@@ -556,3 +568,51 @@ export function assistantReport(db: Db, clubId: number) {
 
 void ATTR_KEYS;
 void mixSeed;
+
+/* ───────────── v0.31: opción de compra ───────────── */
+const fmtEur = (x: number) => (x >= 1e6 ? `${(x / 1e6).toLocaleString('es-ES', { maximumFractionDigits: 2 })} M€` : `${Math.round(x / 1000).toLocaleString('es-ES')} mil €`);
+/**
+ * Precio de la opción: lo que su club pediría hoy por él × 1,15 (redondeado a 25.000 €), como mínimo 50.000 €. Se fija
+ * al cederlo y no cambia aunque mejore.
+ */
+export function optionFee(db: Db, playerId: number): number {
+  const w = sellerWants(db, playerId).wanted;
+  return Math.max(50_000, Math.round((w * 1.15) / 25_000) * 25_000);
+}
+/** La IA compra si ha jugado 18 minutos o más por partido, es de sus 8 mejores y le cabe en la caja. */
+function aiWantsOption(db: Db, playerId: number, clubId: number, season: number, fee: number): boolean {
+  const s = db.rows<{ sec: number | null; gp: number | null }>('SELECT SUM(sec) AS sec, SUM(gp) AS gp FROM player_season_stats WHERE player_id = ? AND season = ? AND club_id = ?', [playerId, season, clubId])[0];
+  const mpg = s?.gp ? Number(s.sec ?? 0) / Number(s.gp) / 60 : 0;
+  const rank = roster(db, clubId, season).findIndex((x) => x.id === playerId);
+  const cash = db.rows<{ cash: number; budget: number }>('SELECT cash, budget FROM club WHERE id = ?', [clubId])[0];
+  const until = db.rows<{ until: number }>('SELECT until FROM contract WHERE player_id = ?', [playerId])[0]?.until ?? 0;
+  if (until <= season) return false; // acaba contrato: no se paga por él
+  return mpg >= 18 && rank >= 0 && rank < 8 && !!cash && (cash.cash >= fee || cash.budget * 0.15 >= fee);
+}
+/** Pasa al jugador al club que lo tenía cedido: paga la opción y su contrato sigue igual con el club nuevo. */
+function buyOut(db: Db, playerId: number, ownerId: number, clubId: number, fee: number) {
+  const u = getUniverse(db)!;
+  cashReason(db, 'Opción de compra');
+  db.exec('UPDATE club SET cash = cash - ? WHERE id = ?', [fee, clubId]);
+  cashReason(db, 'Opción de compra');
+  db.exec('UPDATE club SET cash = cash + ? WHERE id = ?', [fee, ownerId]);
+  db.exec('UPDATE contract SET club_id = ? WHERE player_id = ?', [clubId, playerId]);
+  db.exec('UPDATE player SET club_id = ? WHERE id = ?', [clubId, playerId]);
+  db.exec('DELETE FROM loan WHERE player_id = ?', [playerId]);
+  db.exec("INSERT INTO transfer (season, day, player_id, from_club, to_club, fee, salary, until, kind) VALUES (?,?,?,?,?,?,NULL,NULL,'traspaso')", [u.game_season, u.game_day, playerId, ownerId, clubId, fee]);
+}
+/** Ejercer tú la opción de compra de un cedido en tu club (cualquier día hasta que empiece la temporada siguiente). */
+export function exerciseOption(db: Db, playerId: number): MarketResult {
+  const u = getUniverse(db)!;
+  const l = db.rows<{ owner_id: number; club_id: number; option_fee: number | null; name: string }>('SELECT l.owner_id, l.club_id, l.option_fee, p.name FROM loan l JOIN player p ON p.id = l.player_id WHERE l.player_id = ?', [playerId])[0];
+  if (!l || l.club_id !== u.user_club_id) return { ok: false, message: 'No está cedido en tu club.' };
+  if (!l.option_fee) return { ok: false, message: 'Esta cesión no tiene opción de compra.' };
+  const cash = db.rows<{ cash: number }>('SELECT cash FROM club WHERE id = ?', [u.user_club_id])[0]!.cash;
+  if (cash < l.option_fee) return { ok: false, message: `No tienes caja: la opción cuesta ${fmtEur(l.option_fee)} y tienes ${fmtEur(Math.max(0, cash))}.` };
+  transaction(db, () => {
+    buyOut(db, playerId, l.owner_id, l.club_id, l.option_fee!);
+    addNews(db, 'fichaje', `Ejerces la opción de compra de ${l.name} por ${fmtEur(l.option_fee!)}: ya es jugador tuyo, con el mismo contrato.`, u.user_club_id, playerId, { type: 'player', id: playerId });
+    bumpRevision(db);
+  });
+  return { ok: true, message: `${l.name} ya es tuyo (${fmtEur(l.option_fee)}).` };
+}

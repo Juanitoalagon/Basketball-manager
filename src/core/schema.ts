@@ -5,7 +5,7 @@ import { ATTR_KEYS } from './attributes';
  * Regla: nunca se edita una migración ya publicada; se añade otra al final.
  */
 
-export const APP_VERSION = '0.26.1';
+export const APP_VERSION = '0.31.0';
 export const FORMAT_VERSION = 1;
 /** Hasta la fase 3 no hay motor real: los partidos de prueba son sintéticos. */
 export const ENGINE_VERSION = '0.1';
@@ -503,6 +503,39 @@ MIGRATIONS.push({
   `,
 });
 
+MIGRATIONS.push({
+  version: 20,
+  name: 'movimientos de caja',
+  sql: `
+    CREATE TABLE IF NOT EXISTS cash_log (
+      id INTEGER PRIMARY KEY, season INTEGER NOT NULL, day INTEGER NOT NULL, delta INTEGER NOT NULL, cash_after INTEGER NOT NULL, reason TEXT
+    );
+    CREATE TRIGGER IF NOT EXISTS cash_log_t AFTER UPDATE OF cash ON club
+    WHEN NEW.id = (SELECT user_club_id FROM universe LIMIT 1) AND NEW.cash <> OLD.cash
+    BEGIN
+      INSERT INTO cash_log (season, day, delta, cash_after, reason)
+      VALUES ((SELECT game_season FROM universe LIMIT 1), (SELECT game_day FROM universe LIMIT 1), NEW.cash - OLD.cash, NEW.cash, (SELECT value FROM settings WHERE key = 'cash.reason'));
+      DELETE FROM settings WHERE key = 'cash.reason';
+    END;
+    -- v0.27: MVP de cada partido y jugador del mes.
+    CREATE TABLE IF NOT EXISTS game_mvp (game_id INTEGER PRIMARY KEY, player_id INTEGER NOT NULL, club_id INTEGER NOT NULL, value REAL);
+    CREATE INDEX IF NOT EXISTS game_mvp_player ON game_mvp(player_id);
+    CREATE TABLE IF NOT EXISTS month_award (
+      season INTEGER NOT NULL, competition_id INTEGER NOT NULL, month TEXT NOT NULL, player_id INTEGER NOT NULL, club_id INTEGER, value REAL,
+      PRIMARY KEY (season, competition_id, month)
+    ) WITHOUT ROWID;
+    -- v0.27: segundos en cada puesto (para ver el reparto de minutos por posición).
+    ALTER TABLE player_onoff ADD COLUMN pos_sec TEXT;
+  `,
+});
+
+/** v0.31: cesiones con opción de compra (precio fijado al cederlo; NULL = sin opción). */
+MIGRATIONS.push({
+  version: 21,
+  name: 'opción de compra en las cesiones',
+  sql: `ALTER TABLE loan ADD COLUMN option_fee INTEGER;`,
+});
+
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.version;
 
 export function schemaVersion(db: Db): number {
@@ -537,13 +570,17 @@ export const TABLES = [
   'game_team_box', 'game_player_box', 'game_shots', 'game_pbp', 'playoff_series', 'season_result',
   'player_season_stats', 'shot_zone_stats', 'import_batch', 'lineup', 'tactics', 'real_game_line', 'real_prediction', 'contract', 'transfer', 'news', 'club_season_finance', 'comp_group',
   'player_tendency', 'negotiation', 'market_offer', 'award', 'watch', 'scouted', 'player_training', 'loan', 'objective',
-  'promise', 'lineup_unit', 'tactic_preset', 'draft_pick', 'hall_of_fame', 'retired_number', 'precontract', 'player_actions', 'player_action_stats', 'player_onoff',
+  'promise', 'lineup_unit', 'tactic_preset', 'draft_pick', 'hall_of_fame', 'retired_number', 'precontract', 'player_actions', 'player_action_stats', 'player_onoff', 'cash_log', 'game_mvp', 'month_award',
 ] as const;
 /** Tablas de la partida (todas menos ajustes y migraciones): se vacían al crear un universo. */
-export const GAME_TABLES = ['player_onoff', 'player_actions', 'player_action_stats', 'precontract', 'draft_pick', 'hall_of_fame', 'retired_number', 'promise', 'lineup_unit', 'tactic_preset', 'player_training', 'loan', 'objective', 'player_tendency', 'negotiation', 'market_offer', 'award', 'watch', 'scouted', 'comp_group', 'lineup', 'tactics', 'real_game_line', 'real_prediction', 'contract', 'transfer', 'news', 'club_season_finance', 'shot_zone_stats', 'player_season_stats', 'season_result', 'playoff_series', 'game_pbp', 'game_shots', 'game_player_box', 'game_team_box', 'game', 'season', 'player_attributes', 'player', 'club', 'competition', 'universe', 'import_batch'];
+export const GAME_TABLES = ['game_mvp', 'month_award', 'cash_log', 'player_onoff', 'player_actions', 'player_action_stats', 'precontract', 'draft_pick', 'hall_of_fame', 'retired_number', 'promise', 'lineup_unit', 'tactic_preset', 'player_training', 'loan', 'objective', 'player_tendency', 'negotiation', 'market_offer', 'award', 'watch', 'scouted', 'comp_group', 'lineup', 'tactics', 'real_game_line', 'real_prediction', 'contract', 'transfer', 'news', 'club_season_finance', 'shot_zone_stats', 'player_season_stats', 'season_result', 'playoff_series', 'game_pbp', 'game_shots', 'game_player_box', 'game_team_box', 'game', 'season', 'player_attributes', 'player', 'club', 'competition', 'universe', 'import_batch'];
 
 export function getSetting(db: Db, key: string): string | null {
   return db.rows<{ value: string }>('SELECT value FROM settings WHERE key = ?', [key])[0]?.value ?? null;
+}
+/** v0.27: motivo del próximo movimiento de la caja de tu club (lo apunta el disparador de cash_log). */
+export function cashReason(db: Db, reason: string): void {
+  db.exec("INSERT INTO settings(key, value) VALUES ('cash.reason', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", [reason]);
 }
 export function setSetting(db: Db, key: string, value: string): void {
   db.exec('INSERT INTO settings(key, value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', [

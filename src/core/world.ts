@@ -15,15 +15,16 @@ import { ATTRS, type AttrKey, type Attrs, POSITIONS, generatePlayer, overall, ty
 import { generateRoster } from './generate';
 import { CLUB_COLORS, COMP_INFO, CUPO_RULES, FOREIGN_CLUBS, type Cupo, cupoOf, makeName, pickNationality } from './names';
 import { Rng, mixSeed } from './rng';
-import { type Db, bumpRevision, getSetting, setSetting, transaction } from './schema';
+import { type Db, bumpRevision, getSetting, setSetting, transaction, cashReason } from './schema';
 import { COMP, getUniverse, insertPlayer, refreshAiTactics, freeNumber, roundRobin, scheduleKnockout, standings, type StandingRow } from './season';
 import { MIN_SALARY, rookieSalaryOf, addFreeAgents, addNews, askSalary, payroll, type MarketResult } from './market';
 import { aiMarketDay, windowState } from './transfers';
-import { agentOffersDay } from './agents';
+import { agentOffersDay, agentPitchDay } from './agents';
 import { aiLoans, assistantReport, updateChemistry } from './club';
 import { euroV3, nextKoDay, seasonCalendar } from './calendar';
 import { BCL_P1_ROUNDS, afterDayEuroV3, phase2Groups, scheduleEuropeV3, tableOf } from './europe';
 import { NCAA, gleagueMoves, setupLeagues } from './leagues';
+import { copaHost } from './cups';
 
 export const EURO = [4, 5, 6] as const;
 const EUROLEAGUE_LICENSES = ['RMA', 'FCB', 'BAS', 'VBC'];
@@ -247,7 +248,9 @@ export function afterDay(db: Db, season: number, day: number, seed: number, stag
     if (t.length >= 8) {
       createSeries(db, season, 3, [[t[0]!, 1, t[7]!, 8], [t[3]!, 4, t[4]!, 5], [t[1]!, 2, t[6]!, 7], [t[2]!, 3, t[5]!, 6]]);
       scheduleKnockout(db, season, 3, cal.copa.find((d) => d > day) ?? day + 1, seed);
-      ev.push(`Copa del Rey: ${t.slice(0, 8).map((r) => r.short).join(', ')} se clasifican para los cuartos.`);
+      const host = copaHost(db, season, seed);
+      ev.push(`Copa del Rey: ${t.slice(0, 8).map((r) => r.short).join(', ')} se clasifican para los cuartos.${host ? ` Se juega en ${host.city} (sede: ${host.name}).` : ''}`);
+      if (host) { cashReason(db, 'Sede de la Copa del Rey'); db.exec('UPDATE club SET cash = cash + 250000 WHERE id = ?', [host.id]); }
     }
   }
   if (stagesPlayed.has('copa')) ev.push(...scheduleKnockout(db, season, 3, nextKoDay(season, 3, day), seed, day).events);
@@ -277,6 +280,7 @@ export function afterDay(db: Db, season: number, day: number, seed: number, stag
   if (day === cal.league[17]) db.exec('DELETE FROM negotiation WHERE season = ?', [season]);
   ev.push(...aiMarketDay(db, seed));
   ev.push(...agentOffersDay(db, seed));
+  ev.push(...agentPitchDay(db, seed));
   return ev;
 }
 
@@ -469,6 +473,7 @@ export function upgradeAcademy(db: Db, clubId: number): MarketResult {
   const cost = academyCost(lv);
   if (c.cash < cost) return { ok: false, message: `Hace falta ${Math.round(cost / 1000)} mil € de caja.` };
   transaction(db, () => {
+    cashReason(db, 'Cantera');
     db.exec('UPDATE club SET cash = cash - ?, academy = ? WHERE id = ?', [cost, lv + 1, clubId]);
     bumpRevision(db);
   });
@@ -483,6 +488,7 @@ export function upgradeClub(db: Db, clubId: number, what: 'facilities' | 'scouti
   const cost = upgradeCost(what, level);
   if (c.cash < cost) return { ok: false, message: `Hace falta ${Math.round(cost / 1000)} mil € de caja.` };
   transaction(db, () => {
+    cashReason(db, 'Instalaciones');
     db.exec(`UPDATE club SET cash = cash - ?, ${what} = ${what} + 1 WHERE id = ?`, [cost, clubId]);
     bumpRevision(db);
   });
@@ -519,8 +525,8 @@ export function setTraining(db: Db, clubId: number, t: Training) {
 
 /**
  * Efecto del entrenamiento y las instalaciones en la evolución anual:
- *  - con foco: +1,5 (≤ 24 años), +0,8 (25-29) o +0,3 (30+) en los atributos del foco;
- *  - equilibrado: +0,4 en todos los ofensivos, defensivos y físicos;
+ *  - con foco: +6 (≤ 24 años), +3,5 (25-29) o +1,2 (30+) al año en los atributos del foco (v0.29; antes 1,5 / 0,8 / 0,3);
+ *  - equilibrado: +1,6 (≤ 24), +0,93 o +0,32 en todos los ofensivos, defensivos y físicos;
  *  - todo × intensidad (0,7 / 1 / 1,4) × (1 + 0,15 · (instalaciones − 3)).
  */
 /**
@@ -534,7 +540,8 @@ export function focusAttrs(t: Training, tactics?: Tactics): { main: AttrKey[]; r
   return { main: FOCUS_ATTRS[t.focus as keyof typeof FOCUS_ATTRS] ?? [], rest: 0 };
 }
 export function trainingBonus(a: Attrs, age: number, t: Training, facilities: number, rng: Rng, staff = 1, tactics?: Tactics, share = 1): Attrs {
-  const base = age <= 24 ? 1.5 : age <= 29 ? 0.8 : 0.3;
+  // v0.29: el entrenamiento se nota de verdad en una temporada (antes 1,5 / 0,8 / 0,3, casi nada).
+  const base = age <= 24 ? 6 : age <= 29 ? 3.5 : 1.2;
   // v0.19: share = la parte del año que toca (verano 0,4; cada semana de temporada 0,6 / 32).
   const k = INTENSITY[t.intensity].dev * (1 + 0.15 * (facilities - 3)) * staff * share;
   const out = { ...a };

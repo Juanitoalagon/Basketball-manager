@@ -3,13 +3,14 @@
  * Todo sale de las estadísticas simuladas; las fórmulas están en FORMULAS.md.
  */
 import { TRAIT_INFO, parseTraits } from './personality';
-import { type Db, bumpRevision, transaction } from './schema';
+import { type Db, bumpRevision, transaction, cashReason } from './schema';
 import { COMP, getUniverse } from './season';
 import { playerLines, type PlayerLine } from './queries';
 import { addNews, type MarketResult } from './market';
 import { Rng, mixSeed } from './rng';
 import { scoutNoise } from './world';
 import { BOX_FIELDS } from './engine';
+import { dateOfDay } from './calendar';
 
 export const AWARD_LABEL: Record<string, string> = {
   mvp: 'MVP de la temporada',
@@ -18,9 +19,10 @@ export const AWARD_LABEL: Record<string, string> = {
   sexto: 'Mejor sexto hombre',
   mejorado: 'Jugador más mejorado',
   quinteto: 'Quinteto ideal',
+  quinteto2: 'Segundo quinteto',
   mvp_final: 'MVP de la final',
 };
-export const AWARD_ORDER = ['mvp', 'quinteto', 'joven', 'defensor', 'sexto', 'mejorado', 'mvp_final'];
+export const AWARD_ORDER = ['mvp', 'quinteto', 'quinteto2', 'joven', 'defensor', 'sexto', 'mejorado', 'mvp_final'];
 
 const pg = (l: PlayerLine, k: keyof PlayerLine) => (l.gp ? Number(l[k]) / l.gp : 0);
 /** Puntuación de MVP: victorias añadidas más un poco por el rendimiento por partido y las victorias del equipo. */
@@ -41,14 +43,15 @@ function teamWins(db: Db, season: number, comp: number): Map<number, number> {
 
 /** Calcula y guarda los premios de una temporada terminada. Devuelve noticias. */
 export function computeAwards(db: Db, season: number): string[] {
-  if (db.rows<{ n: number }>('SELECT COUNT(*) AS n FROM award WHERE season = ?', [season])[0]!.n) return [];
+  if (db.rows<{ n: number }>("SELECT COUNT(*) AS n FROM award WHERE season = ? AND award = 'mvp'", [season])[0]!.n) return [];
   const u = getUniverse(db)!;
   const news: string[] = [];
   const put = (comp: number, award: string, rank: number, l: { id: number; club_id: number }, value: number) =>
     db.exec('INSERT OR REPLACE INTO award VALUES (?,?,?,?,?,?,?)', [season, comp, award, rank, l.id, l.club_id, Math.round(value * 100) / 100]);
 
-  for (const comp of [COMP.ACB, COMP.FEB]) {
-    const lines = playerLines(db, season, comp, 'regular');
+  // v0.27: también la Euroliga, la EuroCup y la NBA Europe (fase de grupos).
+  for (const comp of [COMP.ACB, COMP.FEB, 4, 5, 14]) {
+    const lines = playerLines(db, season, comp, comp <= 2 ? 'regular' : 'grupos');
     if (!lines.length) continue;
     const maxGp = Math.max(...lines.map((l) => l.gp));
     const qual = lines.filter((l) => l.gp >= maxGp * 0.5 && l.sec >= 600 * 0.5 * maxGp);
@@ -75,6 +78,14 @@ export function computeAwards(db: Db, season: number): string[] {
       if (pick) team.push(pick);
     }
     team.forEach((l, i) => put(comp, 'quinteto', i + 1, l, mvpScore(l, wins.get(l.club_id) ?? 0)));
+    // v0.27: segundo quinteto, con los mismos huecos y sin repetir.
+    const team2: PlayerLine[] = [];
+    for (const allowed of slots) {
+      const pick = byMvp.find((l) => !team.includes(l) && !team2.includes(l) && allowed.includes(l.pos1));
+      if (pick) team2.push(pick);
+    }
+    team2.forEach((l, i) => put(comp, 'quinteto2', i + 1, l, mvpScore(l, wins.get(l.club_id) ?? 0)));
+    if (comp > 2) continue;
     const mvp = byMvp[0];
     if (mvp) news.push(`${mvp.name} (${mvp.club}) es el MVP de la ${comp === COMP.ACB ? 'Liga ACB' : 'Primera FEB'}.`);
   }
@@ -97,7 +108,7 @@ export function computeAwards(db: Db, season: number): string[] {
 
   // Noticias de los premios de tu club.
   for (const a of db.rows<{ award: string; rank: number; competition_id: number; name: string }>(
-    'SELECT a.award, a.rank, a.competition_id, p.name FROM award a JOIN player p ON p.id = a.player_id WHERE a.season = ? AND a.club_id = ? AND (a.rank = 1 OR a.award = \'quinteto\')',
+    "SELECT a.award, a.rank, a.competition_id, p.name FROM award a JOIN player p ON p.id = a.player_id WHERE a.season = ? AND a.club_id = ? AND (a.rank = 1 OR a.award IN ('quinteto', 'quinteto2'))",
     [season, u.user_club_id],
   )) {
     news.push(`${a.name}: ${AWARD_LABEL[a.award]}${a.award === 'quinteto' ? '' : ''}.`);
@@ -113,6 +124,55 @@ export function awardsView(db: Db, season: number) {
     [season],
   );
 }
+/** v0.27: jugadores del mes de una temporada. */
+export function monthAwards(db: Db, season: number) {
+  return db.rows<{ competition_id: number; month: string; player_id: number; name: string; club: string | null; club_id: number | null; value: number }>(
+    'SELECT m.competition_id, m.month, m.player_id, p.name, c.short AS club, m.club_id, m.value FROM month_award m JOIN player p ON p.id = m.player_id LEFT JOIN club c ON c.id = m.club_id WHERE m.season = ? ORDER BY m.competition_id, m.month',
+    [season],
+  );
+}
+const PIR_B = '(b.pts + b.orb + b.drb + b.ast + b.stl + b.blk + b.fd - (b.fga2 + b.fga3 - b.fgm2 - b.fgm3) - (b.fta - b.ftm) - b.tov - b.pf - b.blka)';
+/**
+ * v0.27: MVP del partido: el de más valoración del ganador (+ un poco por los puntos). Solo partidos del motor completo.
+ */
+export function gameMvp(db: Db, gameId: number): void {
+  const g = db.rows<{ home_id: number; away_id: number; home_pts: number; away_pts: number }>('SELECT home_id, away_id, home_pts, away_pts FROM game WHERE id = ?', [gameId])[0];
+  if (!g) return;
+  const win = g.home_pts > g.away_pts ? g.home_id : g.away_id;
+  const best = db.rows<{ player_id: number; v: number }>(`SELECT b.player_id, ${PIR_B} + 0.1 * b.pts AS v FROM game_player_box b WHERE b.game_id = ? AND b.club_id = ? ORDER BY v DESC LIMIT 1`, [gameId, win])[0];
+  if (best) db.exec('INSERT OR REPLACE INTO game_mvp (game_id, player_id, club_id, value) VALUES (?,?,?,?)', [gameId, best.player_id, win, Math.round(best.v * 10) / 10]);
+}
+/**
+ * v0.27: jugador del mes en la ACB, la Primera FEB, la Euroliga y la NBA Europe: suma de valoración de sus partidos
+ * de ese mes (+2 por victoria), con 3 partidos o más. Se entrega al cambiar de mes.
+ */
+export function monthlyAwards(db: Db, season: number, month: string, userClub: number | null): string[] {
+  const out: string[] = [];
+  const days = db.rows<{ day: number; date: string | null }>('SELECT DISTINCT day, MIN(date) AS date FROM game WHERE season = ? GROUP BY day', [season])
+    .filter((d) => (d.date ?? dateOfDay(season, d.day) ?? '').slice(0, 7) === month).map((d) => d.day);
+  if (!days.length) return out;
+  for (const comp of [1, 2, 4, 14]) {
+    if (db.rows('SELECT 1 FROM month_award WHERE season = ? AND competition_id = ? AND month = ?', [season, comp, month]).length) continue;
+    const best = db.rows<{ player_id: number; club_id: number; v: number; n: number; name: string; club: string }>(
+      `SELECT b.player_id, b.club_id, SUM(${PIR_B} + CASE WHEN (g.home_id = b.club_id AND g.home_pts > g.away_pts) OR (g.away_id = b.club_id AND g.away_pts > g.home_pts) THEN 2 ELSE 0 END) AS v,
+         COUNT(*) AS n, p.name, c.name AS club
+       FROM game_player_box b JOIN game g ON g.id = b.game_id JOIN player p ON p.id = b.player_id JOIN club c ON c.id = b.club_id
+       WHERE g.season = ? AND g.competition_id = ? AND g.status = 'jugado' AND g.day IN (${days.join(',')})
+       GROUP BY b.player_id, b.club_id HAVING COUNT(*) >= 3 ORDER BY v DESC LIMIT 1`,
+      [season, comp],
+    )[0];
+    if (!best) continue;
+    db.exec('INSERT OR REPLACE INTO month_award (season, competition_id, month, player_id, club_id, value) VALUES (?,?,?,?,?,?)', [season, comp, month, best.player_id, best.club_id, Math.round(best.v)]);
+    if (best.club_id === userClub) {
+      const txt = `🏅 ${best.name} es el jugador del mes en la ${COMP_NAME[comp] ?? 'competición'} (${MONTHS[Number(month.slice(5, 7)) - 1]}).`;
+      addNews(db, 'premio', txt, userClub, best.player_id, { type: 'player', id: best.player_id });
+      out.push(txt);
+    }
+  }
+  return out;
+}
+const COMP_NAME: Record<number, string> = { 1: 'Liga ACB', 2: 'Primera FEB', 4: 'Euroliga', 14: 'NBA Europe' };
+const MONTHS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 export function awardSeasons(db: Db): number[] {
   return db.rows<{ season: number }>('SELECT DISTINCT season FROM award ORDER BY season DESC').map((r) => r.season);
 }
@@ -149,7 +209,7 @@ export function records(db: Db) {
       pts: game('b.pts'), reb: game('b.orb + b.drb'), ast: game('b.ast'), stl: game('b.stl'), blk: game('b.blk'), t3: game('b.fgm3'), val: game(PIR_SQL),
     },
     season: { pts: seasonAvg('SUM(s.pts)'), reb: seasonAvg('SUM(s.orb + s.drb)'), ast: seasonAvg('SUM(s.ast)'), val: seasonAvg('SUM(' + PIR_SQL.replaceAll('b.', 's.') + ')') },
-    career: { pts: career('SUM(s.pts)'), reb: career('SUM(s.orb + s.drb)'), ast: career('SUM(s.ast)'), gp: career('SUM(s.gp)'), t3: career('SUM(s.fgm3)'), dd: tens(2), td: tens(3) },
+    career: { pts: career('SUM(s.pts)'), reb: career('SUM(s.orb + s.drb)'), ast: career('SUM(s.ast)'), stl: career('SUM(s.stl)'), blk: career('SUM(s.blk)'), gp: career('SUM(s.gp)'), t3: career('SUM(s.fgm3)'), dd: tens(2), td: tens(3) },
   };
 }
 void BOX_FIELDS;
@@ -238,6 +298,7 @@ export function scoutPlayer(db: Db, playerId: number, clubId: number): MarketRes
   const noise = Math.min(2, scoutNoise(c.scouting) / 3);
   const est = Math.max(p.ovr, Math.round(p.potential + (rng.next() + rng.next() - 1) * noise));
   transaction(db, () => {
+    cashReason(db, 'Ojeador');
     db.exec('UPDATE club SET cash = cash - ? WHERE id = ?', [SCOUT_COST, clubId]);
     db.exec('UPDATE player SET potential_est = ?, traits_known = MAX(traits_known, 1) WHERE id = ?', [est, playerId]);
     db.exec('INSERT OR REPLACE INTO scouted (player_id, season, potential) VALUES (?,?,?)', [playerId, u.game_season, est]);
@@ -262,6 +323,7 @@ export function signYouth(db: Db, playerId: number, clubId: number): MarketResul
   const cash = db.rows<{ cash: number }>('SELECT cash FROM club WHERE id = ?', [clubId])[0]!.cash;
   if (cash < fee) return { ok: false, message: `La compensación es de ${Math.round(fee / 1000)} mil € y no tienes caja suficiente.` };
   transaction(db, () => {
+    cashReason(db, 'Compensación por un juvenil');
     db.exec('UPDATE club SET cash = cash - ? WHERE id = ?', [fee, clubId]);
     db.exec('UPDATE club SET cash = cash + ? WHERE id = ?', [fee, p.youth]);
     db.exec('UPDATE player SET youth = ? WHERE id = ?', [clubId, playerId]);
