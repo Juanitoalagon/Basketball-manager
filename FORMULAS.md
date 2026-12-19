@@ -781,3 +781,107 @@ Código: `src/core/advisor.ts`. Necesidades (puestos y perfiles frente a tu liga
 - **La IA cede**: con el mercado abierto, cada 6 días, un joven (23 o menos, media 55 o más) que no está entre los 8 mejores de una plantilla de 13 o más se va cedido con un 30 % de probabilidad a un club donde jugaría 15 minutos o más (máximo 3 cada vez).
 - **G League**: 30 equipos (nombres públicos, plantillas inventadas), uno afiliado a cada franquicia NBA. Jugadores de 20 a 27 años, nivel 58 + fuerza ± azar. Sueldo 50.000 + 6.000 por punto de media sobre 50. Cláusula de salida 80.000 + 18.000 por punto sobre 52 + 9.000 por punto de margen de crecimiento. Temporada de 24 jornadas (simulación rápida), playoffs de 8 (partido único, partido único y final al mejor de 3). Cada 6 días, la franquicia NBA con menos de 12 sanos (o de 13 en total) sube al mejor de su afiliado (cobra el mínimo NBA, 600.000 €); con más de 15, baja al más joven (25 o menos) de los que no entran en sus 12 primeros. En verano cada equipo vuelve a 12 con universitarios sin draft o agentes libres jóvenes (23 o menos, potencial 62 o más) o con jugadores nuevos.
 - **Mercado real (diciembre de 2026)**: Dain Dainja (Barça), Max Shulga (cedido del Real Madrid al Tenerife), Nemanja Nedovic (Unicaja, indicado por el usuario), Jordan Sakho (Río Breogán), Maksim Salash (Obradoiro) y Jonathan Kasibabu (deja el Breogán). No se toca a tu club. Medias estimadas; fuentes en la ficha.
+
+## Versión 0.27
+
+- **Intercambios** (`transfers.ts`): el dinero se mide igual que una compra directa. Precio directo = lo que pide el club ahora (con tope en la cláusula). Lo que das en jugadores cuenta como parte = min(1, valor de lo que das ÷ valor de lo que pides); te piden el precio directo y lo que ofreces vale precio directo × parte + el dinero que pongas. Un intercambio nunca cuesta más que comprar al jugador.
+- **Agentes**: si hay jugadores interesados pero ninguno cabe en tu margen salarial de la temporada que viene, te llega una noticia (una vez por temporada) explicándolo.
+- **Entrenamiento**: lo que mejora cada jugador de tu club se apunta por semana y se ve en Entrenamiento individual (atributos y media).
+- **Medias por rendimiento** (`training.ts`, cada 4 semanas): con 150 minutos o más jugados en la temporada, ratio = valoración por minuto ÷ la esperada para su media. Objetivo del año = round(6 × (ratio − 1)) ± 0,4 según la edad (jóvenes hacia arriba, veteranos hacia abajo), entre −3 y +3. Cada revisión mueve la media 1 punto hacia el objetivo (lo acumulado se guarda por temporada); si supera su potencial, el potencial sube. Noticia 📈/📉 para los tuyos.
+- **Cuerpo técnico**: si bajas un nivel que has subido esta temporada, te devuelven lo que pagaste por subirlo.
+- **Caja**: cada movimiento de dinero de tu club se apunta con su motivo (taquilla, sueldos, traspasos, cantera, obras, premios…) y en Finanzas ves los últimos y el total por motivo.
+- **Pabellón**: obras = base × 0,05 × nivel (antes 0,08) y cada nivel de pabellón por encima de 3 da +5 % de demanda. En modo manual, el director deportivo te propone las obras que se pagan en 8 temporadas o menos.
+- **Tapones y robos** (`engine.ts`): tasa de tapón en el aro 0,083 y en la pintura 0,069; quien tapona se elige con peso (protección del aro ÷ 50)^6 × e^(0,05 × tapón), y quien roba con exponente 4: los especialistas acumulan muchos más.
+- **Premios**: MVP del partido = mejor valoración + 0,1 × puntos del equipo ganador. Jugador del mes (ACB, Euroliga, Eurocup y NBA Europe) con 3 partidos o más: valoración media + 2 por victoria. Primer y segundo quinteto en ACB, Euroliga, Eurocup, Champions y NBA Europe. Todo queda en el historial del club y en la ficha.
+- **Leyendas**: la línea muestra temporadas · partidos · títulos · premios individuales (sin la puntuación). Cada premio individual con el club suma 2.
+- **Récords del equipo**: mayor victoria, peor derrota, más y menos puntos, más puntos recibidos, más asistencias, rebotes y triples en un partido. No dan puntos de leyenda. El público de cada partido no se guarda, así que no hay récords de asistencia.
+- **Rotaciones**: «Minutos de los suplentes» en Táctica: normal; «fácil» reparte más (coste ×1,5) contra rivales 3 puntos de media peores; «siempre» reparte más en todos. En playoffs y eliminatorias se aprieta la rotación (×0,75). Emparejamientos: un buen defensor suma hasta +3 de valor si el máximo anotador rival (10+ puntos) está en pista. Racha: tope de +7 al jugador caliente.
+- **Minutos por puesto**: se guardan los segundos de cada jugador en cada puesto (en partidos con el motor completo) y en Rotación se ve la tabla.
+- **Copas** (`cups.ts`): Supercopa Endesa (20 de septiembre, 4 equipos: campeón de la ACB, campeón de Copa, anfitrión y el mejor de la clasificación anterior), copas de Francia, Italia, Alemania, Turquía y Grecia (febrero, 8 equipos; Alemania 4) y Copa de la NBA (13 de diciembre, 8). Simulación rápida a partido único. La sede cambia: se elige por afición y prestigio, sin repetir en 4 temporadas; el anfitrión cobra 250.000 €. La Copa del Rey también tiene sede rotatoria.
+- **Mercado real (mediados de diciembre de 2026)**: Elias Valtonen (Andorra, indicado por el usuario), Mike Tobey (Unicaja) y Sekou Doumbouya (deja el Burgos). Solo en partidas que siguen en 2026-27; no se toca a tu club.
+- **Joksimovic**: media del paquete 68 (antes 55) y potencial 90 como mínimo; en partidas empezadas sube a 68 si estaba por debajo.
+- **NCAA**: 24 universidades (se añaden Illinois, BYU, Arkansas, Alabama, USC, Utah, Davidson y Florida); juega 30 jornadas. Promesas del draft de 2027 (big board de hoopsimulator, 26-11-2026) en su universidad: media = 67 − 0,25 × (puesto − 1) + 0,5 por año por encima de 19; potencial = 92 − 0,4 × (puesto − 1). Españoles: Folgueiras (Louisville), Almansa (Gonzaga), Platteeuw (Davidson) y Langarita (Utah) con medias estimadas. Si el jugador ya existe, no se toca.
+
+## Versión 0.28
+
+- **Ranking de clubes** (`ranking.ts`, Competición › General): Europa, EE. UU. (NBA) y mundial. Puntos = plantilla + resultados de las últimas 4 temporadas (pesan 1; 0,75; 0,5 y 0,25; la temporada en curso cuenta entera a partir de 10 partidos de liga):
+  - Plantilla: 0,2 × (media de los 8 mejores − 55)².
+  - Liga regular: 50 × % de victorias × nivel de la liga. Playoffs: 2 × nivel por victoria.
+  - Europa: 2,5 por victoria en EuroLeague o NBA Europe, 1,5 en EuroCup, 1,1 en la Champions.
+  - Títulos (campeón / finalista): liga 25 / 10 × nivel; EuroLeague y NBA Europe 40 / 15; EuroCup 20 / 8; Champions 14 / 6; Copa del Rey y copas de otras ligas 10 / 4 × nivel; Supercopa 5 / 2; Copa de la NBA 8 / 3.
+  - Nivel de una liga = (media de los 8 mejores de sus clubes − 55) ÷ 15, entre 0,2 y 2 (en las pruebas: NBA 1,58; ACB 1; Turquía 0,75; Italia 0,67; Francia y Grecia 0,66; Alemania 0,59; Primera FEB 0,33). Sin NCAA ni G League.
+- **Resumen de las ligas**: los 4 primeros de cada liga principal (y tu club si está más abajo); en la EuroCup y la Champions, el líder de cada grupo.
+- **Peticiones de traspaso de la IA**: un jugador de un club de la IA (ligas con el motor completo) con la moral por debajo de 40 durante 6 partidos pide el traspaso y su club lo pone en la lista de transferibles. Si vuelve a estar bien (moral 55 o más y se le pasa el enfado), retira la petición. En las pruebas, unos 6 en el primer mes.
+- **Transferibles**: su club pide un 20 % menos y deja de ser intocable (sin el ×1,3 de los tres mejores). Quien ha pedido salir sufre la mitad al bajar de nivel (si pedía un 20 % más por bajar, ahora un 10 %). En Jugadores hay una pestaña «📋 Transferibles» y en Mercado › A quién ficharía, el filtro «Solo los que piden el traspaso o son transferibles».
+- **Agentes que te ofrecen jugadores ya**: con el mercado abierto, cada 15 días o más (25 % de probabilidad), el agente de un jugador que te mejora (puntuación del buscador 2 o más), quiere venir y te cabe en el presupuesto te lo ofrece si es transferible o encaja mucho con tu estilo (68 o más). Primero los transferibles. Como mucho 3 por temporada; se apagan con los demás agentes.
+
+## Versión 0.29
+
+- **Entrenamiento que se nota** (`world.ts`, `club.ts`): con foco, +6 al año en los atributos del foco hasta los 24 años, +3,5 de 25 a 29 y +1,2 desde los 30 (antes 1,5 / 0,8 / 0,3). Equilibrado: +1,6 / +0,93 / +0,32 en todos los atributos ofensivos, defensivos y físicos. Todo × intensidad × instalaciones × cuerpo técnico. El 60 % se reparte por semanas durante la temporada y el 40 % en verano. Plan individual: el doble de puntos (14 / 12 / 8 / 5 / 2 según la edad). El potencial sigue siendo el techo. En las pruebas, un joven con margen sube unos 2 puntos de media solo con la parte de la temporada; con el verano, unos 3.
+- **Parte del cuerpo técnico**: cada 8 semanas, una noticia con los que más han mejorado entrenando.
+- **Agentes**: si el jugador interesado no te cabe en el dinero de la temporada que viene, el agente llama igualmente y te dice cuánto margen tendrías que liberar. Así sabes que hay mercado antes de hacer hueco.
+- **Mercado real**: Killian Hayes llega libre al Barça hasta el 30-6-2027 (FC Barcelona). Media estimada 70. Solo en partidas de 2026-27.
+
+## Versión 0.30
+
+- **Afición** (`organization.ts`, `fans.ts`): el ánimo (0-100) ya existía: sube con las victorias (+0,8), baja con las derrotas (−0,6) y con las entradas caras. Ahora pesa más en la gente que va al pabellón: ±0,3 de demanda entre 0 y 100 (antes ±0,2).
+- **Ídolos de la afición**: 3 temporadas o más en el club con partidos y 18 minutos o más por partido esta temporada o la anterior. Su tirón mediático sube 12 (más marketing) y cada partido en casa el ánimo sube 0,15 por ídolo (como mucho 3).
+- **Reacción de la grada** (solo tu club):
+  - Vender, cambiar o rescindir a un ídolo que seguía siendo importante: −10. Sin enfado si ya tenía un papel residual: pedía salir, jugaba menos de 12 minutos o no estaba entre los 8 mejores.
+  - Que se vaya un titular (24 minutos o más) con 2 temporadas o más: −4.
+  - Fichar a alguien mejor que el mejor de tu plantilla: +4. Que vuelva un ídolo: +3.
+- **Forma de la temporada en verano** (`season.ts`, `formCarry`):
+  - Las subidas por rendimiento se quedan en más de la mitad (+3 → +2, +2 → +1, +1 → +1). Si fueron de +2 o más, el potencial sube 1 (+2) o 2 (+3), hasta los 31 años.
+  - De las bajadas solo se queda un tercio (−3 → −1; −2 y −1 se recuperan del todo).
+  - Durante la temporada, una bajada es como mucho de −2 y nunca deja a nadie por debajo de 45 de media.
+- **Revisión de medias** con la valoración de la Liga Endesa 2026-27 tras 12 jornadas (Rincón del Manager, 18-12-2026). Recta de los 60 primeros: media ≈ 62,7 + 0,58 × valoración por partido.
+  - Suben: Jassel Pérez 67 → 72 (potencial 75), Zach Perrin 67 → 70 (potencial 76), Birutis 71 → 74, Hlinason 72 → 74, Verge Jr. 72 → 74, Brankovic 69 → 71 (potencial 74), Ongenda 64 → 66 y Oriola 63 → 65.
+  - Bajan: Tavares 82 → 80 y Kameron Taylor 76 → 74.
+  - Los de Madrid, Barça y Baskonia rinden algo menos en la ACB por las rotaciones largas de la Euroliga, así que no se tocan por eso. En partidas empezadas, solo si siguen en 2026-27.
+- **Bol Bol**: agente libre (sin equipo en la NBA), pívot de 2,21, media estimada 66 y potencial 68. Entra en cualquier partida si no estaba. Tacko Fall ya estaba en los 76ers.
+- **Agentes libres con pasado NBA o Euroliga** (`FREE_AGENTS_V030`, en cualquier partida si no estaban, con la edad que toque; medias estimadas):
+  - Bol Bol (sin equipo en la NBA; 66).
+  - Luka Božić (sin equipo tras su paso por China; 74).
+  - D'Angelo Russell (juega en China, una liga que no está en el juego; 74).
+  - Pierria Henry (añadido a petición del usuario, sin confirmar dónde está; 68).
+  - Russell Westbrook (se retiró en agosto de 2026; añadido a petición del usuario como si volviera; 70).
+- **Tu propio club** (`ownclub.ts`, al empezar la partida): ocupa la plaza del club más flojo de la Primera FEB o de la ACB que no juegue en Europa, y los jugadores de ese club quedan libres. Empiezas con:
+  - 12 jugadores generados (10 españoles y 2 estadounidenses, de 19 a 31 años): media de unos 55 en la FEB y de unos 61 en la ACB; los de 22 años o menos, con 8 a 16 puntos de margen.
+  - Contratos de 1 o 2 temporadas y presupuesto = sueldos × 1,15.
+  - 300.000 € de caja, pabellón nivel 1, palcos 0, instalaciones, cantera y ojeadores a 1.
+  - Reputación 30 (FEB) o 42 (ACB) y afición 50.
+
+## Versión 0.31
+
+### Euroliga completa (Dubai y Hapoel Tel Aviv)
+- Los 20 equipos de la EuroLeague 2026-27 tienen plantilla real. Dubai y Hapoel Tel Aviv tenían jugadores inventados; ahora llevan su plantilla real (Dubai: Flashscore y RealGM; Hapoel: Basketnews), con dorsales donde la fuente los da.
+- Solo se aplica en partidas que siguen en 2026-27 y si el club no es el tuyo. Los inventados quedan libres y se retiran; los reales que ya existían se mueven (no se duplican). Contrato hasta 2027-28.
+- Medias reales: según su papel y rendimiento (Musa 81, Micic 81, Petrusev 77, Shengelia 76…). Lo que la fuente no da (altura, edad, envergadura), estimado y marcado.
+
+### Base de datos del 19-12-2026
+- Fila: nombre, destino, puestos, altura (0 = desconocida), nacionalidad, edad, envergadura, media, potencial, campos estimados y una línea con sus números reales y la fuente.
+- Destinos: `fa` agente libre; `gl:<equipo>` G League (si no existe, libre); `ncaa:<universidad>` (si no está en el juego, una universidad al azar de las del juego); `youth:ZAR` juvenil del Zaragoza; `hs:<año>` reserva de instituto.
+- Agentes libres NBA: media = 61 + 0,9 · puntos por partido de su carrera − ajuste por edad, entre 60 y 77. G League: 53 + 0,6 · puntos, entre 56 y 70.
+- Promesas del draft: media = 67 − 0,25 · (puesto − 1) + 0,5 · (edad − 19); potencial = 92 − 0,4 · (puesto − 1).
+- Potencial general: mín(92, media + margen(edad) · (0,4 + 0,2 · s)); margen 16/12/9/6/3/1/0 por tramos de edad.
+- Actualizaciones (altura, año de nacimiento, envergadura): solo si el dato del juego era estimado. Envergaduras menores que la altura se descartan. Se añade «datos reales: …» a la fuente.
+- No se duplica a nadie: se busca por nombre normalizado (sin tildes) y alias. LEGACY_AUDIT y NCAA_REVIEW no se importan; Killian Hayes (Barça) y Zach Perrin (Baskonia) siguen donde están porque las fuentes oficiales lo confirman.
+
+### Reserva de instituto
+- `retired = 2`: sin club ni contrato, con `promocion` en ext_ids. Se ven en Mercado › 🎓 Instituto.
+- Al empezar la temporada de su promoción pasan a la NCAA: +3 de media por año que llevaban en reserva (sin pasar del potencial), a una de las tres universidades con menos jugadores.
+
+### Cesiones con opción de compra
+- Precio de la opción = máx(50.000 €, lo que su club pide hoy × 1,15), redondeado a 25.000 €. Se fija al cederlo.
+- Si la tienes tú: la ejerces cuando quieras hasta que empiece la temporada siguiente (Club › Cedidos o su ficha). Pagas el precio y su contrato sigue igual, ya con tu club.
+- La IA la ejerce al acabar la temporada si: jugó 18 minutos o más por partido, está entre sus 8 mejores, le queda contrato y le cabe en la caja (o el 15 % del presupuesto).
+- La IA pone opción de compra en un 33 % de sus cesiones.
+
+### Tapones (más para los grandes taponadores)
+- Motor: en los tiros cerca del aro, quién intenta el tapón se reparte con peso e^((protección del aro − 85) / 7) × e^(0,05 · tendencia de tapón). Antes era (protección / 50)^6, casi plano entre pívots de 93 y 98.
+- Probabilidad de tapón: base algo menor (aro 0,075, pintura 0,063; antes 0,083 y 0,069) más 0,05 (en logit) por cada punto de protección por encima de 90. Así el total por equipo sigue cerca de lo real de la ACB (2,7): ~2,5 con las plantillas reales y 2,6-3,0 en el banco de calibración.
+- Resultado en una temporada simulada: Tavares ~2,0 por partido en ACB (real 1,86; antes del cambio, 0,8) y ~2,2 en Euroliga; los siguientes, 1,1-1,7; partidos de 5-7 tapones de vez en cuando.
+- Un lesionado ya no participa en la jugada en la que se lesiona y sale en cuanto acaba, aunque no haya parada.
+- Envergadura: la de los jugadores reales sin fuente era un sorteo (altura × 1,03 ± 2,5 %) y a Tavares le tocaron 2,12 m con 2,20 de altura. Ahora, sin fuente, es la media para su altura (× 1,03); con fuente: Tavares 2,36 m, Wembanyama 2,44 m.
+- Ligas rápidas (NBA, NCAA, Francia, Italia…): tapones por jugador, no repartidos dentro del equipo. Por 36 minutos: máx(0,2; 0,75 + 0,11 · protección), protección = 0,51 · (altura − 200) + 0,36 · (envergadura − altura − 5) + 0,3 · (tapón − 80); × 1 en la NBA, × 1,25 en la NCAA y × 1,15 en el resto. NBA ~4,9 por equipo; Wembanyama ~3,5; Europa 2,4-3,0; NCAA ~3,3.
+- Límite conocido: en la NBA los atributos de las estrellas están casi todos a 97-99, así que Jokić o Giannis sacan ~2 tapones, más que en la realidad.

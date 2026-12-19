@@ -43,6 +43,12 @@
 
 - (Hecho en 0.24: ranuras de partidas, prima por objetivos y opción de salida, caras «Retrato», pabellón con aforo, palcos y gestión automática.)
 - (Hecho en 0.25: VA en estadísticas, paradas por parcial configurable, defensa rival visible y adaptación de la IA, «Flotar», cesiones a ligas europeas, NBA Europe con nombres reales y Madrid = Real Madrid, filtros en Próxima temporada, pasaportes más difíciles con arraigo, bolsa de libres que se repone, más asistencias de pívots y aleros pasadores.)
+- (Hecho en 0.31: Euroliga completa con Dubai y Hapoel reales, base de datos del 19-12-2026, reserva de instituto que pasa a la NCAA, cesiones con opción de compra.)
+- (Hecho en 0.30: ídolos y reacción de la afición, forma que se asienta en verano, revisión de medias ACB 2026-27, agentes libres con pasado NBA o Euroliga, club propio desde cero.)
+- (Hecho en 0.29: entrenamiento que se nota, agentes que avisan del margen que falta, Killian Hayes.)
+- (Hecho en 0.28: ranking de clubes, resumen de ligas, peticiones de traspaso de la IA y transferibles, agentes que ofrecen jugadores que encajan.)
+- (Hecho en 0.27: medias por rendimiento, premios mensuales y MVP del partido, vitrina, copas de otras ligas y Supercopa con sedes, caja detallada, minutos por puesto, promesas del draft de 2027 y españoles en la NCAA.)
+- Pendiente: público de cada partido (para récords de asistencia), resto de universidades de españoles de la NCAA, panel de personalización previo al partido (diseño del usuario).
 - (Hecho en 0.26: G League con afiliados, récords del club en un partido e insignias, dobles y triples-dobles, cartel de campeón, selecciones por dentro, net rating en pista, flotar automático, directo en una línea, trayectoria con NBA/NCAA, la IA cede, mercado real de diciembre.)
 - Pendiente: panel de personalización en la previa del partido (lo diseña el usuario).
 - Negociación: sueldo escalonado, agentes con su carácter.

@@ -1,11 +1,26 @@
-Basketball Manager Advanced — actualización 0.26.1 (desde 0.26.0)
+Basketball Manager Advanced — actualización 0.31.0 (acumulada desde la 0.26.1: incluye 0.27, 0.28, 0.29, 0.30 y 0.31)
+Revisión 2 de la 0.31: más tapones para los grandes taponadores. Sustituye al zip 0.31.0 anterior.
 
-CÓMO APLICARLA
-1. Descomprime este zip encima de la carpeta del proyecto (sobrescribe).
-2. Borra de docs/assets los archivos viejos de la lista de abajo.
-3. Sube los cambios a GitHub (commit + push).
+Cómo aplicarla
+1. Descomprime este zip encima de la carpeta del proyecto (sustituye los archivos).
+2. Deja docs/assets exactamente como en la lista final: borra todo lo demás (incluidos los archivos del zip 0.31.0 anterior, si lo llegaste a aplicar).
+3. Sube los cambios a GitHub (la web se publica desde docs/).
 
-ARCHIVOS NUEVOS
+Archivos nuevos
+- src/core/cups.ts
+- src/core/fans.ts
+- src/core/import1219.ts
+- src/core/ownclub.ts
+- src/core/ranking.ts
+- src/data/db20261219.ts
+- tests/v027.test.ts
+- tests/v028.test.ts
+- tests/v029.test.ts
+- tests/v030.test.ts
+- tests/v031.test.ts
+- archivos nuevos de docs/assets (ver lista final)
+
+Borrar (build de la 0.26.1)
 - docs/assets/build-B0A9JEGG.js
 - docs/assets/index-BFYVNjKt.css
 - docs/assets/index-CrKwS81j.js
@@ -14,27 +29,23 @@ ARCHIVOS NUEVOS
 - docs/assets/lib-lrhiglAW.js
 - docs/assets/worker-BQwtLjlT.js
 
-ARCHIVOS A BORRAR (docs/assets de la 0.26.0)
-- docs/assets/build-Ts3dH1JS.js
-- docs/assets/index-BLE3z2_w.css
-- docs/assets/index-BOeABNxB.js
-- docs/assets/lib-C3MXsFGQ.js
-- docs/assets/lib-CrQs4D7B.js
-- docs/assets/lib-pycgiurE.js
-- docs/assets/worker-CZXy7if7.js
-
-LISTA FINAL DE docs/assets (debe quedar exactamente así)
-- build-B0A9JEGG.js
-- index-BFYVNjKt.css
-- index-CrKwS81j.js
-- lib-DNdoqv_M.js
-- lib-QVY_k4U5.js
-- lib-lrhiglAW.js
+docs/assets debe quedar exactamente así:
+- build-C86HDj5B.js
+- index-CB_91S2U.css
+- index-J7J-nUH0.js
+- lib-D2bI09SZ.js
+- lib-Di0kvJcw.js
+- lib-DudRGKVa.js
 - sqlite3-k2cTanUO.wasm
 - sqlite3-opfs-async-proxy-DeAec6oc.js
 - sqlite3-worker1-BnPkHvZV.js
 - workbox-window.prod.es5-Bd17z0YL.js
-- worker-BQwtLjlT.js
+- worker-gZoyjTrc.js
 
-NOTAS
-- No cambia la partida guardada: el ranking de leyendas se recalcula al abrirlo (Luwawu-Cabarrot y otros que faltaban aparecen solos).
+Notas de la 0.31
+- La partida se actualiza sola al abrirla (migración 21: opción de compra en las cesiones). No se pierde nada.
+- Dubai y Hapoel Tel Aviv solo reciben su plantilla real en partidas que siguen en 2026-27 y si no son tu club.
+- Los arreglos de datos se aplican también al crear una partida nueva (antes, al volver a abrir la app).
+- Tapones: los grandes taponadores taponan mucho más (Tavares ~2 por partido en ACB, antes 0,8; Wembanyama ~3,5) y el total por equipo sigue cerca de lo real. Las envergaduras sin fuente pasan a la media para su altura; Tavares (2,36) y Wembanyama (2,44), con fuente.
+- Un lesionado ya no sigue en la jugada: sale en cuanto acaba.
+- Detalle en FORMULAS.md, «Versión 0.31».
