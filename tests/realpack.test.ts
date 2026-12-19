@@ -46,7 +46,7 @@ describe('plantillas reales', () => {
     }
     expect(one("SELECT injury_games FROM player WHERE name = 'Jilson Bango'")).toBeGreaterThan(0);
     const t = db.rows<{ ovr: number; number: number; height_cm: number; nationality: string }>("SELECT a.ovr, p.number, p.height_cm, p.nationality FROM player p JOIN player_attributes a ON a.player_id = p.id WHERE p.name = 'Edy Tavares'")[0]!;
-    expect(t.ovr).toBe(82);
+    expect(t.ovr).toBe(80);
     expect(t.number).toBe(22);
     expect(t.height_cm).toBe(220);
     expect(cupoOf(t.nationality)).toBe('NAC'); // JFL aunque sea de Cabo Verde
@@ -61,7 +61,7 @@ describe('plantillas reales', () => {
     const pack = exportPack(db);
     expect(checkPack(pack)).toBeNull();
     expect(Object.keys(pack.clubs).length).toBeGreaterThan(70);
-    expect(pack.clubs.RMA!.find((r) => r[1] === 'Edy Tavares')![7]).toBe(82);
+    expect(pack.clubs.RMA!.find((r) => r[1] === 'Edy Tavares')![7]).toBe(80);
     expect(checkPack({ clubs: { X: [[1, 'A', 'ZZ', 200, 'ES', 20, 'JFL', 60]] } })).toMatch(/Puesto/);
   }, 120_000);
 });

@@ -94,7 +94,8 @@ describe('v0.24', () => {
     expect(fuller.fill * fuller.mult).toBeGreaterThan(full.fill * full.mult * 1.1);
     const half = gateAdjust({ arena: 3, ticket: 'normal', fans: 50, vip: 0 }, 0.6);
     const half4 = gateAdjust({ arena: 4, ticket: 'normal', fans: 50, vip: 0 }, 0.6);
-    expect(half4.fill).toBeCloseTo(half.fill);
+    // v0.27: un pabellón mejor atrae algo más (+0,05 de demanda por nivel), aunque no se llene.
+    expect(half4.fill).toBeCloseTo(half.fill + 0.05);
     const o = arenaOutlook(db, zar, 2026)!;
     expect(o.gate).toBeGreaterThan(0);
     // Un club que llena y tiene caja amplía solo.

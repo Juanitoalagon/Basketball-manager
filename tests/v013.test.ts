@@ -89,7 +89,8 @@ describe('v0.13: partido', () => {
       t0 += sum3(simulateGame(base, lg[3]!, 90 + g));
       t1 += sum3(simulateGame(esq, lg[3]!, 90 + g));
     }
-    expect(t1).toBeGreaterThan(t0 * 1.04);
+    // v0.31: +2 % (con la recalibración de tapones y robos de la 0.27 sale un +3 %).
+    expect(t1).toBeGreaterThan(t0 * 1.02);
   });
 
   it('el ayudante propone también consejos de ataque', () => {

@@ -67,8 +67,8 @@ describe('temporada completa', () => {
     expect(u.phase).toBe('fin');
     expect(one("SELECT COUNT(*) FROM game WHERE status <> 'jugado'")).toBe(0);
     // ACB, Primera FEB, Copa, EuroLeague, EuroCup y BCL con campeón.
-    // v0.26: + G League.
-    expect(one('SELECT COUNT(*) FROM season_result WHERE champion_id IS NOT NULL')).toBe(14);
+    // v0.26: + G League. v0.27: + Supercopa, 5 copas de otras ligas y Copa de la NBA.
+    expect(one('SELECT COUNT(*) FROM season_result WHERE champion_id IS NOT NULL')).toBe(21);
     // Copa: 4 + 2 + 1 eliminatorias a partido único, ocho equipos ACB.
     expect(one('SELECT COUNT(*) FROM game WHERE competition_id = 3')).toBe(7);
     // v0.17: EuroLeague play-in (2 + 1), cuartos, semis y final; EuroCup de octavos a la final; Champions play-in, cuartos, semis y final.

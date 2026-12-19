@@ -23,7 +23,7 @@ beforeAll(async () => {
 
 describe('ligas extranjeras', () => {
   it('crea las ligas, los clubes y el calendario', () => {
-    for (const L of LEAGUES) expect(one('SELECT COUNT(*) FROM club WHERE competition_id = ?', [L.id])).toBe(L.id === NBA || L.id === 15 ? 30 : L.id === NCAA ? 16 : L.id === 9 ? 18 : L.id === 11 ? 12 : 16);
+    for (const L of LEAGUES) expect(one('SELECT COUNT(*) FROM club WHERE competition_id = ?', [L.id])).toBe(L.id === NBA || L.id === 15 ? 30 : L.id === NCAA ? 24 : L.id === 9 ? 18 : L.id === 11 ? 12 : 16);
     expect(one('SELECT COUNT(*) FROM game WHERE season = 2026 AND competition_id = ?', [NBA])).toBe(30 * 29);
     // Nadie juega dos veces el mismo día (ni con Europa).
     expect(one(`SELECT COUNT(*) FROM (SELECT c, d FROM (SELECT home_id AS c, COALESCE(date, day) AS d FROM game WHERE season = 2026 AND competition_id >= 4 UNION ALL SELECT away_id, COALESCE(date, day) FROM game WHERE season = 2026 AND competition_id >= 4) GROUP BY c, d HAVING COUNT(*) > 1)`)).toBe(0);
