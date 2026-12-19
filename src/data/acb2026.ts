@@ -20,6 +20,15 @@ export type RealRow = [number, string, P5, number, string, number, string, numbe
 export const ACB_SOURCE = { name: 'acb.com (plantillas de los clubes)', date: '2026-11-27', season: 2026 };
 /** Jugadores que no salen de la fuente general de la ACB, con su propia fuente (v0.12). */
 export const ACB_ROW_SOURCES: Record<string, string> = {
+  'Luka Božić': 'sin equipo tras su paso por los Guangdong Southern Tigers de China (Germanijak / karlobag.eu, 12-2026); escolta-alero croata de 2,00 nacido el 29-4-1996, primer quinteto de la ACB 2025-26 con Granada (Wikipedia). Media estimada',
+  "D'Angelo Russell": 'juega en los Shanghai Sharks de China, una liga que no está en el juego, tras dejarle los Grizzlies (Bleacher Report, 30-9-2026); base de 1,93 nacido en 1996. Media estimada',
+  'Pierria Henry': 'base estadounidense de 1,96 (exBaskonia). Añadido como agente libre a petición del usuario: no hemos podido confirmar en qué equipo está ahora. Media estimada',
+  'Russell Westbrook': 'en la realidad se retiró en agosto de 2026 (NBA.com). Añadido como agente libre a petición del usuario, como si volviera. Media estimada',
+  'Bol Bol': 'agente libre en la NBA (RealGM, 12-2026: sin equipo NBA tras los Suns; juega fuera, en una liga que no está en el juego). Pívot de 2,21 nacido el 16-11-1999 (RealGM). Media estimada por el juego',
+  'Killian Hayes': 'FC Barcelona (oficial, 12-2026): base de 1,95 y 25 años, estadounidense con pasaporte francés; llega libre y firma hasta el 30-6-2027. La media es una estimación del juego',
+  'Elias Valtonen': 'fichaje por el MoraBanc Andorra indicado por el usuario (17-12-2026); en agosto de 2026 firmó con el Valencia un contrato no garantizado (Eurohoops). Alero finlandés de 2,01 nacido el 11-6-1999 (RealGM)',
+  'Mike Tobey': 'acuerdo con el Unicaja (Eurohoops, 14-12-2026); pívot de 2,13 con licencia de Eslovenia nacido el 10-10-1994 (acb.com)',
+  'Stefan Joksimovic': 'acb.com (Kosner Baskonia); media subida a petición del usuario (17-12-2026): está jugando a buen nivel en la ACB y la Euroliga y aparece entre los 3 primeros de las previsiones del draft de 2027 (hoopsimulator, mocknbadraft)',
   'Dain Dainja': 'acb.com (novedades de la jornada 12, 12-2026): refuerza el juego interior del Barça hasta final de temporada; altura y nacimiento (16-7-2002), RealGM',
   'Max Shulga': 'acb.com (plantillas de los clubes); cesión del Real Madrid al La Laguna Tenerife hasta final de temporada según Solobasket (14-12-2026) y el usuario (15-12-2026)',
   'Nemanja Nedovic': 'fichaje por el Unicaja indicado por el usuario (15-12-2026), aún sin anuncio oficial; puesto, altura (1,92) y nacimiento (16-6-1991), Euroleague y RealGM',
@@ -68,7 +77,7 @@ export const ACB_ROSTERS: Record<string, RealRow[]> = {
     [12, "Theo Maledon", "PG", 195, "FR", 25, "EUR", 81, "SG", "r", {"p": 26.2, "r": 6.1, "a": 7.7, "s": 0.65, "b": 0.52, "t3": 0.367, "ft": 0.911, "w": 1}],
     [14, "Gabriel Deck", "SF", 198, "ES", 31, "EUR", 77, "SG", "r", {"p": 2.1, "r": 2.8, "a": 0.7, "s": 0.0, "b": 0.0, "t3": 0.0, "ft": 0.5, "w": 0.2}],
     [20, "Mikael Jantunen", "PF", 204, "FI", 26, "EUR", 73, null, "r", {"p": 13.0, "r": 5.2, "a": 2.1, "s": 0.46, "b": 0.23, "t3": 0.412, "ft": 0.8, "w": 0.63}],
-    [22, "Edy Tavares", "C", 220, "CV", 34, "JFL", 82, null, "r", {"p": 16.3, "r": 11.9, "a": 0.6, "s": 1.11, "b": 1.86, "t3": null, "ft": 0.714, "w": 1}],
+    [22, "Edy Tavares", "C", 220, "CV", 34, "JFL", 80, null, "r", {"p": 16.3, "r": 11.9, "a": 0.6, "s": 1.11, "b": 1.86, "t3": null, "ft": 0.714, "w": 1}],
     [23, "Sergio Llull", "SG", 190, "ES", 38, "JFL", 68, "PG", "r", {"p": 12.0, "r": 2.4, "a": 7.2, "s": 1.8, "b": 0.0, "t3": 0.3, "ft": 0.833, "w": 0.24}],
     [24, "Andrés Feliz", "PG", 188, "ES", 29, "EUR", 77, null, "r", {"p": 22.0, "r": 5.8, "a": 6.1, "s": 1.06, "b": 0.35, "t3": 0.456, "ft": 0.833, "w": 1}],
     [30, "Damian Jones", "C", 208, "US", 31, "EXT", 72, "PF", "r", {"p": 19.0, "r": 7.7, "a": 0.6, "s": 0.94, "b": 0.75, "t3": 0.429, "ft": 0.667, "w": 0.76}],
@@ -93,7 +102,7 @@ export const ACB_ROSTERS: Record<string, RealRow[]> = {
   ],
   VBC: [
     [0, "TJ Shorts", "PG", 175, "MK", 29, "EUR-F", 81, null, "r", {"p": 25.3, "r": 3.1, "a": 9.0, "s": 1.54, "b": 0.11, "t3": 0.429, "ft": 0.741, "w": 1}],
-    [1, "Kameron Taylor", "SF", 198, "US", 32, "EXT", 76, "SG", "r", {"p": 17.4, "r": 6.4, "a": 3.1, "s": 1.19, "b": 0.22, "t3": 0.404, "ft": 0.8, "w": 1}],
+    [1, "Kameron Taylor", "SF", 198, "US", 32, "EXT", 74, "SG", "r", {"p": 17.4, "r": 6.4, "a": 3.1, "s": 1.19, "b": 0.22, "t3": 0.404, "ft": 0.8, "w": 1}],
     [2, "Josep Puerto", "SG", 199, "ES", 27, "JFL", 71, "SF", "r", {"p": 14.8, "r": 3.4, "a": 1.2, "s": 0.71, "b": 0.36, "t3": 0.452, "ft": 0.889, "w": 0.81}],
     [3, "Nate Reuvers", "PF", 211, "HU", 28, "EUR", 73, "C", "r", {"p": 18.8, "r": 6.4, "a": 1.0, "s": 0.96, "b": 0.32, "t3": 0.333, "ft": 0.643, "w": 0.45}],
     [5, "Mario Saint-Supery", "PG", 194, "ES", 20, "JFL", 71, "SG", "r", {"p": 8.8, "r": 3.4, "a": 2.7, "s": 1.46, "b": 0.0, "t3": 0.263, "ft": 1.0, "w": 0.59}],
@@ -127,12 +136,12 @@ export const ACB_ROSTERS: Record<string, RealRow[]> = {
     [55, "Kendrick Perry", "PG", 183, "ME", 33, "EUR-F", 76, null, "r", null],
   ],
   BAS: [
-    [25, "Zach Perrin", "C", 208, "FR", 22, "EUR", 67, "PF", "r", null],
+    [25, "Zach Perrin", "C", 208, "FR", 22, "EUR", 70, "PF", "r", null],
     [1, "AJ Lawson", "SF", 200, "JM", 26, "COT", 73, null, "r", {"p": 16.2, "r": 3.9, "a": 2.8, "s": 0.22, "b": 0.33, "t3": 0.329, "ft": 0.651, "w": 1}],
     [2, "Kobi Simmons", "PG", 196, "CI", 29, "COT", 76, "SG", "r", {"p": 13.8, "r": 3.7, "a": 5.5, "s": 0.37, "b": 0.12, "t3": 0.188, "ft": 0.846, "w": 1}],
     [3, "DJ Stewart Jr.", "SF", 197, "MK", 27, "EUR-F", 72, "SG", "r", null],
     [5, "Chris Duarte", "SG", 196, "DO", 29, "COT", 76, null, "r", {"p": 19.1, "r": 6.1, "a": 3.4, "s": 1.52, "b": 0.51, "t3": 0.42, "ft": 0.929, "w": 0.85}],
-    [6, "Stefan Joksimovic", "SG", 201, "SI", 17, "JFL", 55, "SF", "r", {"p": 14.2, "r": 4.5, "a": 5.6, "s": 1.51, "b": 0.22, "t3": 0.25, "ft": 0.692, "w": 0.67}],
+    [6, "Stefan Joksimovic", "SG", 201, "SI", 17, "JFL", 68, "SF", "r", {"p": 14.2, "r": 4.5, "a": 5.6, "s": 1.51, "b": 0.22, "t3": 0.25, "ft": 0.692, "w": 0.67}],
     [7, "Rodions Kurucs", "PF", 203, "LV", 28, "JFL", 69, null, "r", {"p": 8.8, "r": 7.0, "a": 5.4, "s": 1.3, "b": 0.0, "t3": 0.286, "ft": 0.706, "w": 0.89}],
     [8, "Tadas Sedekerskis", "PF", 206, "LT", 28, "JFL", 73, null, "r", {"p": 19.8, "r": 9.2, "a": 0.6, "s": 1.12, "b": 0.0, "t3": 0.5, "ft": 1.0, "w": 0.52}],
     [10, "Matteo Spagnolo", "SG", 192, "IT", 23, "JFL", 71, null, "r", {"p": 12.1, "r": 2.8, "a": 4.7, "s": 0.2, "b": 0.0, "t3": 0.353, "ft": 0.786, "w": 0.73}],
@@ -206,7 +215,7 @@ export const ACB_ROSTERS: Record<string, RealRow[]> = {
     [18, "Luke Petrasek", "PF", 208, "PL", 31, "EUR", 66, "C", "r", null],
     [22, "Aleix Font", "SG", 194, "ES", 28, "JFL", 66, null, "r", null],
     [30, "Adam Somogyi", "PG", 193, "HU", 26, "JFL", 63, "SG", "r", null],
-    [32, "Tryggvi Hlinason", "C", 215, "IS", 28, "EUR", 72, null, "r", null],
+    [32, "Tryggvi Hlinason", "C", 215, "IS", 28, "EUR", 74, null, "r", null],
     [34, "Bastien Vautier", "C", 210, "FR", 27, "EUR", 65, null, "r", null],
   ],
   ZAR: [
@@ -221,7 +230,7 @@ export const ACB_ROSTERS: Record<string, RealRow[]> = {
     [9, "Nico Brussino", "SF", 205, "IT", 33, "EUR", 66, "PF", "r", null],
     [10, "Jaime Fernández Bernabé", "PF", 206, "ES", 26, "JFL", 62, null, "r", null],
     [11, "Justin Jaworski", "SG", 190, "US", 27, "EXT", 66, null, "r", null],
-    [15, "Laurynas Birutis", "C", 213, "LT", 29, "EUR", 71, null, "r", null],
+    [15, "Laurynas Birutis", "C", 213, "LT", 29, "EUR", 74, null, "r", null],
     [16, "Guillem Vives", "PG", 192, "ES", 33, "JFL", 68, "SG", "rd", null],
     [17, "Sergi García", "PG", 193, "ES", 29, "JFL", 65, "SG", "rd", null],
     [20, "Carlos Alías", "SG", 199, "ES", 21, "JFL", 58, "SF", "r", null],
@@ -236,7 +245,7 @@ export const ACB_ROSTERS: Record<string, RealRow[]> = {
     [11, "Andersson García", "PF", 201, "DO", 26, "COT", 66, "SF", "r", null],
     [17, "Aleksandar Aranitovic", "SF", 195, "HR", 28, "EUR", 63, "SG", "r", null],
     [19, "Dominik Mavra", "PG", 195, "HR", 32, "EUR", 69, "SG", "r", null],
-    [22, "Danko Brankovic", "C", 217, "HR", 25, "EUR", 69, null, "r", null],
+    [22, "Danko Brankovic", "C", 217, "HR", 25, "EUR", 71, null, "r", null],
     [23, "Erik Quintela", "PG", 186, "ES", 35, "JFL", 61, null, "r", null],
     [37, "Mihajlo Andric", "PF", 201, "RS", 32, "EUR-F", 64, "SF", "r", null],
     [45, "Rasir Bolton", "PG", 190, "US", 27, "EXT", 72, null, "r", null],
@@ -273,7 +282,7 @@ export const ACB_ROSTERS: Record<string, RealRow[]> = {
     [20, "Khory Brunot", "SF", 198, "FR", 20, "EUR", 55, "SG", "r", null],
     [21, "Andrzej Pluta", "SG", 184, "PL", 26, "JFL", 64, "PG", "r", null],
     [23, "Sergi Martínez", "SF", 202, "ES", 27, "JFL", 63, null, "r", null],
-    [24, "Jassel Pérez", "SF", 190, "DO", 25, "COT", 67, "SG", "r", null],
+    [24, "Jassel Pérez", "SF", 190, "DO", 25, "COT", 72, "SG", "r", null],
     [25, "Nikola Maric", "PF", 206, "BA", 27, "JFL", 64, null, "r", null],
   ],
   MAN: [
@@ -286,11 +295,11 @@ export const ACB_ROSTERS: Record<string, RealRow[]> = {
     [8, "Pablo Tamba", "SF", 198, "ES", 23, "JFL", 61, "SG", "r", null],
     [11, "Chibuzo Agbo", "SF", 200, "NG", 24, "COT", 64, null, "r", null],
     [13, "JD Notae", "SG", 188, "US", 27, "EXT", 70, "PG", "r", null],
-    [14, "Nick Ongenda", "C", 211, "ZA", 26, "COT", 64, null, "r", null],
+    [14, "Nick Ongenda", "C", 211, "ZA", 26, "COT", 66, null, "r", null],
     [16, "Jan Pumarola", "PF", 202, "ES", 20, "JFL", 54, "SF", "r", null],
     [17, "Gerard Fernández", "SG", 184, "ES", 18, "JFL", 50, "PG", "r", null],
     [20, "Michael Enabulele", "C", 203, "ES", 20, "JFL", 54, "PF", "r", null],
-    [29, "Pierre Oriola", "C", 208, "ES", 34, "JFL", 63, "PF", "r", null],
+    [29, "Pierre Oriola", "C", 208, "ES", 34, "JFL", 65, "PF", "r", null],
     [44, "Rafael Villar", "PG", 191, "ES", 22, "JFL", 57, "SG", "r", null],
     [91, "Yordan Minchev", "PF", 205, "BG", 28, "EUR", 64, null, "r", null],
   ],
@@ -328,7 +337,7 @@ export const ACB_ROSTERS: Record<string, RealRow[]> = {
   ],
   COR: [
     [0, "Dídac Cuevas", "PG", 178, "ES", 26, "JFL", 63, null, "r", null],
-    [1, "Alonzo Verge Jr.", "PG", 191, "US", 28, "EXT", 72, "SG", "r", null],
+    [1, "Alonzo Verge Jr.", "PG", 191, "US", 28, "EXT", 74, "SG", "r", null],
     [4, "Paul Jorgensen", "SG", 188, "IT", 30, "EUR", 66, "PG", "r", null],
     [5, "Guillem Jou", "SF", 195, "ES", 29, "JFL", 61, "SG", "r", null],
     [8, "Dino Radoncic", "PF", 202, "RS", 27, "JFL", 64, "SF", "r", null],
@@ -369,3 +378,77 @@ export const REAL_MOVES_V026: [string, string | null, string | null, 'libre' | '
   ['Maksim Salash', null, 'OBR', 'libre', [11, 'Maksim Salash', 'PF', 206, 'BY', 30, 'EXT', 65, 'C', 'r', null]],
   ['Jonathan Kasibabu', 'BRE', null, 'baja', null],
 ];
+
+/** v0.27: mercado real de mediados de diciembre de 2026. */
+export const REAL_MOVES_V027: [string, string | null, string | null, 'libre' | 'cesion' | 'baja', RealRow | null][] = [
+  ['Elias Valtonen', null, 'AND', 'libre', [0, 'Elias Valtonen', 'SF', 201, 'FI', 27, 'EUR', 66, 'SG', 'r', null]],
+  ['Mike Tobey', null, 'UNI', 'libre', [0, 'Mike Tobey', 'C', 213, 'SI', 32, 'EUR', 66, null, 'r', null]],
+  ['Sekou Doumbouya', 'BUR', null, 'baja', null],
+];
+
+/**
+ * v0.27: promesas del draft de 2027 (big board de hoopsimulator.com del 26-11-2026: puesto, posición, altura,
+ * universidad y curso) y españoles en la NCAA 2026-27 (Solobasket, Gigantes). Las medias son estimaciones del juego
+ * a partir del puesto en el ranking; la edad sale del curso (estimada) y la nacionalidad, estimada si no consta.
+ * [puesto en el ranking (0 = sin puesto), nombre, posición, altura, nacionalidad, edad, universidad, estimados]
+ */
+export const NCAA_REAL_V027: [number, string, string, number, string, number, string, string][] = [
+  [1, 'Tyran Stokes', 'SF', 203, 'US', 19, 'Kansas', 'na'],
+  [3, 'Quentin Coleman', 'SG', 193, 'US', 19, 'Illinois', 'na'],
+  [4, 'Caleb Holt', 'SG', 196, 'US', 19, 'Arizona', 'na'],
+  [5, 'Bruce Branch III', 'SF', 203, 'US', 19, 'BYU', 'na'],
+  [6, 'Jordan Smith Jr.', 'PG', 188, 'US', 19, 'Arkansas', 'na'],
+  [7, 'Ivan Kharchenkov', 'SF', 201, 'DE', 20, 'Arizona', 'na'],
+  [8, 'Amari Allen', 'SF', 198, 'US', 20, 'Alabama', 'na'],
+  [9, 'Alijah Arenas', 'SG', 201, 'US', 20, 'USC', 'na'],
+  [10, 'Thomas Haugh', 'PF', 206, 'US', 22, 'Florida', 'na'],
+  [11, 'Motiejus Krivas', 'C', 218, 'LT', 22, 'Arizona', 'a'],
+  [12, 'Braylon Mullins', 'SG', 198, 'US', 20, 'UConn', 'na'],
+  [13, 'Obinna Ekezie Jr.', 'C', 218, 'US', 19, 'Louisville', 'na'],
+  [14, 'Colben Landrew', 'SF', 198, 'US', 19, 'UConn', 'na'],
+  [15, 'Davis Fogle', 'SF', 201, 'US', 20, 'Gonzaga', 'na'],
+  [16, 'David Mirkovic', 'PF', 206, 'ME', 20, 'Illinois', 'na'],
+  [18, 'Adonis Ratliff', 'PF', 211, 'US', 19, 'USC', 'na'],
+  [19, 'Malachi Moreno', 'C', 213, 'US', 20, 'Kentucky', 'na'],
+  [22, 'Andrej Stojakovic', 'SG', 201, 'US', 22, 'Illinois', 'na'],
+  [23, 'Patrick Ngongba II', 'C', 211, 'US', 21, 'Duke', 'na'],
+  [25, 'Cameron Williams', 'PF', 211, 'US', 19, 'Duke', 'na'],
+  [26, 'Billy Richmond III', 'SF', 198, 'US', 21, 'Arkansas', 'na'],
+  [27, 'Daniel Jacobsen', 'C', 216, 'US', 21, 'Purdue', 'na'],
+  [30, 'Matas Vokietaitis', 'C', 213, 'LT', 21, 'Texas', 'a'],
+  [0, 'Álvaro Folgueiras', 'SF', 208, 'ES', 22, 'Louisville', 'a'],
+  [0, 'Izan Almansa', 'PF', 208, 'ES', 21, 'Gonzaga', 'ha'],
+  [0, 'Ian Platteeuw', 'C', 214, 'ES', 19, 'Davidson', 'a'],
+  [0, 'Lucas Langarita', 'SG', 196, 'ES', 20, 'Utah', 'ha'],
+];
+export const NCAA_REAL_SOURCE = 'Promesas: big board del draft de 2027 de hoopsimulator.com (26-11-2026). Españoles: Solobasket y Gigantes del Basket (NCAA 2026-27). Medias estimadas por el juego.';
+/** Medias estimadas de los españoles (sin puesto en el ranking del draft). */
+export const NCAA_ES_OVR: Record<string, [number, number]> = { 'Álvaro Folgueiras': [60, 72], 'Izan Almansa': [58, 74], 'Ian Platteeuw': [56, 80], 'Lucas Langarita': [52, 72] };
+
+/** v0.29: Killian Hayes, libre, ficha por el Barça hasta el final de la temporada (FC Barcelona, diciembre de 2026). */
+export const REAL_MOVES_V029: [string, string | null, string | null, 'libre' | 'cesion' | 'baja', RealRow | null][] = [
+  ['Killian Hayes', null, 'FCB', 'libre', [0, 'Killian Hayes', 'PG', 195, 'FR', 25, 'EUR', 70, 'SG', 'ra', null]],
+];
+
+/**
+ * v0.30: revisión de medias con la valoración de la Liga Endesa 2026-27 tras 12 jornadas (estadísticas del Rincón del
+ * Manager, 18-12-2026). Ajuste con la recta media ≈ 62,7 + 0,58 × valoración por partido de los 60 primeros; solo se
+ * tocan los que se alejan bastante y no se explica por jugar la Euroliga con rotaciones largas.
+ * [nombre, media nueva, potencial mínimo (0 = no se toca)]
+ */
+export const RATING_REVIEW_V030: [string, number, number][] = [
+  ['Jassel Pérez', 72, 75], ['Zach Perrin', 70, 76], ['Laurynas Birutis', 74, 0], ['Tryggvi Hlinason', 74, 0], ['Alonzo Verge Jr.', 74, 0],
+  ['Danko Brankovic', 71, 74], ['Nick Ongenda', 66, 68], ['Pierre Oriola', 65, 0], ['Edy Tavares', 80, 0], ['Kameron Taylor', 74, 0],
+];
+/**
+ * v0.30: agentes libres con pasado NBA o Euroliga que juegan fuera de las ligas del juego o están sin equipo.
+ * Las medias son estimaciones del juego. Edad en 2026 (en partidas más avanzadas se suma la diferencia).
+ */
+export const FREE_AGENTS_V030: RealRow[] = [
+  [0, 'Bol Bol', 'C', 221, 'US', 26, '', 66, 'PF', 'ra', null],
+  [0, 'Luka Božić', 'SF', 200, 'HR', 30, '', 74, 'SG', 'ra', null],
+  [0, "D'Angelo Russell", 'PG', 193, 'US', 30, '', 74, 'SG', 'ra', null],
+  [0, 'Pierria Henry', 'PG', 196, 'US', 33, '', 68, 'SG', 'ra', null],
+  [0, 'Russell Westbrook', 'PG', 191, 'US', 38, '', 70, null, 'ra', null],
+];
+export const BOL_BOL = FREE_AGENTS_V030[0]!;
