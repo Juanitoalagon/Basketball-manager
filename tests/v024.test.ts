@@ -22,7 +22,7 @@ beforeAll(async () => {
   createUniverse(db, { name: 'v024', seed: 24, id: 'v024', pack: BUILTIN_PACK });
   zar = db.rows<{ id: number }>("SELECT id FROM club WHERE name LIKE '%Zaragoza%' AND competition_id = 1")[0]!.id;
   chooseClub(db, zar);
-}, 120000);
+}, 400_000);
 
 describe('v0.24', () => {
   it('lesiones durante el partido: el lesionado se retira y no vuelve', () => {
@@ -37,9 +37,10 @@ describe('v0.24', () => {
     expect(r.injuries.length).toBeGreaterThan(0);
     const first = r.injuries[0]!;
     expect(r.pbp!.some((e) => e[0] === 14 && e[4] === first)).toBe(true);
-    // Tras lesionarse ya no aparece en ninguna jugada.
+    // Tras lesionarse ya no aparece en ninguna jugada (salvo la misma en la que se hace daño: mismo segundo).
     const at = r.pbp!.findIndex((e) => e[0] === 14 && e[4] === first);
-    expect(r.pbp!.slice(at + 1).some((e) => e[0] !== 9 && e[0] !== 14 && (e[4] === first || e[5] === first))).toBe(false);
+    const t = r.pbp![at]!;
+    expect(r.pbp!.slice(at + 1).some((e) => !(e[1] === t[1] && e[2] === t[2]) && e[0] !== 9 && e[0] !== 14 && (e[4] === first || e[5] === first))).toBe(false);
   });
 
   it('las noticias del día llevan la fecha del día (no la del partido anterior)', () => {

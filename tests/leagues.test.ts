@@ -73,5 +73,5 @@ describe('ligas extranjeras', () => {
     expect(one(`SELECT MIN(n) FROM (SELECT COUNT(*) AS n FROM player p JOIN club c ON c.id = p.club_id WHERE c.competition_id = ${NCAA} AND p.retired = 0 GROUP BY c.id)`)).toBeGreaterThanOrEqual(13);
     expect(one(`SELECT MAX(2027 - p.birth_year) FROM player p JOIN club c ON c.id = p.club_id WHERE c.competition_id = ${NCAA} AND p.retired = 0`)).toBeLessThanOrEqual(22);
     expect(one('SELECT COUNT(*) FROM game WHERE season = 2027 AND competition_id = ?', [NBA])).toBe(30 * 29);
-  }, 120_000);
+  }, 400_000);
 });

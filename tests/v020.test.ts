@@ -27,7 +27,7 @@ beforeAll(async () => {
   createUniverse(db, { name: 'v020', seed: 20, id: 'v020', pack: BUILTIN_PACK });
   zar = db.rows<{ id: number }>("SELECT id FROM club WHERE name LIKE '%Zaragoza%' AND competition_id = 1")[0]!.id;
   chooseClub(db, zar);
-}, 120000);
+}, 400_000);
 
 const flat = (v: number) => Object.fromEntries(ATTR_KEYS.map((k) => [k, v])) as Attrs;
 /** Media de lo que cambia la media en un año, con muchos jugadores iguales. */

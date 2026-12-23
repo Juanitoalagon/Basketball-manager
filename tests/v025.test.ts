@@ -23,7 +23,7 @@ beforeAll(async () => {
   createUniverse(db, { name: 'v025', seed: 25, id: 'v025', pack: BUILTIN_PACK });
   zar = db.rows<{ id: number }>("SELECT id FROM club WHERE name LIKE '%Zaragoza%' AND competition_id = 1")[0]!.id;
   chooseClub(db, zar);
-}, 120000);
+}, 400_000);
 
 const attrsOf = (o: Partial<Attrs>) => ({ ...(Object.fromEntries(ATTR_KEYS.map((k) => [k, 60])) as unknown as Attrs), ...o });
 

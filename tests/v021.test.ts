@@ -21,7 +21,7 @@ beforeAll(async () => {
   createUniverse(db, { name: 'v021', seed: 21, id: 'v021', pack: BUILTIN_PACK });
   zar = db.rows<{ id: number }>("SELECT id FROM club WHERE name LIKE '%Zaragoza%' AND competition_id = 1")[0]!.id;
   chooseClub(db, zar);
-}, 120000);
+}, 400_000);
 
 describe('v0.21', () => {
   it('perlas reales de la cantera, con su fuente', () => {

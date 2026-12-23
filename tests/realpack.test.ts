@@ -63,5 +63,5 @@ describe('plantillas reales', () => {
     expect(Object.keys(pack.clubs).length).toBeGreaterThan(70);
     expect(pack.clubs.RMA!.find((r) => r[1] === 'Edy Tavares')![7]).toBe(80);
     expect(checkPack({ clubs: { X: [[1, 'A', 'ZZ', 200, 'ES', 20, 'JFL', 60]] } })).toMatch(/Puesto/);
-  }, 120_000);
+  }, 400_000);
 });

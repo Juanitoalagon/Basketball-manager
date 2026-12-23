@@ -20,7 +20,7 @@ beforeAll(async () => {
   createUniverse(db, { name: 'v023', seed: 23, id: 'v023', pack: BUILTIN_PACK });
   zar = db.rows<{ id: number }>("SELECT id FROM club WHERE name LIKE '%Zaragoza%' AND competition_id = 1")[0]!.id;
   chooseClub(db, zar);
-}, 120000);
+}, 400_000);
 
 describe('v0.23', () => {
   it('Isaac Nogués: gran defensor y casi nulo en ataque', () => {

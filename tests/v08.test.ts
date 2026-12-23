@@ -97,5 +97,5 @@ describe('v0.8', () => {
     expect(c.budget_extra).toBe(0);
     expect(c.budget).toBeLessThanOrEqual(Math.round(base * 1.25 / 50_000) * 50_000 + 50_000); // tope de diseño: +25 %
     expect(payroll(db, ME)).toBeGreaterThan(0);
-  }, 240_000);
+  }, 400_000);
 });

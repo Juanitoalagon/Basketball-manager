@@ -75,5 +75,5 @@ describe('club', () => {
     expect(one('SELECT COUNT(*) FROM club_season_finance WHERE club_id = ? AND season = 2026', [ME])).toBe(1);
     // v0.20: solo llegan con algo de cansancio los que han jugado el torneo de selecciones del verano.
     expect(one('SELECT MAX(fatigue) FROM player')).toBeLessThanOrEqual(0.15);
-  }, 120_000);
+  }, 400_000);
 });

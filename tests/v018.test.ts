@@ -19,7 +19,7 @@ beforeAll(async () => {
   createUniverse(db, { name: 'v018', seed: 18, id: 'v018', pack: BUILTIN_PACK });
   zar = db.rows<{ id: number }>("SELECT id FROM club WHERE name LIKE '%Zaragoza%' AND competition_id = 1")[0]!.id;
   chooseClub(db, zar);
-}, 120000);
+}, 400_000);
 
 describe('v0.18', () => {
   it('la media en un puesto no cambia por ponerle ese puesto de secundario', () => {

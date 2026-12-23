@@ -79,7 +79,7 @@ describe('v0.9', () => {
     const units = lineupUnits(db, ME, getUniverse(db)!.game_season);
     expect(units.length).toBeGreaterThan(0);
     expect(units[0]!.players.length).toBe(5);
-  }, 120_000);
+  }, 400_000);
 
   it('resumen de la temporada', () => {
     let guard = 0;

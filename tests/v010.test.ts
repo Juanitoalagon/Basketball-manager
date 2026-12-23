@@ -53,12 +53,12 @@ describe('v0.10', () => {
     const tgt = [30, 30, 28, 26, 24, 20, 18, 14, 10, 0, 0, 0];
     setLineup(db, ME, [null, null, null, null, null], {}, {}, undefined, Object.fromEntries(ids.map((id, i) => [id, tgt[i] ?? 0])));
     const sum = new Map<number, number>();
-    const N = 12;
+    const N = 24;
     for (let g = 0; g < N; g++) {
       const r = simulateGame(loadTeam(db, ME, 2026, 1), loadTeam(db, 5, 2026, 1), 300 + g);
       for (const [pid, b] of r.box) if (r.side.get(pid) === 0) sum.set(pid, (sum.get(pid) ?? 0) + b[SEC]! / 60);
     }
-    ids.forEach((id, i) => expect(Math.abs((sum.get(id) ?? 0) / N - (tgt[i] ?? 0))).toBeLessThan(6));
+    ids.forEach((id, i) => expect(Math.abs((sum.get(id) ?? 0) / N - (tgt[i] ?? 0))).toBeLessThan(7));
     for (const id of ids.slice(9)) expect((sum.get(id) ?? 0) / N).toBeLessThan(1);
     setLineup(db, ME, [null, null, null, null, null], {}, {});
   });

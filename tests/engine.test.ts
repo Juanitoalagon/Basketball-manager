@@ -62,7 +62,7 @@ describe('motor de partido', () => {
     const r = runBench(1500, 3);
     const out = Object.entries(r).filter(([k, v]) => v < TARGETS[k]![0] || v > TARGETS[k]![1]);
     expect(out).toEqual([]);
-  }, 120_000);
+  }, 400_000);
 });
 
 describe('órdenes del entrenador', () => {

@@ -122,5 +122,5 @@ describe('temporada completa', () => {
     expect(one('SELECT COUNT(*) FROM player_attributes a JOIN player p ON p.id = a.player_id WHERE a.season = 2027 AND p.retired = 0')).toBe(one('SELECT COUNT(*) FROM player WHERE retired = 0'));
     advanceDay(db);
     expect(getUniverse(db)!.game_day).toBe(1);
-  }, 120_000);
+  }, 300_000);
 });

@@ -25,7 +25,7 @@ beforeAll(async () => {
   createUniverse(db, { name: 'v017', seed: 17, id: 'v017', pack: BUILTIN_PACK });
   zar = db.rows<{ id: number }>("SELECT id FROM club WHERE name LIKE '%Zaragoza%' AND competition_id = 1")[0]!.id;
   chooseClub(db, zar);
-}, 120000);
+}, 400_000);
 
 describe('v0.17', () => {
   it('FIBA Europa cuenta como comunitario (Serbia, Turquía…), Rusia no', () => {

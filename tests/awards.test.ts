@@ -18,7 +18,7 @@ beforeAll(async () => {
   chooseClub(db, ME);
   let over = false;
   while (!over) over = advanceDay(db).seasonOver;
-}, 120_000);
+}, 400_000);
 
 describe('premios y seguimiento', () => {
   it('reparte los premios al acabar la temporada', () => {

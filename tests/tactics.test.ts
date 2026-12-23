@@ -14,8 +14,8 @@ const sum = (r: ReturnType<typeof simulateGame>, side: 0 | 1, f: string) => [...
 describe('tácticas', () => {
   it('Pace & Space tira más triples; juego al poste, menos', () => {
     let pace = 0, post = 0, fgaP = 0, fgaQ = 0;
-    run(withT(teams[0]!, { offense: 'pacespace' }), teams[1]!, (r) => { pace += sum(r, 0, 'fga3'); fgaP += sum(r, 0, 'fga2') + sum(r, 0, 'fga3'); });
-    run(withT(teams[0]!, { offense: 'poste' }), teams[1]!, (r) => { post += sum(r, 0, 'fga3'); fgaQ += sum(r, 0, 'fga2') + sum(r, 0, 'fga3'); });
+    run(withT(teams[0]!, { offense: 'pacespace', offAuto: false }, { lineup: { starters: [null, null, null, null, null], roles: {} } }), teams[1]!, (r) => { pace += sum(r, 0, 'fga3'); fgaP += sum(r, 0, 'fga2') + sum(r, 0, 'fga3'); });
+    run(withT(teams[0]!, { offense: 'poste', offAuto: false }, { lineup: { starters: [null, null, null, null, null], roles: {} } }), teams[1]!, (r) => { post += sum(r, 0, 'fga3'); fgaQ += sum(r, 0, 'fga2') + sum(r, 0, 'fga3'); });
     expect(pace / fgaP).toBeGreaterThan(post / fgaQ + 0.05);
   });
   it('ritmo rápido = más posesiones', () => {
