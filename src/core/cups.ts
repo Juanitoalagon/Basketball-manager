@@ -121,7 +121,7 @@ export function progressCups(db: Db, season: number, today: string): string[] {
     if (host) { cashReason(db, `Sede de la ${c.name}`); db.exec('UPDATE club SET cash = cash + ? WHERE id = ?', [HOST_FEE, host]); }
     const names = new Map(db.rows<{ id: number; name: string }>(`SELECT id, name FROM club WHERE id IN (${[champ, finalLoser, host ?? 0].join(',')})`).map((r) => [r.id, r.name]));
     const hostTxt = host ? ` (sede: ${hostOf(db, c.id, season)?.city ?? names.get(host)})` : '';
-    const msg = `🏆 ${names.get(champ)} gana la ${c.name}${hostTxt}: final contra ${names.get(finalLoser)}.`;
+    const msg = `${names.get(champ)} gana la ${c.name}${hostTxt}: final contra ${names.get(finalLoser)}.`;
     if (c.id === 16 || champ === u.user_club_id || finalLoser === u.user_club_id) addNews(db, 'competicion', msg, u.user_club_id);
     if (c.id === 16 || c.league === NBA) ev.push(msg);
   }

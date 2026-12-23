@@ -38,7 +38,7 @@ export function NationalsScreen({ nav, myClub }: { nav: Nav; myClub: number }) {
         return (
           <section key={key}>
             <h3 className="tap" onClick={() => setOpen(isOpen ? null : key)}>{isOpen ? '▾' : '▸'} {e.name}</h3>
-            {final && <p className="small">🏆 Final: <b>{final.homeName} {final.home_pts}-{final.away_pts} {final.awayName}</b></p>}
+            {final && <p className="small">Final: <b>{final.homeName} {final.home_pts}-{final.away_pts} {final.awayName}</b></p>}
             {isOpen && (
               <ul className="plain small">
                 {e.games.map((g) => (

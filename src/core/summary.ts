@@ -39,10 +39,10 @@ export function seasonSummary(db: Db, season?: number) {
     const mine = series.filter((x) => x.high_id === me || x.low_id === me);
     const last = mine[mine.length - 1];
     let result: string;
-    if (champ?.champion_id === me) result = '🏆 Campeón';
+    if (champ?.champion_id === me) result = 'Campeón';
     else if (!last) result = comp === 1 ? 'Sin playoffs' : 'Eliminado en la fase de grupos';
     else if (last.winner_id === null) result = `En juego (${ROUND(comp, last.round, rounds || 3, s)})`;
-    else if (last.round === rounds) result = '🥈 Subcampeón';
+    else if (last.round === rounds) result = 'Subcampeón';
     else result = `Eliminado en ${ROUND(comp, last.round, rounds || 3, s)}`;
     runs.push({ comp: COMP_INFO[comp]?.name ?? '', result, champion: champ?.name ?? null });
   }

@@ -8,7 +8,7 @@ export function HallOfFame({ nav }: { nav: Nav }) {
   if (!data) return <Loading error={error} />;
   return (
     <section>
-      <h3>🏛️ Salón de la fama</h3>
+      <h3>Salón de la fama</h3>
       {data.length === 0 && <p className="muted">Aún no hay nadie. Entra quien se retira tras ganar un MVP, estar 3 veces en el quinteto ideal o jugar 300 partidos con 12 o más de valoración media.</p>}
       <ul className="plain sumlist">
         {data.map((h) => (
@@ -48,15 +48,15 @@ export function ClubLegends({ clubId, nav, part }: { clubId: number; nav: Nav; p
         {data.ranking.map((r, i) => (
           <li key={r.player_id} className="tap" onClick={() => (r.records.length && open !== r.player_id ? setOpen(r.player_id) : nav.player(r.player_id))}>
             <span>
-              {i + 1}. {shortName(r.name)}{r.records.length > 0 && <span className="recb" title={r.records.join(' · ')}> 🏅{r.records.length > 1 ? `×${r.records.length}` : ''}</span>}
-              {' '}<small className="muted">{r.seasons} {r.seasons === 1 ? 'temp.' : 'temps.'} · {r.gp} PJ{r.titles ? ` · ${r.titles} 🏆` : ''}{r.awards ? ` · ${r.awards} ⭐` : ''}{r.retired ? ' · ret.' : ''}</small>
+              {i + 1}. {shortName(r.name)}{r.records.length > 0 && <span className="recb" title={r.records.join(' · ')}> {r.records.length > 1 ? `${r.records.length} récords` : 'récord'}</span>}
+              {' '}<small className="muted">{r.seasons} {r.seasons === 1 ? 'temp.' : 'temps.'} · {r.gp} PJ{r.titles ? ` · ${r.titles} ${r.titles === 1 ? 'título' : 'títulos'}` : ''}{r.awards ? ` · ${r.awards} ${r.awards === 1 ? 'premio' : 'premios'}` : ''}{r.retired ? ' · ret.' : ''}</small>
               {open === r.player_id && <small className="recs">Récords: {r.records.join(' · ')}. Toca otra vez para ver su ficha.</small>}
             </span>
             <b>{r.score}</b>
           </li>
         ))}
       </ol>
-      <p className="muted small">Puntos de leyenda: temporadas, partidos, valoración, anotación, defensa (robos, tapones y rebotes), títulos ganados con el club (🏆), +2 por cada premio individual con el club (⭐: MVP, quintetos, mejor defensor, jugador del mes…) y +1 por cada récord del club que tenga ahora (🏅; si se lo quitan, lo pierde).</p>
+      <p className="muted small">Puntos de leyenda: temporadas, partidos, valoración, anotación, defensa (robos, tapones y rebotes), títulos ganados con el club, +2 por cada premio individual con el club (MVP, quintetos, mejor defensor, jugador del mes…) y +1 por cada récord del club que tenga ahora (si se lo quitan, lo pierde).</p>
     </section>
   ) : null;
   const gcats: [string, string][] = [['pts', 'Puntos'], ['reb', 'Rebotes'], ['ast', 'Asistencias'], ['val', 'Valoración'], ['t3', 'Triples'], ['stl', 'Robos'], ['blk', 'Tapones']];
@@ -89,7 +89,7 @@ export function ClubLegends({ clubId, nav, part }: { clubId: number; nav: Nav; p
                 <ol className="plain sumlist">
                   {rows.map((r, i) => (
                     <li key={i} className="tap" onClick={() => nav.game(r.game_id)}>
-                      <span>{i === 0 ? '🏅 ' : ''}{shortName(r.name)} <small className="muted">vs {r.rival} · {seasonLabel(r.season)}</small></span>
+                      <span>{shortName(r.name)} <small className="muted">vs {r.rival} · {seasonLabel(r.season)}</small></span>
                       <b>{f0(r.v)}</b>
                     </li>
                   ))}

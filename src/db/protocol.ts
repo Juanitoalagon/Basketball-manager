@@ -5,6 +5,8 @@ export interface Status {
   appVersion: string;
   schemaVersion: number;
   universe: UniverseInfo | null;
+  /** v0.34 «Mi jugador»: por crear, en marcha o terminada; null = partida de mánager. */
+  career: 'crear' | 'activa' | 'fin' | null;
   revision: number;
   sizeBytes: number;
   counts: Record<string, number>;

@@ -114,7 +114,7 @@ export function nbaeDecide(db: Db, season: number, seed: number, userClub: numbe
     out.push({ city: c.city, clubId: chosen, existing });
   }
   setSetting(db, 'nbae.perm', JSON.stringify(out));
-  return [`🌍 NBA Europe arranca esta temporada (${season}-${String(season + 1).slice(2)}) con 16 equipos: 12 permanentes y 4 por méritos.`, ...ev];
+  return [`NBA Europe arranca esta temporada (${season}-${String(season + 1).slice(2)}) con 16 equipos: 12 permanentes y 4 por méritos.`, ...ev];
 }
 
 function candidateClub(db: Db, name: string) {
@@ -172,7 +172,7 @@ export function nbaeSetup(db: Db, season: number, userClub: number | null): stri
   const ids = [...p.map((x) => x.clubId), ...merit.map((m) => m.clubId)];
   setSetting(db, `nbae.members.${season}`, JSON.stringify(ids));
   const names = new Map(db.rows<{ id: number; name: string }>(`SELECT id, name FROM club WHERE id IN (${ids.join(',')})`).map((c) => [c.id, c.name]));
-  return [`🌍 NBA Europe ${season}-${String(season + 1).slice(2)}: por méritos entran ${merit.map((m) => `${names.get(m.clubId)} (${m.why})`).join(', ')}.`];
+  return [`NBA Europe ${season}-${String(season + 1).slice(2)}: por méritos entran ${merit.map((m) => `${names.get(m.clubId)} (${m.why})`).join(', ')}.`];
 }
 
 /** ¿Le ofrecen a tu club una plaza para la temporada que viene? (se ve al acabar la temporada) */

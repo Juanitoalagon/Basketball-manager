@@ -5,7 +5,7 @@ import { ATTR_KEYS } from './attributes';
  * Regla: nunca se edita una migración ya publicada; se añade otra al final.
  */
 
-export const APP_VERSION = '0.32.0';
+export const APP_VERSION = '0.34.0';
 export const FORMAT_VERSION = 1;
 /** Hasta la fase 3 no hay motor real: los partidos de prueba son sintéticos. */
 export const ENGINE_VERSION = '0.1';
@@ -543,6 +543,26 @@ MIGRATIONS.push({
   sql: `ALTER TABLE contract ADD COLUMN two_way INTEGER;`,
 });
 
+MIGRATIONS.push({
+  version: 23,
+  name: 'índices para agentes libres y partidos por competición',
+  // v0.34: buscar agentes libres recorría a todos los retirados; y contar partidos de una liga, los de toda la temporada.
+  sql: `
+    CREATE INDEX IF NOT EXISTS player_free ON player(id) WHERE club_id IS NULL AND retired = 0 AND youth = 0;
+    CREATE INDEX IF NOT EXISTS game_comp ON game(season, competition_id, stage, status);
+    CREATE INDEX IF NOT EXISTS pss_club ON player_season_stats(club_id, season);
+  `,
+});
+
+/** v0.34 «Mi jugador»: lo que el motor necesita saber de él (id, confianza del entrenador y riesgo de lesión). */
+export interface MyBoost { id: number; imp: number; inj: number }
+export function myBoost(db: Db): MyBoost | null {
+  const v = getSetting(db, 'mj.boost');
+  return v ? (JSON.parse(v) as MyBoost) : null;
+}
+/** Id del jugador del usuario, o −1 en una partida de mánager (para excluirlo de lo que hace la IA). */
+export const myId = (db: Db): number => Number(getSetting(db, 'mj.pid') || -1);
+
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.version;
 
 export function schemaVersion(db: Db): number {
@@ -581,6 +601,15 @@ export const TABLES = [
 ] as const;
 /** Tablas de la partida (todas menos ajustes y migraciones): se vacían al crear un universo. */
 export const GAME_TABLES = ['game_mvp', 'month_award', 'cash_log', 'player_onoff', 'player_actions', 'player_action_stats', 'precontract', 'draft_pick', 'hall_of_fame', 'retired_number', 'promise', 'lineup_unit', 'tactic_preset', 'player_training', 'loan', 'objective', 'player_tendency', 'negotiation', 'market_offer', 'award', 'watch', 'scouted', 'comp_group', 'lineup', 'tactics', 'real_game_line', 'real_prediction', 'contract', 'transfer', 'news', 'club_season_finance', 'shot_zone_stats', 'player_season_stats', 'season_result', 'playoff_series', 'game_pbp', 'game_shots', 'game_player_box', 'game_team_box', 'game', 'season', 'player_attributes', 'player', 'club', 'competition', 'universe', 'import_batch'];
+
+/**
+ * v0.34: estadísticas de las tablas para que SQLite elija bien los índices. Sin ellas, sumar los minutos de un jugador
+ * recorría a todos los de la temporada. Tarda milésimas; se hace al abrir y al empezar cada temporada.
+ */
+export function analyzeDb(db: Db): void {
+  db.exec('PRAGMA analysis_limit = 1000');
+  db.exec('ANALYZE');
+}
 
 export function getSetting(db: Db, key: string): string | null {
   return db.rows<{ value: string }>('SELECT value FROM settings WHERE key = ?', [key])[0]?.value ?? null;

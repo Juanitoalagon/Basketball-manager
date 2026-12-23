@@ -10,11 +10,11 @@ import { Rng, mixSeed } from './rng';
 import { fansOnMove } from './fans';
 import { type Db, bumpRevision, transaction, cashReason } from './schema';
 import { getUniverse, freeNumber } from './season';
-import { aiRefillNationals, cupoAllowsIn, cupoAllowsOut, cupoCounts } from './world';
+import { aiRefillNationals, canRefillNationals, cupoAllowsIn, cupoAllowsOut, cupoCounts } from './world';
 import { cupoOf, CUPO_RULES } from './names';
 import { NBA, NCAA, NCAA_MSG, isNcaaClub } from './leagues';
 import { tieOf, tieSalaryF } from './legends';
-import { expPirPerMin } from './rotation';
+import { expInClub, pirContexts } from './context';
 import { type PromiseTerms, effectiveDiscount } from './promises';
 import { ROSTER_MAX, ROSTER_MIN, addNews, askSalary, econOf, marketValue, payroll, wageLimit, type MarketResult } from './market';
 
@@ -69,19 +69,20 @@ export function clubLevel(db: Db, clubId: number | null, cache?: Map<number, num
   cache?.set(clubId, v);
   return v;
 }
-/** Nivel de club que espera un jugador por su media: 70 → 65, 80 → 90. */
-export const ovrLevel = (ovr: number) => 65 + 2.5 * (ovr - 70);
+/** Nivel de club que espera un jugador por su media: 70 → 65, 80 → 90. v0.33: como mucho 100 (no hay clubes por encima). */
+export const ovrLevel = (ovr: number) => Math.min(100, 65 + 2.5 * (ovr - 70));
 /**
  * v0.16: bajar de categoría. Un jugador compara el nivel del club que le quiere con el suyo: la mitad el de su club
  * actual y la mitad el que le corresponde por su media (si juega menos de 15 minutos, 10 menos: quiere jugar; un agente
- * libre, solo el de su media). Si el club que le quiere está más de 6 por debajo, pide un 3 % más por cada punto de
- * diferencia, hasta un 60 % más. Prometerle ser titular le convence: cuenta el 60 % de la diferencia.
+ * libre, solo el de su media). Si el club que le quiere está más de 6 por debajo, pide un 2 % más por cada punto de
+ * diferencia, hasta un 35 % más. Prometerle ser titular le convence: cuenta el 60 % de la diferencia.
  */
 export function stepDownFactor(fromLevel: number | null, toLevel: number, ovr: number, mpg: number | null, promise: PromiseTerms['kind'] | null = null): number {
   const own = ovrLevel(ovr);
   const from = fromLevel === null ? own : 0.5 * fromLevel + 0.5 * own - (mpg !== null && mpg < 15 ? 10 : 0);
   const gap = (from - toLevel) * (promise === 'titular' ? 0.6 : 1);
-  return gap <= 6 ? 1 : Math.min(1.6, 1 + 0.03 * (gap - 6));
+  // v0.33: un 2 % por punto y hasta un 35 % (antes 3 % y 60 %).
+  return gap <= 6 ? 1 : Math.min(1.35, 1 + 0.02 * (gap - 6));
 }
 export type Interest = 'quiere' | 'convencer' | 'dificil';
 export const interestOf = (f: number): Interest => (f <= 1.06 ? 'quiere' : f <= 1.25 ? 'convencer' : 'dificil');
@@ -142,7 +143,8 @@ export function requiredSalary(db: Db, playerId: number, clubId: number, years: 
   const e = econOf(db, playerId);
   const pref = preferredYears(e.econ.age);
   const fit = 1 - 0.05 * Math.abs(years - pref);
-  const att = renewal ? Math.max(1.02, attractiveness(db, clubId)) : attractiveness(db, clubId);
+  // v0.33: la poca reputación ya cuenta en «bajar de categoría»: aquí encarece como mucho un 5 % (antes contaba dos veces).
+  const att = renewal ? Math.max(1.02, attractiveness(db, clubId)) : Math.max(0.95, attractiveness(db, clubId));
   const moodF = e.econ.morale < 40 ? 1.12 : e.econ.morale >= 75 && renewal ? 0.96 : 1;
   const value = Math.max(e.value, 120_000);
   const clauseF = clause === null ? 1 : clause < value * 1.5 ? 0.96 : clause > value * 4 ? 1.06 : 1;
@@ -160,6 +162,38 @@ export function requiredSalary(db: Db, playerId: number, clubId: number, years: 
   // v0.20: carácter (leal pide menos al renovar; mercenario, más siempre).
   const traitF = traitSalaryF(e.traits, renewal);
   return round((ask * moodF * clauseF * nbaF * promiseF * stepF * tieF * traitF) / (att * fit), 5_000);
+}
+
+/**
+ * v0.33: renovar con tu club. ¿Ha firmado o renovado contigo desde el último verano? (los intercambios no cuentan: ahí
+ * no negoció contigo).
+ */
+function dealSinceSummer(db: Db, playerId: number, clubId: number): boolean {
+  const u = getUniverse(db)!;
+  const lastDay = (s: number) => Number(db.rows<{ d: number | null }>("SELECT MAX(day) AS d FROM game WHERE season = ? AND (competition_id <= 6 OR competition_id = 14)", [s])[0]?.d ?? 999);
+  const now = u.phase === 'fin' ? u.game_season + 1 : u.game_season;
+  return db.rows<{ season: number; day: number }>("SELECT season, day FROM transfer WHERE player_id = ? AND to_club = ? AND kind IN ('libre', 'renovacion', 'traspaso', 'clausula') AND season >= ?", [playerId, clubId, now - 1])
+    .some((t) => (t.season >= now ? true : t.day >= lastDay(t.season)));
+}
+/** Por qué no se puede renovar ahora (null = sí) y cuántos años como mucho: ningún contrato pasa de cinco temporadas. */
+export function renewLimits(db: Db, playerId: number, clubId: number): { block: string | null; maxYears: number } {
+  const e = econOf(db, playerId);
+  if (e.until === null) return { block: 'No tiene contrato.', maxYears: 0 };
+  const last = e.season + 4 + (e.phase === 'fin' ? 1 : 0);
+  const maxYears = Math.min(4, last - e.until);
+  if (e.yearsLeft > 0 && dealSinceSummer(db, playerId, clubId)) return { block: `${e.name} ya ha negociado contigo esta temporada: no vuelve a hacerlo hasta el verano.`, maxYears };
+  if (maxYears < 1) return { block: `${e.name} ya tiene contrato hasta ${e.until + 1}: de momento no se puede ampliar más.`, maxYears: 0 };
+  return { block: null, maxYears };
+}
+/**
+ * v0.33: lo mínimo que acepta cobrar al renovar. Con años de contrato por delante: un 10 % menos de lo que cobra por
+ * cada año que le amplías (hasta un 30 %). Si acaba contrato pero ha firmado contigo esta temporada: un 10 % menos.
+ */
+export function renewFloor(db: Db, playerId: number, clubId: number, years: number): number {
+  const e = econOf(db, playerId);
+  if (e.salary === null || e.until === null || e.until_date) return 0;
+  if (e.yearsLeft > 0) return Math.round((e.salary * (1 - Math.min(0.3, 0.1 * Math.max(1, Math.round(years))))) / 5_000) * 5_000;
+  return dealSinceSummer(db, playerId, clubId) ? Math.round((e.salary * 0.9) / 5_000) * 5_000 : 0;
 }
 
 /** Cuánto puede llegar a ceder un jugador: los veteranos y los contentos, más; en una renovación, un poco más. */
@@ -192,7 +226,8 @@ export function playerDecision(db: Db, playerId: number, clubId: number, t: Term
   const x = EXTRAS;
   if (x && x.bonus > t.salary * 0.5) return { ok: false, message: 'La prima por objetivos no puede pasar de la mitad del sueldo.' };
   const base = requiredSalary(db, playerId, clubId, t.years, t.clause, renewal, t.promise ?? null, t.factor) * (x?.optOut ? 1 - OPTOUT_DISCOUNT : 1);
-  const need = round(base * (1 - m.give), 5_000);
+  const floor = renewal ? renewFloor(db, playerId, clubId, t.years) : 0;
+  const need = Math.max(floor, round(base * (1 - m.give), 5_000));
   // Lo que vale para él la oferta: el sueldo más la prima (que no es segura).
   const offered = t.salary + (x ? BONUS_VALUE * x.bonus : 0);
   if (offered >= need) return { ok: true, message: 'Acepta.' };
@@ -201,7 +236,7 @@ export function playerDecision(db: Db, playerId: number, clubId: number, t: Term
   haggle(m, short, playerMaxGive(e.econ.age, e.econ.morale, renewal));
   setMood(db, playerId, party, m);
   // La contraoferta, en sueldo fijo (con la prima que ya ofreces).
-  const counter = Math.max(round(base * (1 - m.give) - (x ? BONUS_VALUE * x.bonus : 0), 5_000), t.salary + 5_000);
+  const counter = Math.max(round(Math.max(floor, base * (1 - m.give)) - (x ? BONUS_VALUE * x.bonus : 0), 5_000), t.salary + 5_000);
   const pref = preferredYears(e.econ.age);
   const hint = t.years !== pref ? ` Prefiere ${pref} ${pref === 1 ? 'temporada' : 'temporadas'}.` : '';
   const moved = m.give > before + 0.001;
@@ -212,13 +247,13 @@ export function playerDecision(db: Db, playerId: number, clubId: number, t: Term
     patience: m.mood,
     message: m.mood <= 0
       ? `${e.name} rompe las negociaciones: no volverá a escucharte esta temporada.`
-      : `${tone} ${e.name} firmaría por ${eur(counter)} por temporada.${hint} Paciencia: ${m.mood} %.`,
+      : `${tone} ${e.name} firmaría por ${eur(counter)} por temporada${floor > 0 && counter <= floor + 5_000 && counter >= floor ? ' (ya no baja más de lo que cobra)' : ''}.${hint} Paciencia: ${m.mood} %.`,
   };
 }
 
 /** Lo que pide ahora mismo (con lo que haya cedido ya en esta negociación). */
 export function currentNeed(db: Db, playerId: number, clubId: number, years: number, clause: number | null, renewal = false): number {
-  return round(requiredSalary(db, playerId, clubId, years, clause, renewal) * (1 - given(db, playerId, clubId)), 5_000);
+  return Math.max(renewal ? renewFloor(db, playerId, clubId, years) : 0, round(requiredSalary(db, playerId, clubId, years, clause, renewal) * (1 - given(db, playerId, clubId)), 5_000));
 }
 
 /**
@@ -295,7 +330,7 @@ export function defaultClause(value: number, rng: Rng) {
 
 /* ───────────── Movimiento de un jugador entre clubes ───────────── */
 
-function movePlayer(db: Db, playerId: number, from: number, to: number, fee: number, kind: string) {
+function movePlayer(db: Db, playerId: number, from: number, to: number, fee: number, kind: string, refill = true) {
   const u = getUniverse(db)!;
   fansOnMove(db, playerId, from, to);
   cashReason(db, 'Traspaso');
@@ -311,7 +346,7 @@ function movePlayer(db: Db, playerId: number, from: number, to: number, fee: num
   db.exec('UPDATE contract SET club_id = ? WHERE player_id = ?', [to, playerId]);
   const c = db.rows<{ salary: number; until: number }>('SELECT salary, until FROM contract WHERE player_id = ?', [playerId])[0];
   db.exec('INSERT INTO transfer (season, day, player_id, from_club, to_club, fee, salary, until, kind) VALUES (?,?,?,?,?,?,?,?,?)', [u.game_season, u.game_day, playerId, from, to, fee, c?.salary ?? null, c?.until ?? null, kind]);
-  aiRefillNationals(db, from);
+  if (refill) aiRefillNationals(db, from);
 }
 
 /* ───────────── Ofertas de la IA por tus jugadores ───────────── */
@@ -499,7 +534,7 @@ export function tradeWorth(e: ReturnType<typeof econOf>, db?: Db): number {
       [e.id, e.id, e.season],
     )[0];
     if (r?.sec && r.sec >= 18_000 && r.pir !== null) {
-      const ratio = r.pir / (r.sec / 60) / Math.max(0.05, expPirPerMin(ovr, r.pos1));
+      const ratio = r.pir / (r.sec / 60) / Math.max(0.05, expInClub(pirContexts(db, e.season), e.club_id, ovr, r.pos1));
       ovr += Math.max(-4, Math.min(4, (ratio - 1) * 8));
     }
   }
@@ -526,7 +561,10 @@ export function tradeValue(db: Db, p: TradeProposal) {
     .sort((a, b) => b.worth - a.worth)
     .map((x, i) => ({ id: x.id, name: x.name, value: round(x.worth, 5_000), counted: round(x.worth * (i === 0 ? 1 : i === 1 ? 0.5 : 0.25), 5_000), salary: x.salary }));
   const w = sellerWants(db, p.get);
-  const wantedWorth = tradeWorth(target, db) * 1.15 * (w.key ? 1.3 : 1) * (w.recent ? 1.6 : 1);
+  // v0.33: nadie cambia a un jugador por otro claramente peor solo porque tenga mejor contrato: +7 % por punto de media que pierde.
+  const bestGiven = Math.max(0, ...p.give.map((id) => econOf(db, id).econ.ovr));
+  const worse = p.give.length ? Math.max(0, target.econ.ovr - bestGiven) : 0;
+  const wantedWorth = tradeWorth(target, db) * 1.15 * (w.key ? 1.3 : 1) * (w.recent ? 1.6 : 1) * (1 + 0.07 * Math.min(8, worse));
   const worthGiven = parts.reduce((a, x) => a + x.counted, 0);
   // v0.27: todo en el mismo dinero que un fichaje normal. Lo que pide es lo que te pediría por venderlo (con lo que
   // ya haya rebajado y nunca más que su cláusula); tus jugadores descuentan la parte de su valor que cubren.
@@ -570,12 +608,20 @@ export function proposeTrade(db: Db, p: TradeProposal): MarketResult & { counter
     return { nac: all.filter((x) => x === 'NAC').length, ext: all.filter((x) => x === 'EXT').length };
   };
   const mine = cupoAfter(me, p.give, [p.get]);
-  if (mine.nac < CUPO_RULES.minNac) return { ok: false, message: `Te quedarías con menos de ${CUPO_RULES.minNac} nacionales.` };
+  // v0.33: si das un nacional y recibes otro no empeoras, aunque estés en el mínimo (o por debajo).
+  const mineNow = cupoAfter(me, [], []);
+  if (mine.nac < CUPO_RULES.minNac && mine.nac < mineNow.nac) return { ok: false, message: `Te quedarías con menos de ${CUPO_RULES.minNac} nacionales. Pide a cambio un nacional, ficha a uno libre o sube a un canterano antes.` };
   // v0.16: como al fichar, puedes tener más extracomunitarios (en Liga y Copa solo se convocan 2).
   const isEs = db.rows<{ country: string }>('SELECT country FROM club WHERE id = ?', [other])[0]?.country === 'ES';
   if (isEs) {
     const theirs = cupoAfter(other, [p.get], p.give);
-    if (theirs.nac < CUPO_RULES.minNac || theirs.ext > CUPO_RULES.maxExt) return { ok: false, message: `${clubName(db, other)} no puede: rompería sus cupos.` };
+    // v0.33: el otro club puede quedarse corto de nacionales si tiene cómo reponerlo (sube a un canterano o ficha a uno
+    // libre, como cuando vende); y los extracomunitarios, con el mismo tope que al fichar (3; 5 si juega la EuroLeague).
+    const now = cupoAfter(other, [], []);
+    const big = db.rows("SELECT 1 FROM comp_group WHERE club_id = ? AND competition_id IN (4, 14) AND season = ?", [other, u.game_season]).length > 0;
+    const maxExt = CUPO_RULES.maxExt + (big ? 3 : 1);
+    if (theirs.ext > maxExt && theirs.ext > now.ext) return { ok: false, message: `${clubName(db, other)} no puede: tendría ${theirs.ext} extracomunitarios y su máximo es ${maxExt}.` };
+    if (theirs.nac < Math.min(CUPO_RULES.minNac, now.nac) && !canRefillNationals(db, other)) return { ok: false, message: `${clubName(db, other)} se quedaría con ${theirs.nac} nacionales y no tiene canteranos ni agentes libres nacionales para reponerlo. Ofrécele un nacional.` };
   }
   // Sueldos: los dos clubes tienen que poder pagar lo que entra.
   const salIn = target.salary ?? 0;
@@ -601,8 +647,9 @@ export function proposeTrade(db: Db, p: TradeProposal): MarketResult & { counter
     };
   }
   transaction(db, () => {
-    movePlayer(db, p.get, other, me, 0, 'cambio');
-    for (const id of p.give) movePlayer(db, id, me, other, 0, 'cambio');
+    movePlayer(db, p.get, other, me, 0, 'cambio', false);
+    for (const id of p.give) movePlayer(db, id, me, other, 0, 'cambio', false);
+    aiRefillNationals(db, other);
     if (cash) {
       cashReason(db, 'Intercambio');
       db.exec('UPDATE club SET cash = cash - ? WHERE id = ?', [cash, me]);
@@ -625,36 +672,59 @@ export { marketValue, askSalary };
 
 /**
  * v0.16: buscar intercambio. Jugadores de otros clubes (no NBA ni NCAA, no cedidos) por los que su club aceptaría
- * a tu jugador sin dinero de por medio (lo que vale para ellos llega a lo que piden), con sueldos y plantillas que
- * cuadran. Ordenados por media; hasta 12.
+ * a tu jugador, con sueldos, plantillas y cupos que cuadran.
+ * v0.33: antes salían casi siempre veteranos (son los que menos valen en el mercado y la lista iba solo por media).
+ * Ahora hay tres grupos de hasta 5: rinden ya (por media, hasta 31 años y como mucho 2 veteranos), en su mejor edad o
+ * jóvenes con futuro (24 o menos, por lo que valdrán) y «poniendo algo de dinero» (hasta un 40 % de lo que piden, si
+ * tienes caja). Como mucho 2 por club en cada grupo.
  */
+export type SwapGroup = 'ya' | 'futuro' | 'dinero';
 export function tradeSearch(db: Db, playerId: number) {
   const u = getUniverse(db)!;
   const me = u.user_club_id!;
   const mine = econOf(db, playerId);
   if (mine.club_id !== me) return [];
-  const myBudget = db.rows<{ budget: number }>('SELECT budget FROM club WHERE id = ?', [me])[0]!.budget;
   const myPay = payroll(db, me);
-  const cands = db.rows<{ id: number; club_id: number; ovr: number; name: string; pos1: string; pos2: string | null; club: string; age: number; nationality: string }>(
-    `SELECT p.id, p.club_id, a.ovr, p.name, p.pos1, p.pos2, c.name AS club, ? - p.birth_year AS age, p.nationality FROM player p
+  const limit = wageLimit(db, me);
+  const cash = db.rows<{ cash: number }>('SELECT cash FROM club WHERE id = ?', [me])[0]!.cash;
+  const cands = db.rows<{ id: number; club_id: number; ovr: number; pot: number; name: string; pos1: string; pos2: string | null; club: string; age: number; nationality: string }>(
+    `SELECT p.id, p.club_id, a.ovr, p.potential_est AS pot, p.name, p.pos1, p.pos2, c.name AS club, ? - p.birth_year AS age, p.nationality FROM player p
      JOIN player_attributes a ON a.player_id = p.id AND a.season = ? JOIN club c ON c.id = p.club_id
      WHERE p.club_id <> ? AND p.retired = 0 AND p.youth = 0 AND c.competition_id NOT IN (?, ?) AND p.id NOT IN (SELECT player_id FROM loan)
-       AND a.ovr BETWEEN ? AND ? ORDER BY a.ovr DESC LIMIT 250`,
-    [u.game_season, u.game_season, me, NBA, NCAA, mine.econ.ovr - 6, mine.econ.ovr + 6],
+       AND (a.ovr BETWEEN ? AND ? OR (? - p.birth_year <= 24 AND a.ovr BETWEEN ? AND ? AND p.potential_est >= ?)) ORDER BY a.ovr DESC, p.id LIMIT 500`,
+    [u.game_season, u.game_season, me, NBA, NCAA, mine.econ.ovr - 5, mine.econ.ovr + 6, u.game_season, mine.econ.ovr - 14, mine.econ.ovr + 6, mine.econ.ovr - 2],
   );
-  const out: { id: number; name: string; pos: string; ovr: number; age: number; club: string; club_id: number; salary: number; nationality: string; margin: number }[] = [];
-  const bud = new Map<number, number>();
+  const out: { group: SwapGroup; id: number; name: string; pos: string; ovr: number; pot: number; age: number; club: string; club_id: number; salary: number; nationality: string; margin: number; cash: number }[] = [];
+  const bud = new Map<number, { b: number; pay: number }>();
+  const all: typeof out = [];
   for (const c of cands) {
     if (isNcaaClub(db, c.club_id)) continue;
+    const e = econOf(db, c.id);
+    const salIn = e.salary ?? 0;
+    if (myPay - (mine.salary ?? 0) + salIn > limit) continue;
+    const t = bud.get(c.club_id) ?? { b: db.rows<{ budget: number }>('SELECT budget FROM club WHERE id = ?', [c.club_id])[0]!.budget, pay: payroll(db, c.club_id) };
+    bud.set(c.club_id, t);
+    if (t.pay - salIn + (mine.salary ?? 0) > t.b * 1.05) continue;
     const v = tradeValue(db, { give: [playerId], get: c.id, cash: 0 });
-    if (v.offered < v.wanted) continue;
-    const salIn = v.target.salary;
-    if (myPay - (mine.salary ?? 0) + salIn > myBudget) continue;
-    const tb = bud.get(c.club_id) ?? db.rows<{ budget: number }>('SELECT budget FROM club WHERE id = ?', [c.club_id])[0]!.budget;
-    bud.set(c.club_id, tb);
-    if (payroll(db, c.club_id) - salIn + (mine.salary ?? 0) > tb * 1.05) continue;
-    out.push({ id: c.id, name: c.name, pos: c.pos2 ? `${c.pos1}/${c.pos2}` : c.pos1, ovr: c.ovr, age: c.age, club: c.club, club_id: c.club_id, salary: salIn, nationality: c.nationality, margin: v.offered - v.wanted });
-    if (out.length >= 12) break;
+    const gap = Math.max(0, v.wanted - v.offered);
+    if (gap > 0 && (gap > v.wanted * 0.4 || gap > cash)) continue;
+    const group: SwapGroup = gap > 0 ? 'dinero' : c.age <= 24 || (c.age <= 27 && c.pot >= c.ovr + 3) ? 'futuro' : 'ya';
+    all.push({ group, id: c.id, name: c.name, pos: c.pos2 ? `${c.pos1}/${c.pos2}` : c.pos1, ovr: c.ovr, pot: c.pot, age: c.age, club: c.club, club_id: c.club_id, salary: salIn, nationality: c.nationality, margin: v.offered - v.wanted, cash: Math.ceil(gap / 5_000) * 5_000 });
+  }
+  // Lo que ganas con el cambio: la media de ahora, menos lo que caerá con la edad y más lo que le queda por crecer.
+  const score = (x: (typeof all)[number]) => x.ovr - 0.9 * Math.max(0, x.age - 30) + (x.group === 'futuro' ? 0.6 : 0.3) * Math.max(0, x.pot - x.ovr) * (x.age <= 24 ? 1 : 0.5) - x.cash / 2_000_000;
+  for (const g of ['ya', 'futuro', 'dinero'] as const) {
+    const perClub = new Map<number, number>();
+    let old = 0;
+    let n = 0;
+    for (const x of all.filter((y) => y.group === g).sort((a, b) => score(b) - score(a))) {
+      if (n >= 5) break;
+      if ((perClub.get(x.club_id) ?? 0) >= 2 || (x.age >= 32 && old >= 2)) continue;
+      perClub.set(x.club_id, (perClub.get(x.club_id) ?? 0) + 1);
+      if (x.age >= 32) old++;
+      out.push(x);
+      n++;
+    }
   }
   return out;
 }

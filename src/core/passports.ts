@@ -241,7 +241,7 @@ export function fibaWindow(db: Db, season: number, tag: string, seed: number, us
       if (cupoOf(p.nationality) !== 'EXT') continue;
       if (rng.chance(ROOTS_CHANCE)) {
         grant(db, p, { code: q.code });
-        if (p.club_id === userClub) { addNews(db, 'club', `🛂 ${p.name} obtiene el pasaporte de ${name} por sus raíces (Cotonú): ya cuenta como comunitario.`, userClub, p.id, { type: 'player', id: p.id }); ev.push(`${p.name} obtiene el pasaporte de ${name}.`); }
+        if (p.club_id === userClub) { addNews(db, 'club', `${p.name} obtiene el pasaporte de ${name} por sus raíces (Cotonú): ya cuenta como comunitario.`, userClub, p.id, { type: 'player', id: p.id }); ev.push(`${p.name} obtiene el pasaporte de ${name}.`); }
       } else if (p.club_id === userClub) addNews(db, 'club', `${name} todavía no reconoce las raíces de ${p.name}. Puedes volver a pedirlo.`, userClub, p.id, { type: 'player', id: p.id });
       continue;
     }
@@ -250,7 +250,7 @@ export function fibaWindow(db: Db, season: number, tag: string, seed: number, us
     if (why) { if (p.club_id === userClub) addNews(db, 'club', `${n.name} no tramita el pasaporte de ${p.name}: ${why}`, userClub, p.id); continue; }
     if (rng.chance(chanceOf(p.ovr, n))) {
       grant(db, p, n);
-      if (p.club_id === userClub) { addNews(db, 'club', `🛂 ${p.name} obtiene el pasaporte de ${n.name}: desde ya cuenta como comunitario.`, userClub, p.id, { type: 'player', id: p.id }); ev.push(`${p.name} obtiene el pasaporte de ${n.name}.`); }
+      if (p.club_id === userClub) { addNews(db, 'club', `${p.name} obtiene el pasaporte de ${n.name}: desde ya cuenta como comunitario.`, userClub, p.id, { type: 'player', id: p.id }); ev.push(`${p.name} obtiene el pasaporte de ${n.name}.`); }
     } else if (p.club_id === userClub) addNews(db, 'club', `${n.name} rechaza por ahora el pasaporte de ${p.name}. Puedes volver a pedirlo.`, userClub, p.id, { type: 'player', id: p.id });
   }
   save(db, 'natz.req', []);
@@ -266,7 +266,7 @@ export function fibaWindow(db: Db, season: number, tag: string, seed: number, us
     if (!best) continue;
     if (best.club_id === userClub) {
       off.push({ pid: best.id, code: n.code, season });
-      addNews(db, 'club', `🛂 ${n.name} ofrece el pasaporte a ${best.name} (contaría como comunitario). Decide en su ficha.`, userClub, best.id, { type: 'player', id: best.id });
+      addNews(db, 'club', `${n.name} ofrece el pasaporte a ${best.name} (contaría como comunitario). Decide en su ficha.`, userClub, best.id, { type: 'player', id: best.id });
     } else {
       grant(db, best, n);
       const club = db.rows<{ country: string }>('SELECT country FROM club WHERE id = ?', [best.club_id])[0];

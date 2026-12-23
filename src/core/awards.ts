@@ -130,7 +130,7 @@ function awardsFor(db: Db, season: number, comp: number): string[] {
     }
   }
   // v0.32: la noticia de los premios de la competición, en la prensa.
-  if (parts.length) addNews(db, 'prensa', `🏅 Premios de ${compName} ${season}-${String((season + 1) % 100).padStart(2, '0')}: ${parts.join('; ')}.`);
+  if (parts.length) addNews(db, 'prensa', `Premios de ${compName} ${season}-${String((season + 1) % 100).padStart(2, '0')}: ${parts.join('; ')}.`);
 
   // Noticias de los premios de tu club.
   for (const a of db.rows<{ award: string; rank: number; name: string }>(
@@ -190,7 +190,7 @@ export function monthlyAwards(db: Db, season: number, month: string, userClub: n
     if (!best) continue;
     db.exec('INSERT OR REPLACE INTO month_award (season, competition_id, month, player_id, club_id, value) VALUES (?,?,?,?,?,?)', [season, comp, month, best.player_id, best.club_id, Math.round(best.v)]);
     if (best.club_id === userClub) {
-      const txt = `🏅 ${best.name} es el jugador del mes en la ${COMP_NAME[comp] ?? 'competición'} (${MONTHS[Number(month.slice(5, 7)) - 1]}).`;
+      const txt = `${best.name} es el jugador del mes en la ${COMP_NAME[comp] ?? 'competición'} (${MONTHS[Number(month.slice(5, 7)) - 1]}).`;
       addNews(db, 'premio', txt, userClub, best.player_id, { type: 'player', id: best.player_id });
       out.push(txt);
     }
@@ -210,8 +210,8 @@ export function records(db: Db) {
   const game = (expr: string) => db.rows<{ v: number; player_id: number; name: string; club: string; season: number; game_id: number; rival: string }>(
     `SELECT ${expr} AS v, b.player_id, p.name, c.short AS club, g.season, g.id AS game_id,
        (SELECT short FROM club WHERE id = CASE WHEN g.home_id = b.club_id THEN g.away_id ELSE g.home_id END) AS rival
-     FROM game_player_box b JOIN game g ON g.id = b.game_id JOIN player p ON p.id = b.player_id JOIN club c ON c.id = b.club_id
-     ORDER BY v DESC LIMIT 10`,
+     FROM (SELECT ${expr} AS v0, b.* FROM game_player_box b ORDER BY v0 DESC LIMIT 10) b JOIN game g ON g.id = b.game_id JOIN player p ON p.id = b.player_id JOIN club c ON c.id = b.club_id
+     ORDER BY v DESC`, // v0.34: primero los 10 mejores y luego sus datos
   );
   const seasonAvg = (expr: string) => db.rows<{ v: number; player_id: number; name: string; club: string; season: number; gp: number }>(
     `SELECT ${expr} * 1.0 / SUM(s.gp) AS v, s.player_id, p.name, c.short AS club, s.season, SUM(s.gp) AS gp
@@ -226,8 +226,11 @@ export function records(db: Db) {
   );
   // v0.26: dobles-dobles y triples-dobles en toda su carrera en esta partida.
   const tens = (min: number) => db.rows<{ v: number; player_id: number; name: string; gp: number; seasons: number; retired: number }>(
-    `SELECT COUNT(*) AS v, b.player_id, p.name, 0 AS gp, COUNT(DISTINCT g.season) AS seasons, p.retired FROM game_player_box b JOIN game g ON g.id = b.game_id JOIN player p ON p.id = b.player_id
-     WHERE ((b.pts >= 10) + (b.orb + b.drb >= 10) + (b.ast >= 10) + (b.stl >= 10) + (b.blk >= 10)) >= ? GROUP BY b.player_id ORDER BY v DESC LIMIT 10`,
+    `SELECT x.v, x.player_id, p.name, 0 AS gp, p.retired,
+       (SELECT COUNT(DISTINCT season) FROM player_season_stats s WHERE s.player_id = x.player_id AND s.gp > 0) AS seasons
+     FROM (SELECT COUNT(*) AS v, b.player_id FROM game_player_box b
+       WHERE ((b.pts >= 10) + (b.orb + b.drb >= 10) + (b.ast >= 10) + (b.stl >= 10) + (b.blk >= 10)) >= ? GROUP BY b.player_id ORDER BY v DESC LIMIT 10) x
+     JOIN player p ON p.id = x.player_id ORDER BY x.v DESC`,
     [min],
   );
   return {

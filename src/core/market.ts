@@ -18,10 +18,11 @@ import { getUniverse, insertPlayer, freeNumber } from './season';
 import { aiRefillNationals, cupoAllowsIn, cupoAllowsOut, cupoCounts } from './world';
 import { loanBlocker as loanBlockerFn, objectiveDelta, optionFee as optionFeeFn } from './club';
 import { seasonIncome } from './finance';
-import { NBA, NCAA, NCAA_MSG, isNcaaClub } from './leagues';
+import { GLEAGUE, NBA, NCAA, NCAA_MSG, isNcaaClub } from './leagues';
 import { outlookOf } from './outlook';
+import { freeAgencyRound, poachRound } from './freeagency';
 import { type PromiseTerms, makePromise, trustsPromises } from './promises';
-import { clubComp, clubDecision, currentNeed, currentSellerWants, defaultClause, patience, playerDecision, playerStepDown, preferredYears, requiredSalary, windowState } from './transfers';
+import { renewLimits, clubComp, clubDecision, currentNeed, currentSellerWants, defaultClause, patience, playerDecision, playerStepDown, preferredYears, requiredSalary, windowState } from './transfers';
 
 export const ROSTER_MAX = 16;
 export const ROSTER_MIN = 10;
@@ -30,8 +31,9 @@ const round = (x: number, step: number) => Math.max(step, Math.round(x / step) *
 /**
  * Sueldo de mercado de un jugador según su media (escala v0.9, con presupuestos ACB de 4 a 13 M€):
  * 72.000 € con 45, ~210.000 € con 55, ~1,1 M€ con 70, ~3,4 M€ con 80, ~10 M€ con 90.
+ * v0.33: por encima de 90 sube a la mitad de ritmo (contrato máximo): ~12 M€ con 93, ~16,7 M€ con 99 (antes, 14 y 27).
  */
-export const salaryForOvr = (ovr: number) => 72_000 * Math.exp((ovr - 45) * 0.11);
+export const salaryForOvr = (ovr: number) => 72_000 * Math.exp((Math.min(ovr, 90) - 45) * 0.11 + Math.max(0, ovr - 90) * 0.055);
 /** Escala anterior (hasta la v0.8), solo para convertir partidas antiguas. */
 const oldSalaryForOvr = (ovr: number) => 50_000 * Math.exp((ovr - 45) * 0.085);
 /** Sueldo mínimo de un profesional y de un joven de cantera. */
@@ -57,6 +59,16 @@ export interface PlayerEcon { ovr: number; age: number; potential_est: number; m
  * (sabe que va a bajar y que pocos clubes le quieren): 31 → 0,91, 33 → 0,73, 35 → 0,55, mínimo 0,35.
  */
 export const ageSalaryFactor = (age: number) => (age <= 30 ? 1 : Math.max(0.35, 1 - 0.09 * (age - 30)));
+
+/**
+ * v0.33: un agente libre con la temporada empezada va bajando lo que pide: hasta un 30 % menos a los 90 días de
+ * competición (cada vez quedan menos clubes con sitio). En verano pide lo suyo.
+ */
+export function faWaitFactor(db: Db, season: number): number {
+  const u = getUniverse(db);
+  if (!u || u.game_season !== season || u.phase !== 'regular') return 1;
+  return 1 - 0.3 * Math.min(1, u.game_day / 90);
+}
 
 /** Lo que pide por temporada para firmar o renovar. */
 export function askSalary(p: PlayerEcon): number {
@@ -101,7 +113,8 @@ export function econOf(db: Db, playerId: number) {
   const tempDaysLeft = r.until_date ? Math.max(0, Math.round((Date.parse(r.until_date) - Date.parse(todayDate(u.game_season, u.game_day))) / 86_400_000)) : null;
   const base = marketValue(e, yearsLeft);
   const value = tempDaysLeft === null ? base : round(base * 0.6 * Math.min(1, tempDaysLeft / 240), 5_000);
-  return { ...r, econ: e, ask: askSalary(e), value, yearsLeft, tempDaysLeft, season: u.game_season, day: u.game_day, phase: u.phase, userClub: u.user_club_id };
+  const ask = r.club_id === null && !r.youth ? round(askSalary(e) * faWaitFactor(db, u.game_season), 5_000) : askSalary(e);
+  return { ...r, econ: e, ask, value, yearsLeft, tempDaysLeft, season: u.game_season, day: u.game_day, phase: u.phase, userClub: u.user_club_id };
 }
 
 export function addNews(db: Db, kind: string, text: string, clubId: number | null = null, playerId: number | null = null, action: Record<string, unknown> | null = null) {
@@ -114,7 +127,7 @@ function logTransfer(db: Db, playerId: number, from: number | null, to: number |
   if (from !== null) aiRefillNationals(db, from);
 }
 const clubName = (db: Db, id: number | null) => (id ? db.rows<{ name: string }>('SELECT name FROM club WHERE id = ?', [id])[0]?.name ?? '¿?' : 'agente libre');
-const eur = (x: number) => `${Math.round(x / 1000).toLocaleString('es-ES')}.000 €`;
+export const eur = (x: number) => `${Math.round(x / 1000).toLocaleString('es-ES')}.000 €`;
 
 /**
  * Crea contratos, presupuestos y caja donde falten (universos nuevos o partidas de versiones anteriores).
@@ -476,6 +489,13 @@ export function settleWages(db: Db): void {
   }
 }
 
+/** v0.33: lo que falta para pagar los sueldos de esta temporada (sueldos − presupuesto − caja, con caja común). */
+export function wageGap(db: Db, clubId: number): number {
+  const c = db.rows<{ budget: number; cash: number }>('SELECT budget, cash FROM club WHERE id = ?', [clubId])[0];
+  if (!c) return 0;
+  return Math.max(0, payroll(db, clubId) - c.budget - Math.max(0, c.cash));
+}
+
 /**
  * Pasar dinero de la caja (traspasos) al presupuesto salarial de esta temporada, o devolver a la caja
  * lo que se pasó y no se está usando. Al acabar la temporada, lo que sobra del presupuesto vuelve a la caja
@@ -538,12 +558,14 @@ export function renewPlayer(db: Db, playerId: number, salary: number, years: num
   if (e.club_id === null || e.until === null) return { ok: false, message: 'No tiene contrato.' };
   if (retiringNow(db, playerId)) return { ok: false, message: `${e.name} ha anunciado que se retira al final de la temporada.` };
   // v0.16: también antes del último año (ampliar y subir el sueldo a uno que despunta, o bajárselo a un veterano a
-  // cambio de más años). Bajarle el sueldo: acepta un 10 % menos por cada año que le amplías (hasta un 35 %), nunca
+  // cambio de más años). Bajarle el sueldo: acepta un 10 % menos por cada año que le amplías (hasta un 30 %), nunca
   // por debajo de lo que pediría en el mercado.
-  if (e.yearsLeft > 0 && e.salary !== null && salary < e.salary) {
-    const floor = Math.round((e.salary * (1 - Math.min(0.35, 0.1 * Math.max(1, Math.round(years))))) / 5_000) * 5_000;
-    if (salary < floor) return { ok: false, message: `${e.name} no acepta tanta rebaja: por ${Math.max(1, Math.round(years))} ${years === 1 ? 'año' : 'años'} más bajaría como mucho a ${eur(floor)}.`, counter: floor };
-  }
+  // v0.33: ese mínimo ya va dentro de lo que pide (renewFloor), así que la ficha y la contraoferta dicen lo mismo; y
+  // solo se negocia una vez por temporada y hasta 5 temporadas en total (antes se podía renovar varias veces seguidas,
+  // bajando el sueldo cada vez y con contratos hasta 2040).
+  const lim = renewLimits(db, playerId, e.club_id);
+  if (lim.block) return { ok: false, message: lim.block };
+  if (Math.round(years) > lim.maxYears) return { ok: false, message: `Como mucho puede ampliar ${lim.maxYears} ${lim.maxYears === 1 ? 'año' : 'años'}: ningún contrato pasa de cinco temporadas.` };
   const budget = wageLimit(db, e.club_id);
   if (payroll(db, e.club_id) - (e.salary ?? 0) + salary > budget * 1.02) return { ok: false, message: 'Ese sueldo no cabe en tu presupuesto salarial.' };
   years = Math.max(1, Math.min(4, Math.round(years)));
@@ -600,8 +622,13 @@ export function marketInfo(db: Db, playerId: number) {
     optOut: (db.rows<{ opt_out: number }>('SELECT opt_out FROM contract WHERE player_id = ?', [playerId])[0]?.opt_out ?? 0) === 1,
     age: e.econ.age,
     preferredYears: preferredYears(e.econ.age),
+    /** v0.33: por qué no se puede renovar ahora, cuántos años como mucho y lo que pide según los años. */
+    renew: e.club_id !== null ? renewLimits(db, playerId, e.club_id) : null,
+    needBy: e.userClub ? [1, 2, 3, 4].map((y) => currentNeed(db, playerId, e.userClub!, y, null, e.club_id === e.userClub)) : null,
     /** v0.32: cómo queda tu temporada que viene (para avisar al fichar o renovar). */
     nextPlan: e.userClub ? nextSeasonPlan(db, e.userClub) : null,
+    /** v0.33: cuentas de los próximos años (sin este contrato). */
+    plan: e.userClub ? moneyPlan(db, e.userClub) : null,
     patience: e.userClub ? patience(db, playerId, e.userClub) : 100,
     clubPatience: e.userClub ? patience(db, playerId, -e.userClub) : 100,
     need: e.userClub && e.club_id !== e.userClub ? currentNeed(db, playerId, e.userClub, preferredYears(e.econ.age), null) : e.userClub && e.club_id === e.userClub ? currentNeed(db, playerId, e.userClub, preferredYears(e.econ.age), null, true) : e.ask,
@@ -651,7 +678,7 @@ export function finances(db: Db, clubId: number) {
   // v0.27: de dónde entra y a dónde va la caja (movimientos de tu club).
   const cashLog = db.rows<{ season: number; day: number; delta: number; cash_after: number; reason: string | null }>('SELECT season, day, delta, cash_after, reason FROM cash_log WHERE season = ? ORDER BY id DESC LIMIT 60', [u.game_season]);
   const cashBy = db.rows<{ reason: string | null; total: number; n: number }>("SELECT COALESCE(reason, 'Otros') AS reason, SUM(delta) AS total, COUNT(*) AS n FROM cash_log WHERE season = ? GROUP BY COALESCE(reason, 'Otros') ORDER BY ABS(SUM(delta)) DESC", [u.game_season]);
-  return { club, income, season: u.game_season, payroll: contracts.reduce((a, c) => a + c.salary, 0), contracts, history, transfers, cashLog, cashBy, next: nextSeasonPlan(db, clubId) };
+  return { club, income, season: u.game_season, payroll: payroll(db, clubId), contracts, history, transfers, cashLog, cashBy, next: nextSeasonPlan(db, clubId), plan: moneyPlan(db, clubId) };
 }
 
 /**
@@ -667,6 +694,37 @@ export function nextSeasonPlan(db: Db, clubId: number) {
   const players = db.rows<{ n: number }>('SELECT COUNT(*) AS n FROM contract WHERE club_id = ? AND until > ?', [clubId, u.game_season])[0]!.n
     + db.rows<{ n: number }>('SELECT COUNT(*) AS n FROM precontract WHERE club_id = ?', [clubId])[0]!.n;
   return { season: u.game_season + 1, budget: f.nextBudget, committed, room: f.nextBudget - committed, players, cashEnd: f.cashEnd };
+}
+
+/**
+ * v0.33: cuentas de los próximos años si no cambias nada. Cada temporada:
+ *   caja al cerrar = caja anterior + presupuesto − sueldos + taquilla + patrocinio − gastos fijos (sin premios ni traspasos)
+ * El presupuesto de los años siguientes es el previsto para la temporada que viene (sin lo que pones desde la caja) y la
+ * taquilla, la de esta temporada llevada a todos los partidos en casa.
+ */
+export interface MoneyYear { season: number; budget: number; fromCash: number; wages: number; other: number; cashEnd: number }
+export function moneyPlan(db: Db, clubId: number): MoneyYear[] {
+  const u = getUniverse(db)!;
+  const s0 = u.game_season;
+  const f = seasonForecast(db, clubId, s0);
+  const c = db.rows<{ budget: number; budget_extra: number; gate: number }>('SELECT budget, budget_extra, gate FROM club WHERE id = ?', [clubId])[0]!;
+  const rows = [
+    ...db.rows<{ s: number; u: number }>('SELECT salary AS s, until AS u FROM contract WHERE club_id = ?', [clubId]),
+    ...db.rows<{ s: number; u: number }>('SELECT salary AS s, ? + years AS u FROM precontract WHERE club_id = ?', [s0, clubId]),
+  ];
+  const h = db.rows<{ n: number; d: number | null }>('SELECT COUNT(*) AS n, SUM(home_pts IS NOT NULL) AS d FROM game WHERE season = ? AND home_id = ?', [s0, clubId])[0]!;
+  const last = db.rows<{ g: number | null }>('SELECT gate AS g FROM club_season_finance WHERE club_id = ? ORDER BY season DESC LIMIT 1', [clubId])[0]?.g ?? 0;
+  const gate = Math.round(u.phase === 'fin' ? c.gate : (h.d ?? 0) >= 3 ? Math.max(c.gate, (c.gate * h.n) / h.d!) : Math.max(c.gate, last));
+  const scale = f.base > 0 ? f.nextBudget / f.base : 1;
+  const next = Math.round(gate + (f.sponsor - f.costs) * scale);
+  let cash = f.cashEnd + gate - c.gate;
+  const out: MoneyYear[] = [{ season: s0, budget: c.budget - c.budget_extra, fromCash: c.budget_extra, wages: f.wages, other: gate + f.sponsor - f.costs, cashEnd: Math.round(cash) }];
+  for (let s = s0 + 1; s <= s0 + 4; s++) {
+    const wages = rows.filter((r) => r.u >= s).reduce((a, r) => a + r.s, 0);
+    cash += f.nextBudget - wages + next;
+    out.push({ season: s, budget: f.nextBudget, fromCash: 0, wages, other: next, cashEnd: Math.round(cash) });
+  }
+  return out;
 }
 
 /** Premios en metálico de una temporada: título y final de cada competición y 350.000 € por jugar los playoffs ACB. */
@@ -753,8 +811,15 @@ export function growAnchor(db: Db, clubId: number, season: number, base: number)
   const comps = new Set(games.map((g) => g.c));
   const euro = comps.has(14) ? 0.06 : comps.has(4) ? 0.03 : comps.has(5) ? 0.015 : comps.has(6) ? 0.01 : 0;
   const title = db.rows('SELECT 1 FROM season_result WHERE season = ? AND champion_id = ? AND competition_id IN (1, 2, 3, 4, 5, 6, 14)', [season, clubId]).length ? 0.03 : 0;
-  const g = Math.max(-0.08, Math.min(0.1, 0.08 * (wp - 0.5) + euro + title + objectiveDelta(db, season, clubId) * 0.5));
-  setBudgetAnchor(db, clubId, anchor * (1 + g));
+  let g = Math.max(-0.08, Math.min(0.1, 0.08 * (wp - 0.5) + euro + title + objectiveDelta(db, season, clubId) * 0.5));
+  // v0.34: un club de la IA que no gasta ni el 60 % de lo que tiene no recibe más: baja un 5 %.
+  const mine = db.rows<{ c: number | null }>('SELECT user_club_id AS c FROM universe')[0]?.c === clubId;
+  if (!mine && !comps.has(NBA) && payroll(db, clubId) < 0.6 * base) g = Math.min(g, -0.05);
+  // v0.34: cuanto más grande es el club, menos sigue creciendo (un club francés pasaba de 36 a 69 M€ en cuatro años):
+  // a partir de 12,5 M€ se va frenando y con 62 M€ ya no crece. La NBA tiene su propia escala.
+  const nba = comps.has(NBA);
+  const brake = nba || g <= 0 ? 1 : Math.max(0, Math.min(1, 1.25 - anchor / 50_000_000));
+  setBudgetAnchor(db, clubId, anchor * (1 + g * brake));
 }
 
 export function seasonForecast(db: Db, clubId: number, season: number) {
@@ -804,6 +869,10 @@ export function offseason(db: Db, oldSeason: number, newSeason: number, userClub
     // v0.20: los clubes de la IA no acumulan caja sin fin: lo que pase de medio presupuesto se lo queda la propiedad
     // (deudas, pabellón, otras secciones). Tu club guarda todo lo que ahorres.
     if (c.id !== userClub && c.base > 0) cash = Math.min(cash, c.base * 0.5);
+    // v0.34: la propiedad no deja que un club de la IA deba más de un 30 % de su presupuesto.
+    if (c.id !== userClub && c.base > 0) cash = Math.max(cash, -0.3 * c.base);
+    // v0.33: el impuesto de lujo de la NBA lo cubre la propiedad, y el déficit de la G League, su franquicia.
+    if (c.id !== userClub && (c.competition_id === NBA || c.competition_id === GLEAGUE)) cash = Math.max(cash, 0);
     // v0.21: el tamaño natural también crece (o mengua) con la temporada (ver growAnchor).
     if (c.base > 0) growAnchor(db, c.id, oldSeason, c.base);
     cashReason(db, 'Cierre de temporada (patrocinio, premios, gastos y lo que sobró del presupuesto)');
@@ -827,7 +896,12 @@ export function offseason(db: Db, oldSeason: number, newSeason: number, userClub
   db.exec('DELETE FROM precontract');
 
   // 2. Contratos que terminan: la IA renueva a los que le sirven; el resto, y los del usuario no renovados, quedan libres.
-  const expiring = db.rows<{ player_id: number; club_id: number; salary: number }>('SELECT player_id, club_id, salary FROM contract WHERE until < ?', [newSeason]);
+  // v0.33: primero los mejores y contando solo a los que siguen (antes contaban también los sueldos que terminaban, en
+  // cualquier orden, y una franquicia se quedaba sin sitio para su estrella). En la NBA, a sus tres mejores les puede
+  // renovar pasándose un 20 % del presupuesto (derechos Bird).
+  const expiring = db.rows<{ player_id: number; club_id: number; salary: number; comp: number | null }>(
+    `SELECT k.player_id, k.club_id, k.salary, c.competition_id AS comp FROM contract k JOIN club c ON c.id = k.club_id
+     LEFT JOIN player_attributes a ON a.player_id = k.player_id AND a.season = ? WHERE k.until < ? ORDER BY COALESCE(a.ovr, 0) DESC, k.player_id`, [newSeason, newSeason]);
   let freed = 0;
   for (const c of expiring) {
     const p = db.rows<{ name: string; birth_year: number; potential_est: number; morale: number }>('SELECT name, birth_year, potential_est, morale FROM player WHERE id = ?', [c.player_id])[0]!;
@@ -838,10 +912,13 @@ export function offseason(db: Db, oldSeason: number, newSeason: number, userClub
         'SELECT a.ovr FROM player x JOIN player_attributes a ON a.player_id = x.id AND a.season = ? WHERE x.club_id = ? AND x.retired = 0 ORDER BY a.ovr DESC LIMIT 1 OFFSET 6',
         [newSeason, c.club_id],
       )[0]?.ovr ?? 0;
+      const better = db.rows<{ n: number }>('SELECT COUNT(*) AS n FROM player x JOIN player_attributes a ON a.player_id = x.id AND a.season = ? WHERE x.club_id = ? AND x.retired = 0 AND a.ovr > ?', [newSeason, c.club_id, econ.ovr])[0]!.n;
+      const committed = Number(db.rows<{ s: number | null }>('SELECT SUM(salary) AS s FROM contract WHERE club_id = ? AND until >= ?', [c.club_id, newSeason])[0]!.s ?? 0);
       const budget = db.rows<{ budget: number }>('SELECT budget FROM club WHERE id = ?', [c.club_id])[0]!.budget;
       const ask = askSalary(econ);
-      renew = econ.ovr >= median && econ.age <= 33 && payroll(db, c.club_id) - c.salary + ask <= budget;
-      if (renew) db.exec('UPDATE contract SET salary = ?, until = ? WHERE player_id = ?', [ask, newSeason + rng.int(0, 2), c.player_id]);
+      const cap = budget * (c.comp === NBA && better < 3 ? 1.2 : 1);
+      renew = econ.ovr >= median && (econ.age <= 33 || econ.ovr >= median + 5) && committed + ask <= cap;
+      if (renew) db.exec('UPDATE contract SET salary = ?, until = ? WHERE player_id = ?', [ask, newSeason + (better < 3 && econ.age <= 31 ? rng.int(1, 3) : rng.int(0, 2)), c.player_id]);
     }
     if (!renew) {
       db.exec('DELETE FROM contract WHERE player_id = ?', [c.player_id]);
@@ -856,6 +933,10 @@ export function offseason(db: Db, oldSeason: number, newSeason: number, userClub
   // 3. Nuevos agentes libres generados para que el mercado no se seque.
   addFreeAgents(db, rng, 24, newSeason);
 
+  // 3b. v0.33: los mejores agentes libres encuentran equipo (freeagency.ts).
+  poachRound(db, newSeason, userClub, rng, 12);
+  freeAgencyRound(db, newSeason, userClub, rng, { max: 60, minOvr: 78 });
+
   // 4. La IA completa plantillas con agentes libres (mejor media que quepa en su presupuesto).
   const freeAgents = () =>
     db.rows<{ id: number; name: string; ovr: number; birth_year: number; potential_est: number; morale: number; nationality: string }>(
@@ -864,6 +945,7 @@ export function offseason(db: Db, oldSeason: number, newSeason: number, userClub
       [newSeason],
     );
   let signed = 0;
+  const pool = freeAgents(); // v0.34: una lista para todos, de la que se van quitando los que firman
   for (const c of db.rows<{ id: number; name: string; budget: number; country: string }>(`SELECT id, name, budget, country FROM club WHERE id IS NOT ? AND competition_id IS NOT ${NCAA} ORDER BY reputation DESC`, [userClub])) {
     let n = rosterSize(db, c.id);
     let guard = 0;
@@ -871,8 +953,9 @@ export function offseason(db: Db, oldSeason: number, newSeason: number, userClub
       const room = c.budget - payroll(db, c.id);
       const nac = db.rows<{ nationality: string }>('SELECT nationality FROM player WHERE club_id = ? AND retired = 0', [c.id]).filter((x) => x.nationality === 'ES').length;
       const needNac = c.country === 'ES' && nac < 4 + Math.max(0, n - 11);
-      const fa = freeAgents().find((f) => askSalary({ ovr: f.ovr, age: newSeason - f.birth_year, potential_est: f.potential_est, morale: f.morale }) <= Math.max(room, MIN_SALARY) && !cupoAllowsIn(db, c.id, f.nationality) && (!needNac || f.nationality === 'ES'));
+      const fa = pool.find((f) => askSalary({ ovr: f.ovr, age: newSeason - f.birth_year, potential_est: f.potential_est, morale: f.morale }) <= Math.max(room, MIN_SALARY) && !cupoAllowsIn(db, c.id, f.nationality) && (!needNac || f.nationality === 'ES'));
       if (!fa) break;
+      pool.splice(pool.indexOf(fa), 1);
       const ask = askSalary({ ovr: fa.ovr, age: newSeason - fa.birth_year, potential_est: fa.potential_est, morale: fa.morale });
       const until = newSeason + rng.int(0, 2);
       db.exec('UPDATE player SET club_id = ? WHERE id = ?', [c.id, fa.id]);

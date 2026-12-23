@@ -5,8 +5,8 @@
  */
 import { useMemo } from 'react';
 import type { PlayerLine } from '../core/queries';
-import { pir, reb, sumLines, type Line } from '../core/stats';
-import { type Nav, Tabs, Tag, f1, mins, pc, pcRaw, seasonLabel, signed, useSticky } from './kit';
+import { mergeOnCourt, pir, reb, sumLines, type Line } from '../core/stats';
+import { RTG_COLS, type Nav, Tabs, Tag, f1, mins, pc, pcRaw, seasonLabel, signed, useSticky } from './kit';
 import { eur } from './market';
 
 export interface CareerRow {
@@ -31,16 +31,14 @@ const GROUPS: Record<Grp, { label: string; get: (l: PlayerLine) => string }[]> =
     { label: 'TS%', get: (l) => pc(l.ts) },
   ],
   adv: [
-    { label: 'USG%', get: (l) => pcRaw(l.usg) },
     { label: 'VA', get: (l) => f1(l.va) },
-    { label: '±/40', get: (l) => (l.sec >= 600 ? signed(Math.round((l.pm * 2400) / l.sec)) : '—') },
-    { label: 'Net', get: (l) => (l.onNet === null || l.onNet === undefined ? '—' : signed(Math.round(l.onNet))) },
+    ...RTG_COLS.map((c) => ({ label: c.label, get: (l: PlayerLine) => c.show(l) })),
   ],
 };
 const SUB: Record<Grp, (l: PlayerLine) => string> = {
   basic: (l) => `${f1(per(l, l.stl))} rob · ${f1(per(l, l.blk))} tap · ${f1(per(l, l.tov))} pér`,
   shoot: (l) => `${l.fgm2}/${l.fga2} de dos · ${l.fgm3}/${l.fga3} de tres · ${l.ftm}/${l.fta} libres`,
-  adv: (l) => `Ataque ${f1(l.ows)} · defensa ${f1(l.dws)} victorias aportadas${l.onOrtg !== null && l.onOrtg !== undefined ? ` · en pista: ${Math.round(l.onOrtg)} anotados y ${Math.round(l.onDrtg ?? 0)} recibidos por 100 posesiones` : ''}`,
+  adv: (l) => `USG% ${pcRaw(l.usg)} · ±/40 ${l.sec >= 600 ? signed(Math.round((l.pm * 2400) / l.sec)) : '—'} · ataque ${f1(l.ows)} · defensa ${f1(l.dws)} victorias aportadas`,
 };
 const KIND: Record<string, string> = {
   libre: 'Firma como agente libre', traspaso: 'Traspaso', clausula: 'Pago de cláusula', cambio: 'Intercambio',
@@ -90,8 +88,8 @@ export function CareerView({ career, moves, youthClub, currentClub, currentClubI
       <section>
         <h3>Trayectoria</h3>
         <ul className="plain traj">
-          {youthClub && <li>🌱 Formado en la cantera de <b>{youthClub}</b></li>}
-          {draft && <li className="tap" onClick={() => nav.club(draft.club_id)}>🎓 Draft {seasonLabel(draft.season)}: número {draft.pick} de <b>{draft.club}</b></li>}
+          {youthClub && <li>Formado en la cantera de <b>{youthClub}</b></li>}
+          {draft && <li className="tap" onClick={() => nav.club(draft.club_id)}>Draft {seasonLabel(draft.season)}: número {draft.pick} de <b>{draft.club}</b></li>}
           {spells.map((sp, i) => (
             <li key={i} className="tap" onClick={() => nav.club(sp.club_id)}>
               <span className="sw" style={{ background: color(sp.colors) }} />
@@ -182,11 +180,12 @@ function CompactSeasons({ seasons }: { seasons: [number, CareerRow[]][] }) {
         <h4>{title}</h4>
         <div className="tbl">
           <table>
-            <thead><tr><th className="l">Temp.</th><th className="l">Club</th><th>PJ</th><th>MIN</th><th>PTS</th><th>REB</th><th>AST</th><th>ROB</th><th>TAP</th><th>PÉR</th><th>VAL</th><th>T2%</th><th>T3%</th><th>T1%</th><th>TS%</th><th>±/40</th><th title="Victorias añadidas sobre un jugador de reemplazo">VA</th></tr></thead>
+            <thead><tr><th className="l">Temp.</th><th className="l">Club</th><th>PJ</th><th>MIN</th><th>PTS</th><th>REB</th><th>AST</th><th>ROB</th><th>TAP</th><th>PÉR</th><th>VAL</th><th>T2%</th><th>T3%</th><th>T1%</th><th>TS%</th><th>±/40</th>{RTG_COLS.map((c) => <th key={c.key} title={c.title}>{c.label}</th>)}<th title="Victorias añadidas sobre un jugador de reemplazo">VA</th></tr></thead>
             <tbody>
               {rows.map(([s, rs]) => {
                 const l = sumLines(rs.map((r) => r.line));
                 const g = Math.max(1, l.gp);
+                const on = mergeOnCourt(rs.map((r) => r.line));
                 return (
                   <tr key={s}>
                     <td className="l">{seasonLabel(s)}</td>
@@ -194,6 +193,7 @@ function CompactSeasons({ seasons }: { seasons: [number, CareerRow[]][] }) {
                     <td>{l.gp}</td><td>{mins(l.sec, l.gp)}</td><td>{f1(l.pts / g)}</td><td>{f1(reb(l) / g)}</td><td>{f1(l.ast / g)}</td><td>{f1(l.stl / g)}</td><td>{f1(l.blk / g)}</td><td>{f1(l.tov / g)}</td><td>{f1(pir(l) / g)}</td>
                     <td>{pc(l.fga2 ? l.fgm2 / l.fga2 : null)}</td><td>{pc(l.fga3 ? l.fgm3 / l.fga3 : null)}</td><td>{pc(l.fta ? l.ftm / l.fta : null)}</td><td>{pc(l.fga2 + l.fga3 + l.fta ? l.pts / (2 * (l.fga2 + l.fga3 + 0.44 * l.fta)) : null)}</td>
                     <td>{l.sec >= 600 ? signed(Math.round((l.pm * 2400) / l.sec)) : '—'}</td>
+                    {RTG_COLS.map((c) => <td key={c.key}>{c.show(on)}</td>)}
                     <td>{f1(rs.reduce((a, r) => a + (Number((r.line as { va?: number }).va) || 0), 0))}</td>
                   </tr>
                 );

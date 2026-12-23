@@ -200,6 +200,9 @@ export const CLUB_BASE: Record<string, string> = {
 /** Patrocinadores inventados (no son marcas reales). */
 const SPONSORS = ['Norvalia', 'Termasur', 'Grupo Alcedo', 'Brivex', 'Ondaval', 'Lacuna Energía', 'Ibermont', 'Valtria', 'Solaria Norte', 'Cerdial', 'Aurenza', 'Nexalia', 'Rivalta Seguros', 'Ganvel', 'Ostria', 'Marvento'];
 
+/** v0.33: reputación que corresponde a un presupuesto de la ACB o la Primera FEB: 10 M€ → 60, 30 M€ → 78, 70 M€ → 92. */
+export const budgetRep = (budget: number, comp: number | null) => (comp !== 1 && comp !== 2 && comp !== 14 ? 0 : budget > 0 ? Math.min(95, 60 + 16.5 * Math.log(budget / 10_000_000)) : 0);
+
 /**
  * Cada verano: la reputación sigue a los resultados (campeón +3, final +2, playoffs +1, mitad baja −1, descenso −4)
  * y vuelve un poco hacia 60; un 7 % de clubes españoles con patrocinador cambian de patrocinador (y de nombre);
@@ -209,12 +212,14 @@ export function evolveWorld(db: Db, oldSeason: number, newSeason: number, seed: 
   const rng = new Rng(mixSeed(seed, newSeason * 6151));
   const champs = db.rows<{ champion_id: number | null; runner_up_id: number | null; competition_id: number }>('SELECT champion_id, runner_up_id, competition_id FROM season_result WHERE season = ?', [oldSeason]);
   const po = new Set(db.rows<{ high_id: number; low_id: number }>('SELECT high_id, low_id FROM playoff_series WHERE season = ? AND competition_id = 1 AND round = 1', [oldSeason]).flatMap((s) => [s.high_id, s.low_id]));
-  for (const c of db.rows<{ id: number; reputation: number; competition_id: number | null; short: string; name: string; base_name: string | null; fans: number; country: string }>('SELECT id, reputation, competition_id, short, name, base_name, fans, country FROM club')) {
+  for (const c of db.rows<{ id: number; reputation: number; competition_id: number | null; short: string; name: string; base_name: string | null; fans: number; country: string; budget: number }>('SELECT id, budget, reputation, competition_id, short, name, base_name, fans, country FROM club')) {
     let d = (60 - c.reputation) * 0.03;
     if (champs.some((x) => x.champion_id === c.id && (x.competition_id <= 6 || x.competition_id === 14))) d += 3;
     else if (champs.some((x) => x.runner_up_id === c.id && (x.competition_id <= 6 || x.competition_id === 14))) d += 2;
     if (po.has(c.id)) d += 1;
-    const rep = Math.max(20, Math.min(99, Math.round(c.reputation + d)));
+    // v0.33: un club que crece deja de ser pequeño: cada verano recorre un 25 % de lo que le falta para la reputación
+    // que corresponde a su presupuesto (solo hacia arriba).
+    const rep = Math.max(20, Math.min(99, Math.round(c.reputation + d + 0.25 * Math.max(0, budgetRep(c.budget, c.competition_id) - c.reputation - d))));
     // Afición: vuelve un 20 % hacia la reputación.
     const fans = c.fans + (Math.min(90, rep) - c.fans) * 0.2;
     db.exec('UPDATE club SET reputation = ?, fans = ? WHERE id = ?', [rep, fans, c.id]);
@@ -238,7 +243,7 @@ export function evolveWorld(db: Db, oldSeason: number, newSeason: number, seed: 
     if (feb.length) {
       const c = rng.pick(feb);
       db.exec('UPDATE club SET budget = ROUND(budget * 1.8 / 50000) * 50000, cash = cash + 3000000, reputation = MIN(99, reputation + 10), fans = MIN(100, fans + 15) WHERE id = ?', [c.id]);
-      events.push(`💰 ${c.name} tiene nuevos propietarios con mucho dinero: presupuesto casi el doble y aspiraciones de ascenso.`);
+      events.push(`${c.name} tiene nuevos propietarios con mucho dinero: presupuesto casi el doble y aspiraciones de ascenso.`);
     }
   }
 }
@@ -271,7 +276,7 @@ export function inductRetired(db: Db, season: number, playerIds: number[], userC
       db.exec('INSERT OR IGNORE INTO retired_number (club_id, number, player_id, season) VALUES (?,?,?,?)', [main.club_id, num, id, season]);
       retired = ` ${db.rows<{ name: string }>('SELECT name FROM club WHERE id = ?', [main.club_id])[0]?.name ?? ''} retira su dorsal ${num}.`;
     }
-    const msg = `🏛️ ${p.name} entra en el salón de la fama (${reason}).${retired}`;
+    const msg = `${p.name} entra en el salón de la fama (${reason}).${retired}`;
     events.push(msg);
     addNews(db, 'historia', msg, main?.club_id === userClub ? userClub : null, id);
   }
@@ -446,7 +451,7 @@ export function clubRecordNews(db: Db, gameId: number, clubId: number): string[]
       [clubId, gameId],
     )[0];
     if (!best || !now || now.v <= best.v || now.v < (k === 'pts' ? 25 : k === 'val' ? 30 : 5)) continue;
-    const txt = `🏅 Récord del club: ${now.name} firma ${Math.round(now.v)} de ${label.toLowerCase()} en un partido (el anterior era de ${best.name}, ${Math.round(best.v)}). Sube en el ranking de leyendas.`;
+    const txt = `Récord del club: ${now.name} firma ${Math.round(now.v)} de ${label.toLowerCase()} en un partido (el anterior era de ${best.name}, ${Math.round(best.v)}). Sube en el ranking de leyendas.`;
     db.exec("INSERT INTO news (season, day, club_id, player_id, kind, text, read) VALUES (?,?,?,?,'prensa',?,0)", [getUniverse(db)!.game_season, getUniverse(db)!.game_day, clubId, now.player_id, txt]);
     out.push(txt);
   }
@@ -467,7 +472,7 @@ export function anniversary(db: Db, season: number, day: number, userClub: numbe
   if (!r) return;
   const u = getUniverse(db)!;
   db.exec("INSERT INTO news (season, day, club_id, player_id, kind, text, read) VALUES (?,?,NULL,?,'prensa',?,1)", [
-    u.game_season, day, r.player_id, `📅 Tal día como hoy, hace ${season - r.s} ${season - r.s === 1 ? 'temporada' : 'temporadas'}, ${r.name} anotó ${r.pts} puntos con tu club.`,
+    u.game_season, day, r.player_id, `Tal día como hoy, hace ${season - r.s} ${season - r.s === 1 ? 'temporada' : 'temporadas'}, ${r.name} anotó ${r.pts} puntos con tu club.`,
   ]);
 }
 

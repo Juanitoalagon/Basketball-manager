@@ -362,3 +362,6 @@ export const COMP_INFO: Record<number, { name: string; short: string; kind: stri
   21: { name: 'Copa de Grecia', short: 'CGRE', kind: 'copa' },
   22: { name: 'Copa de la NBA', short: 'CNBA', kind: 'copa' },
 };
+
+/** v0.34: equipos en los playoffs de cada liga rápida (12: NBA). Aquí para que la interfaz no cargue todo el juego (leagues.ts). */
+export const PO_SIZE: Record<number, number> = { 7: 8, 8: 8, 9: 8, 10: 8, 11: 8, 12: 16, 13: 8, 15: 8 };

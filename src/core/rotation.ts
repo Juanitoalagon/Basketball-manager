@@ -186,9 +186,10 @@ export function formLabel(f: number): string {
  */
 export const POS_PIR: Record<string, number> = { PG: -0.08, SG: -0.045, SF: -0.05, PF: 0.055, C: 0.09 };
 export const expPirPerMin = (ovr: number, pos1?: string) => 0.35 + 0.02 * (ovr - 63) + (pos1 ? POS_PIR[pos1] ?? 0 : 0);
-export function nextForm(form: number, pir: number, minutes: number, ovr: number, pos1?: string): number {
+export function nextForm(form: number, pir: number, minutes: number, ovr: number, pos1?: string, expMin?: number): number {
   if (minutes < 3) return form * 0.95;
-  const exp = expPirPerMin(ovr, pos1) * minutes;
+  // v0.33: expMin = lo que se espera de él en su equipo (context.ts).
+  const exp = (expMin ?? expPirPerMin(ovr, pos1)) * minutes;
   const g = clamp(((pir - exp) / Math.max(10, minutes)) * 20, -10, 10);
   const w = 0.3 * (minutes / (minutes + 10));
   return Math.round(clamp(form * (1 - w) + g * w, -10, 10) * 100) / 100;
@@ -214,7 +215,7 @@ export const TALKS: Record<TalkKind, { label: string; hint: string }> = {
  * esperada, acierto, pérdidas, faltas y minutos; y además cansancio y moral.
  */
 export interface FormGame { sec: number; pts: number; fgm2: number; fga2: number; fgm3: number; fga3: number; ftm: number; fta: number; orb: number; drb: number; ast: number; stl: number; blk: number; tov: number; pf: number; fd: number; blka: number }
-export function formReasons(games: FormGame[], ovr: number, form: number, opt: { fatigue?: number; morale?: number; seasonMpg?: number | null; pos1?: string } = {}): string[] {
+export function formReasons(games: FormGame[], ovr: number, form: number, opt: { fatigue?: number; morale?: number; seasonMpg?: number | null; pos1?: string; expMin?: number } = {}): string[] {
   const g = games.filter((x) => x.sec >= 180).slice(0, 5);
   const out: string[] = [];
   const n = g.length;
@@ -222,9 +223,9 @@ export function formReasons(games: FormGame[], ovr: number, form: number, opt: {
     const sum = (k: keyof FormGame) => g.reduce((a, x) => a + x[k], 0);
     const min = sum('sec') / 60;
     const pir = g.reduce((a, x) => a + x.pts + x.orb + x.drb + x.ast + x.stl + x.blk + x.fd - (x.fga2 + x.fga3 - x.fgm2 - x.fgm3) - (x.fta - x.ftm) - x.tov - x.pf - x.blka, 0);
-    const exp = expPirPerMin(ovr, opt.pos1) * min;
+    const exp = (opt.expMin ?? expPirPerMin(ovr, opt.pos1)) * min;
     const f1 = (x: number) => x.toLocaleString('es-ES', { maximumFractionDigits: 1, minimumFractionDigits: 1 });
-    out.push(`Últimos ${n} ${n === 1 ? 'partido' : 'partidos'}: ${f1(pir / n)} de valoración por partido en ${f1(min / n)} minutos; por su media se esperaría ${f1(exp / n)}`);
+    out.push(`Últimos ${n} ${n === 1 ? 'partido' : 'partidos'}: ${f1(pir / n)} de valoración por partido en ${f1(min / n)} minutos; por su media y su equipo se esperaría ${f1(exp / n)}`);
     const fga = sum('fga2') + sum('fga3');
     const fgm = sum('fgm2') + sum('fgm3');
     const fgp = fga ? fgm / fga : 0;

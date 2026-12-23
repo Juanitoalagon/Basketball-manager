@@ -2,13 +2,14 @@
 import { useState } from 'react';
 import type * as Q from '../core/queries';
 import { call } from '../db/client';
-import { Linked, Loading, type Nav, notifyChange, useChangeTick, useData, useEntities, useSticky } from './kit';
+import { Linked, Loading, type Nav, plain, notifyChange, useChangeTick, useData, useEntities, useSticky } from './kit';
 import { fmtDate } from './screens';
 
 type Inbox = ReturnType<typeof Q.inbox> & { agents?: boolean };
-const ICON: Record<string, string> = {
-  oferta: '💰', lesion: '✚', alta: '✅', moral: '😟', directiva: '🏛', ayudante: '📋', contrato: '📝', cesion: '↔', premio: '🏅',
-  fichaje: '✍', venta: '💶', cantera: '🌱', cambio: '🔁', peticion: '😠', agente: '📞',
+/** v0.33: categoría escrita (y su color) en vez de un icono. */
+const CAT: Record<string, [string, string]> = {
+  oferta: ['Oferta', 'info'], lesion: ['Médico', 'bad'], alta: ['Médico', 'good'], moral: ['Vestuario', 'warn'], directiva: ['Directiva', 'info'], ayudante: ['Ayudante', ''], contrato: ['Contrato', 'info'],
+  cesion: ['Cesión', ''], premio: ['Premio', 'good'], fichaje: ['Fichaje', 'info'], venta: ['Venta', 'info'], cantera: ['Cantera', ''], cambio: ['Cambio', ''], peticion: ['Petición', 'warn'], agente: ['Agente', 'info'], forma: ['Forma', 'warn'], finanzas: ['Finanzas', 'info'], club: ['Club', ''], competicion: ['Competición', ''], retirada: ['Retirada', ''], renovacion: ['Renovación', 'info'], rescision: ['Rescisión', ''], temporal: ['Fichaje', 'info'], prensa: ['Prensa', ''], cronica: ['Crónica', ''],
 };
 
 export function InboxPanel({ clubId, nav }: { clubId: number; nav: Nav }) {
@@ -16,7 +17,7 @@ export function InboxPanel({ clubId, nav }: { clubId: number; nav: Nav }) {
   const { data, error, reload } = useData<Inbox>('inbox', { clubId }, [clubId, tick]);
   const [all, setAll] = useSticky('inbox.all', false);
   const [, setBusy] = useState(false);
-  const rows = data ? (all ? data.rows : data.rows.slice(0, 5)) : [];
+  const rows = (data ? (all ? data.rows : data.rows.slice(0, 5)) : []).map((r) => ({ ...r, text: plain(r.text) }));
   const ents = useEntities(rows.map((r) => r.text));
   if (!data) return <Loading error={error} />;
   const open = async (r: Inbox['rows'][number]) => {
@@ -40,9 +41,8 @@ export function InboxPanel({ clubId, nav }: { clubId: number; nav: Nav }) {
       <ul className="plain">
         {rows.map((r) => (
           <li key={r.id} className={`msg ${r.read ? '' : 'unread'} ${r.action || r.player_id ? 'tap' : ''}`} onClick={() => void open(r)}>
-            <span className="ic" aria-hidden="true">{ICON[r.kind] ?? '•'}</span>
+            <span className={`cat ${CAT[r.kind]?.[1] ?? ''}`}>{CAT[r.kind]?.[0] ?? 'Club'}<small className="muted">{r.date ? fmtDate(r.date) : ''}</small></span>
             <span className="tx"><Linked text={r.text} ents={ents?.[rows.indexOf(r)]} nav={nav} /></span>
-            <span className="muted small">{r.date ? fmtDate(r.date) : ''}</span>
           </li>
         ))}
       </ul>
@@ -88,9 +88,9 @@ export function RequestPanel({ id, wantsOut, listed, promise, onDone }: { id: nu
   };
   return (
     <div className={`reqbox ${wantsOut ? 'bad' : ''}`}>
-      {wantsOut && <b>😠 Pide salir del club</b>}
-      {listed && <div className="small">📋 En la lista de transferibles: le llegan más ofertas.</div>}
-      {promise && <div className="small">{promise.broken ? '💔 Le rompiste una promesa: ya no se fía de ti.' : `🤝 Le prometiste unos ${promise.minutes} minutos esta temporada${promise.strikes ? ` · avisos ${promise.strikes}/5` : ''}.`}</div>}
+      {wantsOut && <b>Pide salir del club</b>}
+      {listed && <div className="small">En la lista de transferibles: le llegan más ofertas.</div>}
+      {promise && <div className="small">{promise.broken ? 'Le rompiste una promesa: ya no se fía de ti.' : `Le prometiste unos ${promise.minutes} minutos esta temporada${promise.strikes ? ` · avisos ${promise.strikes}/5` : ''}.`}</div>}
       {wantsOut && <p className="muted small">Mientras quiera irse rinde algo menos (−3 en todo).</p>}
       <div className="row tight">
         {wantsOut && <button className="sec" onClick={() => void act('hablar')}>Hablar con él</button>}
@@ -116,6 +116,7 @@ export function PendingPanel({ clubId, nav }: { clubId: number; nav: Nav }) {
   const go = (g: Pending[number]['go']) => {
     if (g.type === 'player') nav.player(g.id);
     else if (g.tab === 'cantera') nav.tab?.('club', ['club.view2', 'cantera']);
+    else if (g.tab === 'finance') nav.tab?.('club', ['club.view2', 'finanzas']);
     else nav.tab?.(g.tab);
   };
   return (
@@ -124,7 +125,7 @@ export function PendingPanel({ clubId, nav }: { clubId: number; nav: Nav }) {
       <ul className="plain">
         {data.map((p) => (
           <li key={p.key} className={`tap ${p.urgent ? 'urgent' : ''}`} onClick={() => go(p.go)}>
-            <span>{p.icon} {p.text}</span> <span className="muted small">· {p.when}</span>
+            <span>{p.text}</span> <span className="muted small">· {p.when}</span>
           </li>
         ))}
       </ul>
@@ -139,7 +140,7 @@ export function EuroChoiceCard({ clubId }: { clubId: number }) {
   const { data, reload } = useData<EuroChoice>('euroChoice', { clubId }, [clubId, tick]);
   const [msg, setMsg] = useState<string | null>(null);
   if (!data) return null;
-  if (data.permanent) return <section><h3>🌍 NBA Europe</h3><p className="small">Tu club tiene plaza permanente en NBA Europe.</p></section>;
+  if (data.permanent) return <section><h3>NBA Europe</h3><p className="small">Tu club tiene plaza permanente en NBA Europe.</p></section>;
   if (data.options.length <= 1 && !data.nbae) return null;
   const run = async (op: string, args: Record<string, unknown>) => {
     const r = await call<{ ok: boolean; message: string }>(op, { clubId, ...args });
@@ -152,7 +153,7 @@ export function EuroChoiceCard({ clubId }: { clubId: number }) {
       <h3>Europa, la temporada que viene</h3>
       {data.nbae && (
         <div className="small">
-          🌍 NBA Europe te ofrece una plaza ({data.nbae.why}): 6 M€ de televisión, más atractivo para fichar y sin límite de extracomunitarios.
+          NBA Europe te ofrece una plaza ({data.nbae.why}): 6 M€ de televisión, más atractivo para fichar y sin límite de extracomunitarios.
           {data.nbaeAnswer === null ? (
             <div className="row tight"><button onClick={() => void run('answerNbae', { accept: true })}>Aceptar</button><button className="sec" onClick={() => void run('answerNbae', { accept: false })}>Rechazar</button></div>
           ) : <b> {data.nbaeAnswer ? 'Aceptada.' : 'Rechazada.'}</b>}

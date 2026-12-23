@@ -1,5 +1,6 @@
 /**
  * v0.13: rotación (sustituye a «Quinteto» y al panel de minutos). Tres partes:
+ *  v0.33: una sola tabla (titulares, banquillo, minutos con − y +) y el reparto por puestos; el resto, al abrir cada fila.
  *  1. Quinteto titular (o automático).
  *  2. Papel de cada jugador (estrella, titular, sexto hombre, rotación, especialista, pocos minutos, no juega o
  *     automático), con los minutos que le saldrían. v0.14: en automático el entrenador reparte según el valor de
@@ -128,7 +129,7 @@ export function RotationEditor({ clubId, nav }: { clubId: number; nav: Nav }) {
     touch();
   };
   /** Rellena el cuadro con los minutos previstos por los papeles: primero en su puesto, luego en el secundario. */
-  const fromRoles = () => {
+  const rolesMins = (): Record<number, PosMins | null> => {
     const out: Record<number, PosMins | null> = Object.fromEntries(data.map((p) => [p.id, null]));
     const need = POSITIONS.map(() => 40);
     const left = new Map([...plan].map(([id, m]) => [id, Math.round(m.min)]));
@@ -143,65 +144,129 @@ export function RotationEditor({ clubId, nav }: { clubId: number; nav: Nav }) {
     POSITIONS.forEach((pos, k) => order.filter((p) => p.pos1 === pos).forEach((p) => give(p, k)));
     POSITIONS.forEach((pos, k) => order.filter((p) => p.pos2 === pos).forEach((p) => give(p, k)));
     POSITIONS.forEach((_, k) => order.filter((p) => p.atPos[k]! >= p.atPos[POSITIONS.indexOf(p.pos1)]! - 6).forEach((p) => give(p, k)));
-    setMins(out);
+    // v0.33: lo que quede sin cubrir, para el que mejor lo haga y aún pueda jugar más.
+    POSITIONS.forEach((pos, k) => {
+      for (const p of [...order].filter((x) => !x.injury && roles[x.id] !== 'fuera').sort((a, b) => b.atPos[k]! - a.atPos[k]!)) {
+        const g = Math.min(need[k]!, 40 - sumPM(out[p.id]));
+        if (need[k]! <= 0) break;
+        if (g <= 0 || p.atPos[k]! < p.ovr - 12) continue;
+        out[p.id] = { ...(out[p.id] ?? {}), [pos]: (out[p.id]?.[pos] ?? 0) + g };
+        need[k]! -= g;
+      }
+    });
+    return out;
+  };
+  const fromRoles = () => { setMins(rolesMins()); touch(); };
+  /**
+   * v0.33: − y + de cada fila. Fija los minutos a mano (partiendo de los previstos) y pasa 2 minutos entre él y un
+   * compañero del mismo puesto, para que cada puesto siga sumando 40.
+   */
+  const bump = (id: number, d: number) => {
+    const m: Record<number, PosMins | null> = manual && Object.values(mins).some((x) => x) ? { ...mins } : rolesMins();
+    const p = byId.get(id)!;
+    const cur = m[id] ?? {};
+    const at = (x: Row, k: number) => m[x.id]?.[POSITIONS[k]!] ?? 0;
+    const slot = POSITIONS.map((_, k) => k).filter((k) => (d > 0 ? data.some((x) => x.id !== id && at(x, k) > 0) || POSITIONS.reduce((a, _p, q) => a + (q === k ? data.reduce((b, x) => b + at(x, k), 0) : 0), 0) < 40 : (cur[POSITIONS[k]!] ?? 0) > 0))
+      .sort((a, b) => (cur[POSITIONS[b]!] ?? 0) - (cur[POSITIONS[a]!] ?? 0) || p.atPos[b]! - p.atPos[a]!)[0];
+    if (slot === undefined) return;
+    const pos = POSITIONS[slot]!;
+    const put = (x: number, v: number) => { const c = { ...(m[x] ?? {}) }; if (v <= 0) delete c[pos]; else c[pos] = v; m[x] = Object.keys(c).length ? c : null; };
+    const mine = cur[pos] ?? 0;
+    const total = data.reduce((a, x) => a + at(x, slot), 0);
+    if (d > 0) {
+      let want = Math.min(d, 40 - sumPM(cur));
+      const free = Math.min(want, Math.max(0, 40 - total));
+      let got = free;
+      want -= free;
+      // Se los quita primero al que menos vale en ese puesto de los que juegan ahí.
+      for (const x of data.filter((x) => x.id !== id && at(x, slot) > 0).sort((a, b) => a.atPos[slot]! - b.atPos[slot]!)) {
+        if (want <= 0) break;
+        const t = Math.min(want, at(x, slot));
+        put(x.id, at(x, slot) - t);
+        want -= t;
+        got += t;
+      }
+      put(id, mine + got);
+    } else {
+      const t = Math.min(-d, mine);
+      const to = data.filter((x) => x.id !== id && !x.injury && roles[x.id] !== 'fuera' && sumPM(m[x.id]) + t <= 34).sort((a, b) => Number(at(b, slot) > 0) - Number(at(a, slot) > 0) || (b.atPos[slot]! - 0.25 * sumPM(m[b.id])) - (a.atPos[slot]! - 0.25 * sumPM(m[a.id])))[0];
+      put(id, mine - t);
+      if (to) put(to.id, at(to, slot) + t);
+    }
+    setManual(true);
+    setMins(m);
     touch();
   };
 
   const ordered = orderRotation(data, autoFive, (id) => plan.get(id)?.min ?? 0);
-  const planTotal = [...plan.values()].reduce((a, b) => a + b.min, 0);
-
-  return (
-    <div className="rot">
-      <Toast text={msg} />
-      {err && <p className="error">{err}</p>}
-
-      <section>
-        <h3>Quinteto titular</h3>
-        <div className="five">
-          {starters.map((id, slot) => {
-            const p = byId.get((id ?? autoFive[slot]) as number);
-            return (
-              <label key={slot} className="fiverow">
-                <span className="fpos"><b>{POSITIONS[slot]}</b><small>{SLOT_LABEL[slot]}</small></span>
-                <select value={id ?? ''} onChange={(e) => {
-                  const v = e.target.value ? Number(e.target.value) : null;
-                  const prev = starters[slot] ?? null;
-                  setStarters(starters.map((x, i) => (i === slot ? v : x === v ? prev : x)));
-                  touch();
-                }}>
-                  <option value="">Automático{id === null && p ? ` (${shortName(p.name)})` : ''}</option>
-                  {[...data].sort((a, b) => Number(a.injury) - Number(b.injury) || b.atPos[slot]! - a.atPos[slot]!).map((r) => (
-                    <option key={r.id} value={r.id}>{r.atPos[slot]} · {shortName(r.name)} · {r.pos1}{r.pos2 ? `/${r.pos2}` : ''}{r.injury ? ' · lesionado' : ''}</option>
-                  ))}
+  const minOf = (id: number) => (manual ? sumPM(mins[id]) : plan.get(id)?.min ?? 0);
+  const allMin = data.reduce((a, p) => a + minOf(p.id), 0);
+  const five = POSITIONS.map((_, k) => starters[k] ?? autoFive[k]);
+  const rowOf = (p: Row | undefined, slot: number | null) => {
+    if (!p) return slot === null ? null : <div key={`s${slot}`} className="ritem"><div className="rline"><span className="rp">{POSITIONS[slot]}</span><span className="muted">Sin jugador</span></div></div>;
+    const r = roles[p.id] ?? 'rot';
+    const pl = plan.get(p.id);
+    const m = minOf(p.id);
+    const isOpen = open === p.id;
+    const k = slot ?? POSITIONS.indexOf(p.pos1);
+    return (
+      <div key={p.id} className={`ritem ${p.injury ? 'inj' : ''}`}>
+        <div className="rline">
+          <span className="rp">{slot === null ? p.pos1 : POSITIONS[slot]}</span>
+          <div className="rnm">
+            <button className="nm" aria-expanded={isOpen} onClick={() => setOpen(isOpen ? null : p.id)}>{shortName(p.name)}</button>
+            <div className="rtags">
+            {slot !== null && starters[slot] === null && <span className="fchip start">Auto</span>}
+            {p.injury && <span className="fchip down">Lesionado</span>}
+            {r !== 'rot' && <span className="fchip">{ROLES[r].label}</span>}
+            <FormChip form={p.form} />{p.fatigue > 0.25 && <span className="fchip down">Cansado</span>}{p.acceptMin !== null && <span className="fchip">Acepta ~{Math.round(p.acceptMin)}′</span>}
+            </div>
+          </div>
+          <b className="rc">{p.atPos[k]}</b>
+          <span className="rc">{p.grade?.season ? f1(p.grade.season.total) : <span className="muted">—</span>}</span>
+          {p.injury ? <span className="rc muted rspan">—</span> : (
+            <div className="mstep">
+              <button aria-label={`Menos minutos a ${p.name}`} disabled={m < 1} onClick={() => bump(p.id, -2)}>−</button>
+              <div className="mv">{Math.round(m)}<i><b style={{ width: `${Math.min(100, (100 * m) / 40)}%` }} /></i></div>
+              <button aria-label={`Más minutos a ${p.name}`} disabled={m >= 40} onClick={() => bump(p.id, 2)}>+</button>
+            </div>
+          )}
+        </div>
+        {isOpen && (
+          <div className="rmore">
+            <div className="two">
+              {slot !== null && (
+                <label>Titular de {SLOT_LABEL[slot]!.toLowerCase()}
+                  <select value={starters[slot] ?? ''} onChange={(e) => {
+                    const v = e.target.value ? Number(e.target.value) : null;
+                    const prev = starters[slot] ?? null;
+                    setStarters(starters.map((x, i) => (i === slot ? v : x === v ? prev : x)));
+                    setOpen(v);
+                    touch();
+                  }}>
+                    <option value="">Automático</option>
+                    {[...data].sort((a, b) => Number(a.injury) - Number(b.injury) || b.atPos[slot]! - a.atPos[slot]!).map((x) => (
+                      <option key={x.id} value={x.id}>{x.atPos[slot]} · {shortName(x.name)} · {x.pos1}{x.pos2 ? `/${x.pos2}` : ''}{x.injury ? ' · lesionado' : ''}</option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              {slot === null && !p.injury && (
+                <label>Ponerlo de titular
+                  <select value="" onChange={(e) => { const q = Number(e.target.value); setStarters(starters.map((x, i) => (i === q ? p.id : x === p.id ? null : x))); touch(); }}>
+                    <option value="" disabled>Elegir puesto</option>
+                    {POSITIONS.map((x, q) => <option key={x} value={q}>{SLOT_LABEL[q]} (media {p.atPos[q]})</option>)}
+                  </select>
+                </label>
+              )}
+              <label>Papel
+                <select value={r} onChange={(e) => { setRoles({ ...roles, [p.id]: e.target.value as Role }); touch(); }}>
+                  {ROLE_ORDER.map((x) => <option key={x} value={x}>{ROLES[x].label}</option>)}
                 </select>
               </label>
-            );
-          })}
-        </div>
-        <p className="muted small">El número es su media en ese puesto. Si eliges a uno que ya estaba en otro hueco, se intercambian.</p>
-      </section>
-
-      <section>
-        <h3>Papeles y minutos</h3>
-        <ul className="plain rolelist">
-          {ordered.map((p) => {
-            const r = roles[p.id] ?? 'rot';
-            const pl = plan.get(p.id);
-            const m = manual && mins[p.id] ? sumPM(mins[p.id]) : pl?.min ?? 0;
-            const isOpen = open === p.id;
-            return (
-              <li key={p.id} className={`${p.injury ? 'inj' : ''} ${isOpen ? 'open' : ''}`}>
-                <span className="rn tap" onClick={() => nav.player(p.id)}>
-                  <b>{shortName(p.name)}</b>{(starters.includes(p.id) || (autoFive.includes(p.id) && !starters.includes(p.id))) && <span className="pill">{starters.includes(p.id) ? 'Titular' : 'Titular (auto)'}</span>}
-                  <small className="muted">{p.pos1}{p.pos2 ? `/${p.pos2}` : ''} · {p.ovr}{p.injury ? ' · lesionado' : ''}{p.min !== null ? ` · ${f1(p.min)} min/partido` : ''}</small>
-                  <span className="rchips"><FormChip form={p.form} />{p.fatigue > 0.25 && <span className="fchip down">Cansado</span>}{p.acceptMin !== null && <span className="fchip">Acepta ~{Math.round(p.acceptMin)}′</span>}</span>
-                </span>
-                <select aria-label={`Papel de ${p.name}`} value={r} onChange={(e) => { setRoles({ ...roles, [p.id]: e.target.value as Role }); touch(); }}>
-                  {ROLE_ORDER.map((k) => <option key={k} value={k}>{ROLES[k].label}</option>)}
-                </select>
-                <button className="link rmin" aria-label={`Por qué ${p.name} juega estos minutos`} onClick={() => setOpen(isOpen ? null : p.id)}>{p.injury || !pl ? '—' : `${Math.round(m)}′`} <small>{isOpen ? '▴' : '▾'}</small></button>
-                {isOpen && pl && (
-                  <div className="why">
+            </div>
+            {pl && (
+              <div className="why">
                     <div className="wparts">
                       <span>Nivel <b>{Math.round(pl.parts.quality)}</b></span>
                       <span className={pl.parts.form > 0.05 ? 'good' : pl.parts.form < -0.05 ? 'warn' : 'muted'}>Forma <b>{sgn(pl.parts.form)}</b></span>
@@ -218,26 +283,59 @@ export function RotationEditor({ clubId, nav }: { clubId: number; nav: Nav }) {
                     {p.mood && <div className="small">Moral {p.morale} · <span className="muted">{p.mood}</span></div>}
                     <TalkPanel id={p.id} name={p.name} wait={p.talkIn} onDone={() => { if (!dirty) reload(); }} />
                   </div>
-                )}
-              </li>
+            )}
+            <div className="small muted">{p.pos1}{p.pos2 ? `/${p.pos2}` : ''} · {p.age} años{p.min !== null ? ` · ${f1(p.min)} minutos por partido` : ''}</div>
+            <div className="row" style={{ marginTop: 0 }}><button className="sec" onClick={() => nav.player(p.id)}>Ver ficha</button></div>
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  return (
+    <div className="rot">
+      <Toast text={msg} />
+      {err && <p className="error">{err}</p>}
+
+      <section>
+        <div className="row between" style={{ marginTop: 0 }}><h3 style={{ margin: 0 }}>Rotación</h3><span className="small muted">{manual ? `Minutos a mano · ${Math.round(allMin)}/200` : 'Minutos automáticos'}</span></div>
+        <div className="rtable">
+          <div className="rhead"><span>Pos</span><span>Titulares</span><span title="Media en ese puesto">Med</span><span title="Nota media de la temporada (1-10)">Nota</span><span>Minutos</span></div>
+          {five.map((id, slot) => rowOf(byId.get(id as number), slot))}
+          <div className="rhead"><span /><span>Banquillo</span><span /><span /><span /></div>
+          {ordered.filter((p) => !five.includes(p.id)).map((p) => rowOf(p, null))}
+        </div>
+      </section>
+
+      <section>
+        <h3>Minutos por puesto</h3>
+        <div className="posbars">
+          {POSITIONS.map((pos, k) => {
+            const who = data.map((p) => ({ p, m: manual ? mins[p.id]?.[pos] ?? 0 : plan.get(p.id)?.byPos[k] ?? 0 })).filter((x) => x.m >= 0.5).sort((a, b) => b.m - a.m);
+            const tot = Math.round(who.reduce((a, x) => a + x.m, 0));
+            return (
+              <div key={pos} className="posbar">
+                <b>{pos}</b>
+                <span className="seg">{who.map((x) => <span key={x.p.id} style={{ width: `${(100 * x.m) / Math.max(40, tot)}%` }} title={`${x.p.name}: ${Math.round(x.m)} minutos`}>{x.m >= 7 ? shortName(x.p.name).split(' ').slice(-1)[0] : ''}</span>)}</span>
+                <span className={tot === 40 ? 'muted' : 'warn'}>{tot}/40</span>
+              </div>
             );
           })}
-        </ul>
+        </div>
         <p className="muted small">
-          Previsto: {Math.round(planTotal)} de 200 minutos. En «Automático» el entrenador da minutos según el valor de cada uno en cada puesto:
-          su nivel, su forma en los últimos partidos, cuánto mejora al equipo (±) y su cansancio; cada puesto necesita sus 40 minutos y cada
-          minuto de más cansa. Quien está mal pierde minutos y quien está en racha los gana. Los papeles fijan un objetivo (estrella ~32,
-          titular ~27, sexto hombre ~23, rotación ~17, especialista ~10, pocos minutos ~4). Toca los minutos para ver por qué y para hablar con él:
-          si le explicas su papel y lo acepta, no se quejará por jugar menos.
+          En automático, el entrenador reparte los minutos según el nivel de cada uno en cada puesto, su forma, su impacto (±) y su cansancio. Con − y + los fijas tú: pasan
+          de un compañero a otro del mismo puesto, para que cada puesto siga sumando 40. El entrenador los cumple con un margen de 2-4 (faltas, lesiones y prórrogas mandan). Toca un nombre
+          para cambiar su papel, ver por qué juega eso o hablar con él. Los papeles fijan un objetivo: estrella ~32, titular ~27, sexto hombre ~23, rotación ~17, especialista ~10, pocos minutos ~4.
         </p>
       </section>
 
       <PosMinutes clubId={clubId} nav={nav} />
       <section>
-        <h3>Minutos a mano por puesto <small className="muted">(opcional)</small></h3>
+        <h3>Ajuste fino por puesto <small className="muted">(opcional)</small></h3>
         <label className="row tight"><input type="checkbox" checked={manual} onChange={(e) => { setManual(e.target.checked); if (e.target.checked && !Object.values(mins).some((x) => x)) fromRoles(); touch(); }} /> Fijar los minutos de cada puesto</label>
         {manual && (
-          <>
+          <details>
+            <summary className="small">Ver y ajustar cada puesto</summary>
             <div className="depth">
               {POSITIONS.map((pos, k) => {
                 const who = data.filter((p) => (mins[p.id]?.[pos] ?? 0) > 0).sort((a, b) => (mins[b.id]?.[pos] ?? 0) - (mins[a.id]?.[pos] ?? 0));
@@ -269,7 +367,7 @@ export function RotationEditor({ clubId, nav }: { clubId: number; nav: Nav }) {
               <button className="sec" onClick={fromRoles}>Rellenar según los papeles</button>
             </div>
             <p className="muted small">Cada puesto suma 40. El número junto al nombre es su media en ese puesto. El entrenador cumple los minutos con un margen de 2-4 (faltas, lesiones y prórrogas mandan).</p>
-          </>
+          </details>
         )}
       </section>
 

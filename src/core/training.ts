@@ -10,9 +10,9 @@
  * Duro: ×1,4 de mejora, +0,04 de cansancio a la semana y ×1,3 de riesgo de lesión; suave: ×0,7, recupera un 15 %
  * más de cansancio y ×0,8 de riesgo.
  */
-import { type Db, getSetting, setSetting } from './schema';
+import { type Db, getSetting, myId, setSetting } from './schema';
 import { ATTRS, ATTR_KEYS, type Attrs, type Pos, capToPotential, nudgeOverall, overall } from './attributes';
-import { expPirPerMin } from './rotation';
+import { expInClub, pirContexts } from './context';
 import { addNews } from './market';
 import { INTENSITY, type Intensity, getTraining, trainingBonus } from './world';
 import type { Tactics } from './engine';
@@ -73,6 +73,7 @@ export function trainOneWeek(db: Db, season: number, day: number, seed: number):
     [season, day - 10, day],
   ).map((r) => [r.id, r.m]));
   const plans = new Map(db.rows<{ player_id: number; plan: string }>('SELECT player_id, plan FROM player_training').map((r) => [r.player_id, r.plan]));
+  const mine = myId(db);
   const clubs = db.rows<{ id: number; facilities: number }>('SELECT id, facilities FROM club WHERE competition_id IS NOT NULL OR country <> \'US\'');
   const userClub = db.rows<{ c: number | null }>('SELECT user_club_id AS c FROM universe')[0]?.c ?? null;
   const logKey = `train.log.${season}`;
@@ -85,8 +86,8 @@ export function trainOneWeek(db: Db, season: number, day: number, seed: number):
     const eff: Record<number, Intensity> = {};
     const rows = db.rows<Record<string, number | string | null>>(
       `SELECT p.id, p.pos1, p.height_cm, p.birth_year, p.potential, p.fatigue, a.* FROM player p JOIN player_attributes a ON a.player_id = p.id AND a.season = ?
-       WHERE p.club_id = ? AND p.retired = 0 AND p.injury_games = 0`,
-      [season, c.id],
+       WHERE p.club_id = ? AND p.retired = 0 AND p.injury_games = 0 AND p.id <> ?`, // v0.34: «Mi jugador» entrena por su cuenta
+      [season, c.id, mine],
     );
     for (const r of rows) {
       const id = Number(r.id);
@@ -101,7 +102,11 @@ export function trainOneWeek(db: Db, season: number, day: number, seed: number):
       const plan = plans.get(id);
       if (plan) next = individualBonus(next, plan, age, INTENSITY[ii].dev * (1 + 0.15 * (c.facilities - 3)) * WEEK_SHARE, rng);
       const ovr = Number(r.ovr);
-      next = capToPotential(attrs, next, r.pos1 as Pos, Number(r.height_cm), ovr, Number(r.potential));
+      // v0.34: desde los 27, entrenar mantiene pero no sube la media, salvo con un plan individual (todo el mundo subía
+      // un punto o más cada temporada).
+      next = capToPotential(attrs, next, r.pos1 as Pos, Number(r.height_cm), ovr, Number(r.potential), age >= 27 && !plan ? 0 : 1);
+      // v0.33: la élite apenas sube ya entrenando: con 86 o más, 1 de cada 3 semanas; con 90 o más, 1 de cada 8.
+      if (ovr >= 86 && !rng.chance(ovr >= 90 ? 1 / 8 : 1 / 3)) next = attrs;
       const changed = ATTR_KEYS.filter((k) => next[k] !== attrs[k]);
       if (changed.length && c.id === userClub) {
         const g = (log[id] ??= {});
@@ -151,21 +156,39 @@ export function dynamicRatings(db: Db, season: number): string[] {
   const userClub = db.rows<{ c: number | null }>('SELECT user_club_id AS c FROM universe')[0]?.c ?? null;
   const out: string[] = [];
   const rows = db.rows<Record<string, number | string | null>>(
-    `SELECT p.id, p.name, p.club_id, p.pos1, p.height_cm, p.birth_year, p.potential, p.potential_est, st.sec, st.pir, a.* FROM (
-       SELECT player_id, SUM(sec) AS sec, SUM(pts + orb + drb + ast + stl + blk + fd - (fga2 + fga3 - fgm2 - fgm3) - (fta - ftm) - tov - blka - pf) AS pir
+    `SELECT p.id, p.name, p.club_id, st.club AS st_club, p.pos1, p.height_cm, p.birth_year, p.potential, p.potential_est, st.sec, st.pir, st.uso, a.* FROM (
+       SELECT player_id, MAX(club_id) AS club, SUM(sec) AS sec, SUM(fga2 + fga3 + 0.44 * fta + tov) AS uso, SUM(pts + orb + drb + ast + stl + blk + fd - (fga2 + fga3 - fgm2 - fgm3) - (fta - ftm) - tov - blka - pf) AS pir
        FROM player_season_stats WHERE season = ? AND source = 'sim' GROUP BY player_id HAVING SUM(sec) >= 9000) st
-     JOIN player p ON p.id = st.player_id JOIN player_attributes a ON a.player_id = p.id AND a.season = ? WHERE p.retired = 0`,
-    [season, season],
+     JOIN player p ON p.id = st.player_id JOIN player_attributes a ON a.player_id = p.id AND a.season = ? WHERE p.retired = 0 AND p.id <> ?`, // v0.34: «Mi jugador» mejora con sus propios puntos
+    [season, season, myId(db)],
   );
+  // v0.33: lo que se espera de cada uno depende también de sus compañeros y de los balones que juega (context.ts).
+  const ctx = pirContexts(db, season);
+  const ratioOf = (r: (typeof rows)[number]) =>
+    Number(r.pir) / (Number(r.sec) / 60) / Math.max(0.05, expInClub(ctx, Number(r.club_id ?? r.st_club), Number(r.ovr), r.pos1 as Pos, Number(r.uso) / Number(r.sec)));
+  // v0.34: se compara con lo que rinde de media su liga: si todos están un 5 % por encima de lo esperado, nadie sube por
+  // eso (subían cientos de jugadores a la vez cada temporada).
+  const compOf = new Map(db.rows<{ id: number; c: number | null }>('SELECT id, competition_id AS c FROM club').map((c) => [c.id, c.c ?? 0]));
+  const lg = new Map<number, [number, number]>();
+  for (const r of rows) {
+    const c = compOf.get(Number(r.club_id ?? r.st_club)) ?? 0;
+    const x = lg.get(c) ?? [0, 0];
+    x[0] += Math.max(0.4, Math.min(1.8, ratioOf(r))) * Number(r.sec);
+    x[1] += Number(r.sec);
+    lg.set(c, x);
+  }
   for (const r of rows) {
     const id = Number(r.id);
     const ovr = Number(r.ovr);
     const pos = r.pos1 as Pos;
     const age = season - Number(r.birth_year);
-    const ratio = Number(r.pir) / (Number(r.sec) / 60) / Math.max(0.05, expPirPerMin(ovr, pos));
+    const l = lg.get(compOf.get(Number(r.club_id ?? r.st_club)) ?? 0);
+    const ratio = ratioOf(r) / (l && l[1] > 0 ? Math.max(0.8, Math.min(1.25, l[0] / l[1])) : 1);
     // v0.30: nunca por debajo de 45 de media. v0.32: entre −4 y +4 en la temporada, pero pasar de ±2 exige un
     // rendimiento sostenido: 400 minutos o más (unos 15-20 partidos); con menos, entre −2 y +2.
-    const raw = 6 * (ratio - 1) + (age <= 23 ? 0.4 : age >= 32 ? -0.4 : 0);
+    // v0.33: cuanto más arriba, más cuesta seguir subiendo: 0,15 menos por cada punto por encima de 84 (con 90, −0,9). Bajar no cuesta más.
+    const raw0 = 6 * (ratio - 1) + (age <= 23 ? 0.4 : age >= 32 ? -0.4 : 0);
+    const raw = raw0 > 0 ? Math.max(0, raw0 - 0.15 * Math.max(0, ovr - 84)) : raw0;
     const long = Number(r.sec) >= 24000;
     const target = Math.max(long ? -4 : -2, Math.min(long ? 4 : 2, Math.round(raw)));
     const cum = dyn[id] ?? 0;
@@ -181,8 +204,8 @@ export function dynamicRatings(db: Db, season: number): string[] {
     dyn[id] = cum + dir;
     if (userClub !== null && Number(r.club_id) === userClub) {
       const txt = dir > 0
-        ? `📈 ${r.name} sube a ${nOvr} de media por lo bien que está jugando (${dyn[id] > 0 ? '+' : ''}${dyn[id]} esta temporada).`
-        : `📉 ${r.name} baja a ${nOvr} de media: está rindiendo por debajo de lo esperado (${dyn[id]} esta temporada).`;
+        ? `${r.name} sube a ${nOvr} de media por lo bien que está jugando (${dyn[id] > 0 ? '+' : ''}${dyn[id]} esta temporada).`
+        : `${r.name} baja a ${nOvr} de media: está rindiendo por debajo de lo esperado (${dyn[id]} esta temporada).`;
       addNews(db, 'forma', txt, userClub, id, { type: 'player', id });
       out.push(txt);
     }
@@ -222,5 +245,5 @@ export function trainingReport(db: Db, season: number): void {
   const top = trainingLog(db, club, season).filter((r) => r.points > 0).sort((a, b) => b.points - a.points).slice(0, 4);
   if (!top.length) return;
   const parts = top.map((r) => `${r.name} +${r.points} (${r.gains.slice(0, 2).map((g) => `${g.label.toLowerCase()} +${g.n}`).join(', ')}${r.trainOvr > 0 ? `; media +${r.trainOvr}` : ''})`);
-  addNews(db, 'club', `🏋 Lo que más ha mejorado entrenando: ${parts.join('; ')}.`, club);
+  addNews(db, 'club', `Lo que más ha mejorado entrenando: ${parts.join('; ')}.`, club);
 }

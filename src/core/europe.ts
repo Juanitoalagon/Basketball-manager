@@ -407,7 +407,7 @@ export function afterDayEuroV3(db: Db, season: number, day: number, seed: number
       const f = cur[0]!;
       db.exec('INSERT OR IGNORE INTO season_result (season, competition_id) VALUES (?,?)', [season, comp]);
       db.exec('UPDATE season_result SET champion_id = ?, runner_up_id = ? WHERE season = ? AND competition_id = ?', [W(f), L(f), season, comp]);
-      ev.push(`🏆 ${names.get(W(f))} gana la ${cname}.`);
+      ev.push(`${names.get(W(f))} gana la ${cname}.`);
       continue;
     }
     // Ronda siguiente.

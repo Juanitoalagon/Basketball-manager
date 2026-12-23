@@ -1,7 +1,7 @@
 /** Ficha del jugador: análisis ofensivo y defensivo, y evolución temporada a temporada. */
 import type * as Q from '../core/queries';
 import { reb } from '../core/stats';
-import { Loading, f1, f2, mins, pc, seasonLabel, useData } from './kit';
+import { GradeTag, Loading, f1, f2, mins, pc, seasonLabel, useData } from './kit';
 
 type An = ReturnType<typeof Q.playerAnalysis>;
 const POS_PL: Record<string, string> = { PG: 'bases', SG: 'escoltas', SF: 'aleros', PF: 'ala-pívots', C: 'pívots' };
@@ -46,9 +46,12 @@ export function AnalysisView({ id, season }: { id: number; season: number }) {
             <div><div className="kv">{pc(v.oppPct)}</div><div className="kk">{v.oppPct === null ? `mete su par (faltan tiros: ${d.dfga} de 25)` : `mete su par (liga ${pc(v.lgOpp)})`}</div></div>
             <div><div className="kv">{v.onOff === null ? '—' : `${v.onOff > 0 ? '+' : ''}${Math.round(v.onOff)}`}</div><div className="kk">{v.onOff === null ? 'con él / sin él (falta muestra)' : 'con él / sin él (por 40)'}</div></div>
           </div>
+          {data.grades?.season && (
+            <p className="small">Nota media <GradeTag g={data.grades.season} /> <span className="muted">(ataque {f1(data.grades.season.off)}, defensa {f1(data.grades.season.def)}, con él en pista {f1(data.grades.season.team)}; {data.grades.season.n} partidos)</span>{data.grades.last5 && <> · últimos {data.grades.last5.n}: <GradeTag g={data.grades.last5} /></>}</p>
+          )}
           {v.tips.length ? <ul className="plain small">{v.tips.map((t, i) => <li key={i}>• {t}</li>)}</ul> : <p className="muted small">Nada que corregir: rinde lo que se espera de él.</p>}
           <p className="muted small">
-            Junta ataque (valoración por minuto frente a la esperada por su media y puesto), defensa (lo que mete el rival al que defiende) y el +/- del equipo con él en pista frente a sin él.
+            Junta ataque (valoración por minuto frente a la esperada por su media, su puesto, sus compañeros y los balones que juega), defensa (lo que mete el rival al que defiende) y el +/- del equipo con él en pista frente a sin él.
             «Mete su par» solo sale con 25 tiros defendidos o más, y «con él / sin él», con 150 minutos jugados y 20 minutos de su equipo sin él: con menos, el dato es puro ruido (abajo ves los números aunque sean pocos).
           </p>
         </section>

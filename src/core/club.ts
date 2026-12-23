@@ -15,9 +15,9 @@ import { chemistryTraits, moraleDelta } from './personality';
 import { ATTRS, ATTR_KEYS, type AttrKey, type Attrs, POSITIONS, type Pos, overall, overallSel } from './attributes';
 import { type ArchetypeKey, archetypeKeys } from './archetype';
 import { DEFAULT_TACTICS, DEF_C, DEF_SYS, OFF_C, OFF_SYS, type DefSystem, type EnginePlayer, type EngineTeam, type OffSystem, type Pace, type Tactics, defFitOf, offFitOf } from './engine';
-import { type Db, bumpRevision, cashReason, transaction } from './schema';
+import { type Db, bumpRevision, cashReason, getSetting, myId, setSetting, transaction } from './schema';
 import { COMP, getUniverse, standings } from './season';
-import { addNews, payroll, wageLimit, type MarketResult } from './market';
+import { addNews, eur, payroll, wageGap, wageLimit, type MarketResult } from './market';
 import { aiRefillNationals, cupoAllowsIn } from './world';
 import { sellerWants, windowState } from './transfers';
 import { leagueRoundPlayed } from './calendar';
@@ -47,10 +47,12 @@ export function expectedRole(rank: number, age: number): RoleKey {
  * más), en las que descansan los titulares y juegan los menos habituales: nadie se enfada por esos minutos.
  */
 function recentMinutes(db: Db, clubId: number): Map<number, number> {
-  const games = db.rows<{ id: number }>(
-    "SELECT id FROM game WHERE (home_id = ? OR away_id = ?) AND status = 'jugado' AND (competition_id <= 6 OR competition_id = 14) AND ABS(home_pts - away_pts) < 20 ORDER BY season DESC, day DESC LIMIT 5",
-    [clubId, clubId],
-  ).map((g) => g.id);
+  const last = (where: string, p: number[]) => db.rows<{ id: number }>(
+    `SELECT id FROM game WHERE ${where} AND status = 'jugado' AND (competition_id <= 6 OR competition_id = 14) AND ABS(home_pts - away_pts) < 20 ORDER BY season DESC, day DESC LIMIT 5`, p).map((g) => g.id);
+  // v0.34: con 5 partidos esta temporada no hace falta mirar las anteriores.
+  const s = db.rows<{ s: number }>('SELECT game_season AS s FROM universe')[0]!.s;
+  let games = last('((season = ? AND home_id = ?) OR (season = ? AND away_id = ?))', [s, clubId, s, clubId]);
+  if (games.length < 5) games = last('(home_id = ? OR away_id = ?)', [clubId, clubId]);
   const out = new Map<number, number>();
   if (!games.length) return out;
   for (const r of db.rows<{ player_id: number; s: number }>(`SELECT player_id, SUM(sec) AS s FROM game_player_box WHERE club_id = ? AND game_id IN (${games.join(',')}) GROUP BY player_id`, [clubId])) {
@@ -75,6 +77,19 @@ export function updateMorale(db: Db, clubId: number, won: boolean, intensityMora
   // Promesas del club del usuario (minutos prometidos al fichar o renovar).
   const injured = new Set(db.rows<{ id: number }>('SELECT id FROM player WHERE club_id = ? AND injury_games > 0', [clubId]).map((x) => x.id));
   const promised = clubId === userClub ? reviewPromises(db, clubId, mins, injured) : new Map<number, { delta: number; note: string | null }>();
+  // v0.33: si no hay dinero para todos los sueldos, se cobra con retraso y el vestuario lo nota (más quien más cobra).
+  const gap = clubId === userClub ? wageGap(db, clubId) : 0;
+  const share = gap > 0 ? gap / Math.max(1, payroll(db, clubId)) : 0;
+  const late = share > 0.03;
+  const lateK = Math.min(1, share / 0.3);
+  if (late) {
+    const k = `late.${u.game_season}`;
+    if (!getSetting(db, k)) {
+      setSetting(db, k, '1');
+      addNews(db, 'moral', `No hay dinero para todos los sueldos: faltan ${eur(gap)}. La plantilla cobra con retraso y la moral bajará hasta que vendas o bajes la masa salarial.`, clubId);
+    }
+  }
+  const topPay = Math.max(1, ...roster.map((p) => p.salary ?? 0));
   roster.forEach((p, rank) => {
     const role = expectedRole(rank, u.game_season - p.birth_year);
     // v0.14: quien está bajo de forma entiende que juegue algo menos; quien está en racha espera algo más.
@@ -88,10 +103,10 @@ export function updateMorale(db: Db, clubId: number, won: boolean, intensityMora
     const result = (won ? 2.5 : -2.5) * (rank < 8 ? 1 : 0.5);
     const pr = promised.get(p.id);
     // v0.20: el carácter cambia cómo le afectan las cosas (ver personality.ts).
-    let m = p.morale + moraleDelta(p.traits, result + minPart + intensityMorale + (chem - 50) / 50 + (pr?.delta ?? 0), result);
+    let m = p.morale + moraleDelta(p.traits, result + minPart + intensityMorale + (chem - 50) / 50 + (pr?.delta ?? 0) - (late ? lateK * (1 + 1.8 * ((p.salary ?? 0) / topPay)) : 0), result);
     m += (68 - m) * 0.05; // vuelve poco a poco a lo normal
     m = Math.round(Math.max(0, Math.min(100, m)));
-    const note = pr?.note ?? (got < exp - 6
+    const note = pr?.note ?? (late ? 'Cobra con retraso' : got < exp - 6
       ? `Quiere más minutos: juega ${got.toFixed(0)} y espera unos ${Math.round(exp)}${accepted ? ' (lo que hablasteis)' : ` como ${ROLE_INFO[role].label.toLowerCase()}`}`
       : accepted && got >= exp - 6
         ? `Acepta su papel: unos ${Math.round(p.accept_min!)} minutos`
@@ -382,7 +397,7 @@ export function aiLoans(db: Db, rng: Rng, userClub: number | null, max = 3): str
   const out: string[] = [];
   const cands = db.rows<{ id: number; name: string; club_id: number; ovr: number }>(
     `SELECT p.id, p.name, p.club_id, a.ovr FROM player p JOIN player_attributes a ON a.player_id = p.id AND a.season = ? JOIN club c ON c.id = p.club_id
-     WHERE c.competition_id IN (1, 2, 7, 8, 9, 10, 11) AND p.club_id IS NOT ? AND p.retired = 0 AND p.injury_games = 0 AND ? - p.birth_year <= 23 AND a.ovr >= 55
+     WHERE c.competition_id IN (1, 2, 7, 8, 9, 10, 11) AND p.club_id IS NOT ? AND p.retired = 0 AND p.injury_games = 0 AND ? - p.birth_year <= 23 AND a.ovr >= 55 AND p.id <> ${myId(db)}
        AND p.id NOT IN (SELECT player_id FROM loan) AND p.id NOT IN (SELECT player_id FROM precontract) ORDER BY p.potential_est DESC`,
     [u.game_season, userClub, u.game_season],
   );

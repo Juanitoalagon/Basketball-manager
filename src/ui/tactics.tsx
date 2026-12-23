@@ -4,9 +4,9 @@ import { ATTRS, type AttrKey, type Attrs } from '../core/attributes';
  * Lo de equipo se ajusta en Equipo › Tácticas; lo de cada jugador, en su ficha › Tendencias.
  */
 import { useEffect, useState } from 'react';
-import { DEFAULT_DEFENSE, DEFAULT_TACTICS, DEF_SYS, OFF_SYS, SPACINGS, type Spacing, type DefFocus, type DefSystem, type Defense, type Level, type OffSystem, type Pace, TEND_INFO, TEND_KEYS, type Tactics, type TendKey } from '../core/engine';
+import { DEFAULT_DEFENSE, DEFAULT_TACTICS, DEF_SYS, OFF_KEYS, OFF_SYS, type OffMix, isOffAuto, SPACINGS, type Spacing, type DefFocus, type DefSystem, type Defense, type Level, type OffSystem, type Pace, TEND_INFO, TEND_KEYS, type Tactics, type TendKey } from '../core/engine';
 import { call } from '../db/client';
-import { Loading, type Nav, Tabs, useData, Toast } from './kit';
+import { Loading, type Nav, Tabs, useData, Toast, useSticky } from './kit';
 import { RivalReport } from './preview';
 import { TeamActions } from './actions';
 
@@ -44,6 +44,44 @@ export function SystemPicker<T extends string>({ value, onChange, table, fits }:
   );
 }
 
+/** v0.33: por qué ese quinteto juega así. */
+export function offWhy(w: OffMix['why'], name: (id: number) => string, short = false): string {
+  const a = w.a ? name(w.a) : '';
+  const b = w.b ? name(w.b) : '';
+  switch (w.k) {
+    case 'poste': return short ? `balones a ${a}` : `${a} le puede a ${b || 'su par'} cerca del aro`;
+    case 'tiradores': return `${w.n} tiradores en pista: se abre el campo`;
+    case 'pnr': return `${a} con el balón y ${b} bloqueando y yendo al aro`;
+    case 'pop': return `${a} con el balón y ${b} abriéndose para tirar`;
+    case 'iso': return `${a} tiene ventaja contra ${b || 'su par'}`;
+    case 'correr': return 'quinteto rápido: correr';
+    case 'pase': return 'todos pasan y se mueven';
+    default: return 'sin una ventaja clara: cada uno a lo suyo';
+  }
+}
+/** v0.33: elegir entre «según el quinteto» y un sistema fijo. */
+export function OffensePicker({ auto, value, onAuto, onPick, fits }: { auto: boolean; value: OffSystem; onAuto: () => void; onPick: (v: OffSystem) => void; fits?: { key: OffSystem; fit: number }[] }) {
+  return (
+    <>
+      <button className={`autoatk ${auto ? 'on' : ''}`} aria-pressed={auto} onClick={onAuto}>Según el quinteto<small>El equipo busca en cada momento la ventaja de los cinco que están en pista contra los cinco del rival</small></button>
+      <SystemPicker<OffSystem> value={(auto ? '' : value) as OffSystem} onChange={onPick} table={OFF_SYS} fits={fits} />
+    </>
+  );
+}
+/** v0.33: qué da cada sistema (posesiones y puntos por posesión). */
+export function SystemStats({ data, title }: { data: number[]; title: string }) {
+  const rows = OFF_KEYS.map((k, i) => ({ k, n: data[2 * i] ?? 0, p: data[2 * i + 1] ?? 0 })).filter((r) => r.n > 0).sort((a, b) => b.n - a.n);
+  if (!rows.length) return null;
+  const max = Math.max(...rows.map((r) => r.n));
+  return (
+    <div className="sysstats">
+      <div className="small muted">{title}</div>
+      {rows.map((r) => <div key={r.k} className="sysrow"><span>{OFF_SYS[r.k].label}</span><span className="track"><i style={{ width: `${(100 * r.n) / max}%` }} /></span><span className="muted">{r.n}</span><b className={r.n >= 6 ? (r.p / r.n >= 1.12 ? 'good' : r.p / r.n < 0.95 ? 'bad' : '') : 'muted'}>{(r.p / r.n).toFixed(2).replace('.', ',')}</b></div>)}
+      <div className="small muted">Posesiones y puntos por posesión</div>
+    </div>
+  );
+}
+
 type Preset = { slot: number; name: string; tactics: Tactics };
 /** Hasta tres planes con nombre («contra grandes», «cerrar partido»…) que se aplican con un toque. */
 export function PresetsPanel({ clubId, current, onApplied }: { clubId: number; current: Tactics; onApplied: (t: Tactics) => void }) {
@@ -59,7 +97,7 @@ export function PresetsPanel({ clubId, current, onApplied }: { clubId: number; c
       <ul className="plain">
         {data.map((p) => (
           <li key={p.slot} className="row tight" style={{ justifyContent: 'space-between' }}>
-            <span><b>{p.name}</b> <span className="muted small">{OFF_SYS[p.tactics.offense ?? 'equilibrado'].label} · {DEF_SYS[p.tactics.defense?.system ?? 'individual'].label}</span></span>
+            <span><b>{p.name}</b> <span className="muted small">{isOffAuto(p.tactics) ? 'Según el quinteto' : OFF_SYS[p.tactics.offense ?? 'equilibrado'].label} · {DEF_SYS[p.tactics.defense?.system ?? 'individual'].label}</span></span>
             <span className="row tight">
               <button onClick={async () => { const t = await call<Tactics | null>('applyPreset', { clubId, slot: p.slot }); if (t) onApplied(t); }}>Aplicar</button>
               <button className="sec" aria-label={`Borrar ${p.name}`} onClick={async () => { await call('deletePreset', { clubId, slot: p.slot }); reload(); }}>✕</button>
@@ -85,8 +123,10 @@ export function TacticsEditor({ clubId, nav }: { clubId: number; nav: Nav }) {
   const fits = useData<Fits>('fits', { clubId }, [clubId]);
   const roster = useData<{ id: number; name: string; pos1: string; ovr: number }[]>('lineup', { clubId }, [clubId]);
   const next = useData<{ game: { id: number } } | null>('preview', {}, []);
+  const sysSeason = useData<number[] | null>('sysStats', { clubId }, [clubId]);
   const [t, setT] = useState<Tactics | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
+  const [sub, setSub] = useSticky<'atq' | 'def' | 'mas'>('tac.sub', 'atq');
   useEffect(() => {
     if (data) setT({ ...DEFAULT_TACTICS, ...data, defense: { ...DEFAULT_DEFENSE, ...data.defense, mark: null } });
   }, [data]);
@@ -103,10 +143,12 @@ export function TacticsEditor({ clubId, nav }: { clubId: number; nav: Nav }) {
     <div>
       <Toast text={msg} />
       {next.data?.game && <RivalReport gameId={next.data.game.id} nav={nav} onApplied={(x) => setT({ ...DEFAULT_TACTICS, ...x, defense: { ...DEFAULT_DEFENSE, ...x.defense, mark: null } })} />}
-      <PresetsPanel clubId={clubId} current={t} onApplied={(x) => { setT({ ...DEFAULT_TACTICS, ...x, defense: { ...DEFAULT_DEFENSE, ...x.defense, mark: null } }); setMsg('Plan aplicado y guardado.'); }} />
+      <Tabs<'atq' | 'def' | 'mas'> value={sub} onChange={setSub} options={[['atq', 'Ataque'], ['def', 'Defensa'], ['mas', 'Planes y ayudante']]} />
+      {sub === 'atq' && (<>
       <section>
         <h3>Sistema de ataque</h3>
-        <SystemPicker<OffSystem> value={t.offense ?? 'equilibrado'} onChange={(v) => up({ offense: v })} table={OFF_SYS} fits={fits.data?.off} />
+        <OffensePicker auto={isOffAuto(t)} value={t.offense ?? 'equilibrado'} onAuto={() => up({ offAuto: true })} onPick={(v) => up({ offense: v, offAuto: false })} fits={fits.data?.off} />
+        {sysSeason.data && <SystemStats data={sysSeason.data} title="Esta temporada" />}
         <div className="slot">
           <span className="sl">Ritmo</span>
           <Tabs<Pace> small value={t.pace ?? 'normal'} onChange={(v) => up({ pace: v })} options={PACES} />
@@ -132,11 +174,6 @@ export function TacticsEditor({ clubId, nav }: { clubId: number; nav: Nav }) {
         <p className="muted small">Más balones para ese jugador, sin cambiar sus tendencias. Lo que elijas en directo vale solo para ese partido; aquí vale para todos, salvo que marques «Solo para el próximo partido».</p>
       </section>
       <section>
-        <h3>Qué hace cada uno en ataque</h3>
-        <p className="muted small">Tres acciones por jugador, en orden de preferencia. En verde, las que encajan con tu sistema de ataque (y tu espaciado, si lo fijas); en rojo, las que tu sistema frena. Con ✎, las que has elegido tú (el resto, automáticas).{(t.offense ?? 'equilibrado') === 'equilibrado' && (t.spacing ?? 'auto') === 'auto' ? ' Con ataque equilibrado y espaciado automático ninguna está favorecida: elige un sistema para ver cuáles le encajan.' : ''} Cuánto usa cada una cambia en cada posesión según el partido.</p>
-        <TeamActions clubId={clubId} nav={nav} />
-      </section>
-      <section>
         <h3>Plan de tiro del equipo</h3>
         {(['three', 'mid', 'paint', 'rim'] as const).map((k) => (
           <div key={k} className="slot">
@@ -146,6 +183,13 @@ export function TacticsEditor({ clubId, nav }: { clubId: number; nav: Nav }) {
         ))}
         <p className="muted small">Afecta a todos: buscar más un tipo de tiro aumenta su volumen y baja algo su acierto (son tiros más forzados); buscar menos, lo contrario. Para un jugador concreto, usa sus tendencias.</p>
       </section>
+      <section>
+        <h3>Qué hace cada uno en ataque</h3>
+        <p className="muted small">Tres acciones por jugador, en orden de preferencia. En verde, las que encajan con tu sistema de ataque (y tu espaciado, si lo fijas); en rojo, las que tu sistema frena. Con ✎, las que has elegido tú (el resto, automáticas).{(t.offense ?? 'equilibrado') === 'equilibrado' && (t.spacing ?? 'auto') === 'auto' ? ' Con ataque equilibrado y espaciado automático ninguna está favorecida: elige un sistema para ver cuáles le encajan.' : ''} Cuánto usa cada una cambia en cada posesión según el partido.</p>
+        <TeamActions clubId={clubId} nav={nav} />
+      </section>
+      </>)}
+      {sub === 'def' && (<>
       <section>
         <h3>Sistema defensivo</h3>
         <SystemPicker<DefSystem> value={def.system ?? 'individual'} onChange={(v) => upDef({ system: v })} table={DEF_SYS} fits={fits.data?.def} />
@@ -159,6 +203,9 @@ export function TacticsEditor({ clubId, nav }: { clubId: number; nav: Nav }) {
         </div>
         <p className="muted small">{DEF_HELP} Los emparejamientos, el dos contra uno y negar el balón se eligen en el partido en directo (pestaña Táctica).</p>
       </section>
+      </>)}
+      {sub === 'mas' && (<>
+      <PresetsPanel clubId={clubId} current={t} onApplied={(x) => { setT({ ...DEFAULT_TACTICS, ...x, defense: { ...DEFAULT_DEFENSE, ...x.defense, mark: null } }); setMsg('Plan aplicado y guardado.'); }} />
       <section>
         <h3>Ayudante</h3>
         <label className="row tight"><input type="checkbox" checked={t.assistant ?? true} onChange={(e) => up({ assistant: e.target.checked })} /> Que el ayudante ajuste la defensa en el descanso</label>
@@ -183,6 +230,7 @@ export function TacticsEditor({ clubId, nav }: { clubId: number; nav: Nav }) {
         </div>
         <p className="muted small">También lo pide si tus cinco están fundidos. Un tiempo muerto corta la racha del rival, da algo de aire y unas posesiones de concentración. FIBA: 2 en la primera parte, 3 en la segunda y 1 por prórroga.</p>
       </section>
+      </>)}
       <div className="row">
         <button onClick={() => void save(t)}>Guardar</button>
         <button className="sec" onClick={() => { setT(DEFAULT_TACTICS); void save(DEFAULT_TACTICS); }}>Restablecer</button>
@@ -201,10 +249,23 @@ function tendClass(v: number) {
 /** Atributos que alimentan cada tendencia (se muestran para decidir con criterio). */
 const TEND_ATTRS: Record<TendKey, AttrKey[]> = {
   uso: ['cre', 'drive', 'sht3', 'post'], tres: ['sht3', 'offb'], media: ['sht2', 'cre'], aro: ['drive', 'fin', 'jmp', 'str'],
-  poste: ['post', 'str', 'fin'], pase: ['pas', 'vis'], defensa: ['perd', 'intd', 'agi', 'spd'], robo: ['stl', 'ant'],
+  poste: ['post', 'str', 'fin'], bote: ['cre', 'hdl'], contacto: ['drive', 'fin', 'str'], pase: ['pas', 'vis'], riesgo: ['vis', 'disc'], defensa: ['perd', 'intd', 'agi', 'spd'], robo: ['stl', 'ant'],
   tapon: ['blk', 'intim', 'intd'], rebote: ['oreb', 'jmp', 'str'],
 };
+const TEND_GROUPS: [string, TendKey[]][] = [
+  ['Cuando tiene el balón', ['uso', 'tres', 'media', 'aro', 'poste', 'bote', 'contacto']],
+  ['Al pasar', ['pase', 'riesgo']],
+  ['Defensa y rebote', ['defensa', 'robo', 'tapon', 'rebote']],
+];
 const ATTR_LABEL = Object.fromEntries(ATTRS.map((a) => [a.key, a.label])) as Record<AttrKey, string>;
+
+/** Lo que más y lo que menos busca, en una frase. */
+function tendText(val: (k: TendKey) => number): string {
+  const word: Partial<Record<TendKey, string>> = { tres: 'el triple', media: 'la media distancia', aro: 'atacar el aro', poste: 'el poste', bote: 'el tiro tras bote', contacto: 'el contacto', pase: 'el pase' };
+  const ks = (Object.keys(word) as TendKey[]).sort((a, b) => val(b) - val(a));
+  const no = ks.filter((k) => val(k) < 35).slice(-2);
+  return `Busca sobre todo ${word[ks[0]!]} y ${word[ks[1]!]}${no.length ? `; casi nunca ${no.map((k) => word[k]).join(' ni ')}` : ''}.`;
+}
 
 export function TendencyEditor({ id, attrs, onSaved }: { id: number; attrs?: Attrs; onSaved?: () => void }) {
   const { data, error, reload } = useData<TendData>('tendencies', { id }, [id]);
@@ -235,7 +296,11 @@ export function TendencyEditor({ id, attrs, onSaved }: { id: number; attrs?: Att
         {data.editable ? ' Toca «Ajustar» para cambiar una; forzar a alguien a hacer lo que no le sale empeora su acierto.' : ' Solo puedes ajustar las de tus jugadores.'}
       </p>
       <Toast text={msg} />
-      {TEND_KEYS.map((k) => {
+      <p className="tendsum">{tendText(val)}</p>
+      {TEND_GROUPS.map(([title, keys]) => (
+      <div key={title} className="tendg">
+      <h4>{title}</h4>
+      {keys.map((k) => {
         const v = val(k);
         const nat = data.natural[k];
         const changed = v !== nat;
@@ -272,6 +337,8 @@ export function TendencyEditor({ id, attrs, onSaved }: { id: number; attrs?: Att
           </div>
         );
       })}
+      </div>
+      ))}
       {data.editable && (
         <div className="row">
           <button disabled={!dirty} onClick={() => void save(Object.fromEntries(TEND_KEYS.map((k) => [k, vals[k] ?? null])))}>Guardar tendencias</button>

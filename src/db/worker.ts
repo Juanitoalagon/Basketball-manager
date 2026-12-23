@@ -5,7 +5,7 @@
  */
 import sqlite3InitModule from '@sqlite.org/sqlite-wasm';
 import { buildSave, readSave, type Manifest } from '../core/savefile';
-import { APP_VERSION, ENGINE_VERSION, TABLES, bumpRevision, getSetting, migrate, schemaVersion, setSetting, transaction, type Db } from '../core/schema';
+import { APP_VERSION, ENGINE_VERSION, TABLES, analyzeDb, bumpRevision, getSetting, migrate, schemaVersion, setSetting, transaction, type Db } from '../core/schema';
 import { assignClauses, ensureEconomy, ensureFreeAgentPool, rescaleEconomy } from '../core/market';
 import * as PR from '../core/promises';
 import * as SC from '../core/scouting';
@@ -33,6 +33,8 @@ import * as NBE from '../core/nbaeurope';
 import * as EU from '../core/europe';
 import * as FIN from '../core/finance';
 import { projection } from '../core/projection';
+import { similar } from '../core/similar';
+import { playerProfile } from '../core/profile';
 import { COMP, loadTeam, seasonSetup, advanceDay, chooseClub, createUniverse, getUniverse, prepareLive, setLineup, startNewSeason, standings, type DayReport } from '../core/season';
 import { simulateGame, type Intervention } from '../core/engine';
 import type { Level, Role, Tactics } from '../core/engine';
@@ -42,6 +44,8 @@ import { type OwnClubInput, createOwnClub, ownClubCandidates } from '../core/own
 import { type Region, clubRanking, leaguesSummary } from '../core/ranking';
 import { Rng } from '../core/rng';
 import * as W from '../core/world';
+import * as MJ from '../core/myplayer';
+import type { AttrKey } from '../core/attributes';
 import * as C from '../core/coach';
 import * as AD from '../core/advisor';
 import type { ActionKey } from '../core/actions';
@@ -70,9 +74,12 @@ let pendingImport: Manifest | null = null;
 let pendingReal: RealData | null = null;
 let live: ReturnType<typeof prepareLive> = null;
 
+/** v0.34: módulo de SQLite, para que el adaptador llame directamente a sus funciones. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+let s3: any = null;
 function openMain() {
   raw = new pool.OpfsSAHPoolDb(MAIN);
-  db = wrapDb(raw);
+  db = wrapDb(raw, s3);
   // Menos lecturas y escrituras a disco: caché de 32 MB, temporales en memoria y diario reutilizado.
   if (schemaVersion(db) === 0) db.exec('PRAGMA page_size = ' + PAGE); // solo se puede fijar en una base nueva
   db.exec('PRAGMA cache_size = -32000');
@@ -97,6 +104,7 @@ function openMain() {
     if (u0 && !db.rows('SELECT 1 FROM objective WHERE season = ? LIMIT 1', [u0.game_season]).length) seasonSetup(db, u0.game_season, u0.user_club_id, new Rng(u0.seed + 4711));
     assignClauses(db);
   });
+  analyzeDb(db);
 }
 
 async function init(opts?: { j?: string; s?: string; p?: string }): Promise<Status> {
@@ -106,6 +114,7 @@ async function init(opts?: { j?: string; s?: string; p?: string }): Promise<Stat
   if (opts?.s && /^(FULL|NORMAL|OFF)$/.test(opts.s)) SYNC = opts.s;
   if (!pool) {
     const sqlite3: any = await sqlite3InitModule();
+    s3 = sqlite3;
     try {
       pool = await sqlite3.installOpfsSAHPoolVfs({ name: 'bm-pool', initialCapacity: 16 });
     } catch (e) {
@@ -150,6 +159,7 @@ function status(): Status {
     appVersion: APP_VERSION,
     schemaVersion: schemaVersion(db),
     universe: getUniverse(db),
+    career: MJ.careerMode(db),
     revision: Number(getSetting(db, 'revision') ?? '0'),
     sizeBytes: dbSize(db),
     counts: tableCounts(db),
@@ -185,6 +195,13 @@ async function storeActiveSlot(): Promise<void> {
   await pool.importDb(name, bytes);
 }
 interface SlotInfo { id: string; name: string; club: string | null; season: number; day: number; phase: string; revision: number; bytes: number; active: boolean }
+/** v0.34: en las partidas de «Mi jugador», quién es y dónde juega. */
+function careerLabel(d: Db): string | null {
+  const st = MJ.getMy(d);
+  if (!st) return null;
+  const n = d.rows<{ name: string }>('SELECT name FROM player WHERE id = ?', [st.pid])[0]?.name ?? 'Mi jugador';
+  return `Mi jugador: ${n}${st.place.name ? ` · ${st.place.name}` : ''}`;
+}
 function readSlot(file: string): SlotInfo | null {
   let r: any = null;
   try {
@@ -192,7 +209,7 @@ function readSlot(file: string): SlotInfo | null {
     const d = wrapDb(r);
     const u = getUniverse(d);
     if (!u) return null;
-    const club = u.user_club_id ? d.rows<{ name: string }>('SELECT name FROM club WHERE id = ?', [u.user_club_id])[0]?.name ?? null : null;
+    const club = u.user_club_id ? d.rows<{ name: string }>('SELECT name FROM club WHERE id = ?', [u.user_club_id])[0]?.name ?? null : careerLabel(d);
     return { id: u.id, name: u.name, club, season: u.game_season, day: u.game_day, phase: u.phase, revision: Number(getSetting(d, 'revision') ?? '0'), bytes: dbSize(d), active: false };
   } catch {
     return null;
@@ -204,7 +221,7 @@ function listSlots(): SlotInfo[] {
   const out: SlotInfo[] = [];
   const u = getUniverse(db);
   if (u) {
-    const club = u.user_club_id ? db.rows<{ name: string }>('SELECT name FROM club WHERE id = ?', [u.user_club_id])[0]?.name ?? null : null;
+    const club = u.user_club_id ? db.rows<{ name: string }>('SELECT name FROM club WHERE id = ?', [u.user_club_id])[0]?.name ?? null : careerLabel(db);
     out.push({ id: u.id, name: u.name, club, season: u.game_season, day: u.game_day, phase: u.phase, revision: Number(getSetting(db, 'revision') ?? '0'), bytes: dbSize(db), active: true });
   }
   for (const f of (pool.getFileNames() as string[]).filter((n) => n.startsWith(SLOT_PREFIX))) {
@@ -350,6 +367,28 @@ async function advance(mode: 'day' | 'mine' | 'week' | 'regular' | 'season'): Pr
   return { reports, cancelled: cancelRequested };
 }
 
+/** v0.34 «Mi jugador»: avanza día a día hasta que haya algo que ver (o hasta donde se haya pedido). */
+async function careerAdvance(step: MJ.CareerStep): Promise<{ stop: string | null; days: number }> {
+  cancelRequested = false;
+  const t0 = Date.parse(MJ.careerView(db)!.date);
+  const span = step === 'semana' ? 7 : step === 'mes' ? 30 : 9999;
+  let days = 0;
+  let stop: string | null = MJ.pendingStop(MJ.getMy(db)!);
+  while (!stop && !cancelRequested && days < 400) {
+    const r = MJ.careerDay(db);
+    days++;
+    stop = r.stop;
+    const u = getUniverse(db)!;
+    postMessage({ event: 'progress', progress: { done: days, total: 0, season: u.game_season, day: u.game_day, lastMs: 0, stage: u.phase } });
+    if (r.over) { stop = 'fin'; break; }
+    if (step === 'partido' && r.played) break;
+    const d = MJ.today(db);
+    if ((Date.parse(d) - t0) / 86_400_000 >= span) break;
+    await new Promise((res) => setTimeout(res, 0));
+  }
+  return { stop, days };
+}
+
 async function exportSave(): Promise<{ bytes: Uint8Array; fileName: string }> {
   const u = getUniverse(db);
   if (!u) throw new Error('No hay ninguna partida que exportar.');
@@ -443,8 +482,52 @@ const ops: Record<string, (a: any) => unknown> = {
     // v0.31: los arreglos de datos (fichajes reales, medias revisadas, Euroliga completa…) ya desde el primer día, no
     // solo al volver a abrir la app.
     transaction(db, () => RP.applyDataFixes(db));
+    analyzeDb(db);
     return status();
   },
+  /* v0.34: «Mi jugador». */
+  careerNew: async ({ name, seed, from }: { name: string; seed: number; from: 'nuevo' | 'actual' }) => {
+    await snapshot('antes-de-nueva-partida');
+    await storeActiveSlot();
+    if (from === 'actual' && getUniverse(db)) {
+      // Copia del mundo de la partida en juego (la original queda guardada en su ranura): tu club pasa a llevarlo la IA.
+      transaction(db, () => {
+        db.exec('UPDATE universe SET id = ?, name = ?, user_club_id = NULL', [crypto.randomUUID(), name]);
+        for (const k of ['mj', 'mj.pid', 'mj.boost']) setSetting(db, k, '');
+        db.exec('DELETE FROM lineup');
+      });
+      if (getUniverse(db)!.phase === 'fin') startNewSeason(db);
+    } else {
+      createUniverse(db, { name, seed, id: crypto.randomUUID(), pack: RP.BUILTIN_PACK });
+      transaction(db, () => RP.applyDataFixes(db));
+    }
+    setSetting(db, 'mj.setup', '1');
+    analyzeDb(db);
+    return status();
+  },
+  careerCreate: (c: MJ.CreateSpec) => { MJ.createMyPlayer(db, c); return MJ.careerView(db); },
+  careerChoices: ({ kind }: { kind: 'cantera' | 'ncaa' | 'acb' | 'feb' | 'instituto' }) => MJ.startChoices(db, kind),
+  careerStart: ({ offer }: { offer: MJ.Offer }) => { MJ.startAt(db, offer); return MJ.careerView(db); },
+  career: () => MJ.careerView(db),
+  careerAdvance: ({ step }: { step: MJ.CareerStep }) => careerAdvance(step),
+  careerDecide: ({ option }: { option: number }) => MJ.decide(db, option),
+  careerSpend: ({ attr, n }: { attr: AttrKey; n?: number }) => MJ.spend(db, attr, n ?? 1),
+  careerSpendAuto: () => MJ.spendAuto(db),
+  careerPlan: ({ focus, load }: { focus: MJ.MyState['focus']; load: MJ.MyState['load'] }) => MJ.setPlan(db, focus, load),
+  careerAccept: ({ id }: { id: string }) => MJ.acceptOffer(db, id),
+  careerReject: () => MJ.rejectNow(db),
+  careerHaggle: ({ id }: { id: string }) => MJ.haggle(db, id),
+  careerAskOut: ({ how }: { how: 'traspaso' | 'cesion' }) => MJ.askOut(db, how),
+  careerDraft: ({ declare, firstOnly }: { declare: boolean; firstOnly: boolean }) => MJ.setDraft(db, declare, firstOnly),
+  careerDraftWork: () => MJ.draftWork(db),
+  careerSeason: () => MJ.careerNewSeason(db),
+  careerBuy: ({ key }: { key: string }) => MJ.buyGood(db, key),
+  careerSell: ({ key }: { key: string }) => MJ.sellGood(db, key),
+  careerSponsor: ({ ok }: { ok: boolean }) => MJ.answerSponsor(db, ok),
+  careerAgent: ({ key }: { key: MJ.AgentKey }) => MJ.setAgent(db, key),
+  careerStorySeen: () => MJ.clearStory(db),
+  careerRetire: () => MJ.retireMy(db),
+  careerToManager: ({ clubId }: { clubId: number }) => MJ.toManager(db, clubId),
   loadTest: ({ seasons }: { seasons: number }) => loadTest(seasons),
   previewReal: async ({ bytes }: { bytes: Uint8Array }) => {
     pendingReal = await readSuperManagerZip(bytes);
@@ -594,7 +677,7 @@ const ops: Record<string, (a: any) => unknown> = {
       return { cash: cashEnd, budget: nm.budget, extra: 0, payroll: nm.payroll, next: true, auto, room: nm.budget - nm.payroll + (auto ? Math.max(0, cashEnd) : 0) };
     }
     const pay = M.payroll(db, clubId);
-    return { cash: c.cash, budget: c.budget, extra: c.budget_extra, payroll: pay, next: false, auto, room: c.budget - pay + (auto ? Math.max(0, c.cash) : 0) };
+    return { cash: c.cash, budget: c.budget, extra: c.budget_extra, payroll: pay, next: false, auto, nextEnd: M.moneyPlan(db, clubId)[1]!.cashEnd, room: c.budget - pay + (auto ? Math.max(0, c.cash) : 0) };
   },
   moveCash: ({ clubId, amount }: { clubId: number; amount: number }) => M.moveCash(db, clubId, amount),
   setCashAuto: ({ on }: { on: boolean }) => M.setCashAuto(db, on),
@@ -611,6 +694,7 @@ const ops: Record<string, (a: any) => unknown> = {
   respondOffer: ({ id, action, ask }: { id: number; action: 'aceptar' | 'rechazar' | 'subir'; ask?: number }) => TR.respondOffer(db, id, action, ask),
   tradeValue: (p: TR.TradeProposal) => TR.tradeValue(db, p),
   proposeTrade: (p: TR.TradeProposal) => TR.proposeTrade(db, p),
+  sysStats: () => { const u = getUniverse(db); const r = u ? getSetting(db, `sys.${u.game_season}`) : null; return r ? (JSON.parse(r) as number[]) : null; },
   tradeSearch: ({ id }: { id: number }) => TR.tradeSearch(db, id),
   sponsors: ({ clubId }: { clubId: number }) => { const season = getUniverse(db)!.game_season; const c = db.rows<{ budget: number; budget_extra: number }>('SELECT budget, budget_extra FROM club WHERE id = ?', [clubId])[0]!; return { ...SP.sponsorState(db, clubId, season), base: c.budget - c.budget_extra, generic: FIN.seasonIncome(db, clubId, season, c.budget - c.budget_extra).sponsor }; },
   signSponsors: ({ clubId, ids }: { clubId: number; ids: string[] }) => transaction(db, () => { const r = SP.signSponsors(db, clubId, getUniverse(db)!.game_season, ids); bumpRevision(db); return r; }),
@@ -678,6 +762,9 @@ const ops: Record<string, (a: any) => unknown> = {
   squad: ({ clubId, filter }: { clubId: number; filter?: 'all' | 'liga' | 'po' | number }) => Q.squad(db, clubId, getUniverse(db)!.game_season, filter ?? 'all'),
   player: ({ id }: { id: number }) => Q.playerDetail(db, id),
   projection: ({ id }: { id: number }) => projection(db, id),
+  /** v0.34: parecidos históricos de la NBA (ahora, y en el suelo y el techo si es joven). */
+  similar: ({ id }: { id: number }) => { const p = projection(db, id); return similar(db, id, p?.floor ?? null, p?.ceiling ?? null); },
+  profile: ({ id }: { id: number }) => playerProfile(db, id),
   shotZones: ({ id, season, last }: { id: number; season: number; last?: number }) => Q.shotZones(db, id, season, last),
   schedule: ({ clubId }: { clubId: number }) => Q.clubSchedule(db, clubId, getUniverse(db)!.game_season),
   compDays: ({ comp }: { comp: number }) => Q.compDays(db, getUniverse(db)!.game_season, comp),

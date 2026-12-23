@@ -143,3 +143,14 @@ export function sumLines(ls: Line[]): Line {
   for (const l of ls) for (const k of LINE_KEYS) (o as unknown as Record<string, number>)[k] += Number((l as unknown as Record<string, number>)[k] ?? 0);
   return o;
 }
+
+/** v0.33: une el rating en pista de varias líneas (competiciones, clubes), ponderado por las posesiones de cada una. */
+export interface OnCourt { onOrtg?: number | null; onDrtg?: number | null; onNet?: number | null; onPoss?: number }
+export function mergeOnCourt(ls: OnCourt[]): { onOrtg: number | null; onDrtg: number | null; onNet: number | null; onPoss: number } {
+  const xs = ls.filter((l) => l.onOrtg !== null && l.onOrtg !== undefined && l.onDrtg !== null && l.onDrtg !== undefined && (l.onPoss ?? 0) > 0);
+  const n = xs.reduce((a, l) => a + l.onPoss!, 0);
+  if (!n) return { onOrtg: null, onDrtg: null, onNet: null, onPoss: 0 };
+  const o = xs.reduce((a, l) => a + l.onOrtg! * l.onPoss!, 0) / n;
+  const d = xs.reduce((a, l) => a + l.onDrtg! * l.onPoss!, 0) / n;
+  return { onOrtg: o, onDrtg: d, onNet: o - d, onPoss: n };
+}

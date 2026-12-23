@@ -44,6 +44,14 @@ function Result({ msg }: { msg: Msg }) {
   return msg ? <p className={msg.ok ? 'ok' : 'error'}>{msg.message}</p> : null;
 }
 
+/** Suelo y techo en una frase (una sola vez si son el mismo nivel). */
+function youthRange(ovr: number, pot: number): string {
+  const low = (t: string) => t[0]!.toLowerCase() + t.slice(1);
+  const hi = levelOf(Math.min(97, pot + 4));
+  const lo = levelOf(ovr + Math.max(1, Math.round(Math.max(0, pot - ovr) * 0.3)));
+  return hi === lo ? `Apunta a ${low(hi)}` : `Techo: ${low(hi)} · suelo: ${low(lo)}`;
+}
+
 export function TrainingScreen({ clubId }: { clubId: number }) {
   const { data, error, reload } = useData<Office>('office', { clubId }, [clubId]);
   const [msg, setMsg] = useState<Msg>(null);
@@ -224,7 +232,7 @@ export function YouthScreen({ clubId, nav }: { clubId: number; nav: Nav }) {
         </p>
         {data.upgrade.academy !== null && (
           <button className="sec" disabled={busy || data.club.cash < data.upgrade.academy} onClick={() => void act('upgradeAcademy', 0)}>
-            Mejorar la cantera · {Math.round(data.upgrade.academy / 1000)} mil €
+            Mejorar la cantera · {eur(data.upgrade.academy)}
           </button>
         )}
         <p className="muted small">Plantilla: {data.roster}/16 · Potencial estimado con un error de ±{data.scoutError.toFixed(1).replace('.', ',')} (ojeadores nivel {data.club.scouting}).</p>
@@ -243,12 +251,12 @@ export function YouthScreen({ clubId, nav }: { clubId: number; nav: Nav }) {
               <div className="muted small">
                 {y.category} · {y.pos1}{y.pos2 ? `/${y.pos2}` : ''} · {y.age} años · {(y.height_cm / 100).toFixed(2).replace('.', ',')} m
               </div>
-              {y.ncaa && <div className="small warn">🎓 Beca de {y.ncaa}: se irá en verano si no lo subes.</div>}
+              {y.ncaa && <div className="small warn">Beca de {y.ncaa}: se irá en verano si no lo subes.</div>}
               {y.toLocal !== null && <div className="muted small">{y.toLocal === 0 ? 'Ya es jugador de formación local' : `Jugador de formación local en ${y.toLocal} ${y.toLocal === 1 ? 'temporada' : 'temporadas'}`}</div>}
               <div className="small">
                 Media <b>{y.ovr}</b> · Potencial <b className={y.potential_est >= 75 ? 'good' : ''}>{y.potential_est}</b>
               </div>
-              <div className="muted small">Techo: {levelOf(Math.min(97, y.potential_est + 4)).toLowerCase()} · suelo: {levelOf(y.ovr + Math.max(1, Math.round(Math.max(0, y.potential_est - y.ovr) * 0.3))).toLowerCase()}</div>
+              <div className="muted small">{youthRange(y.ovr, y.potential_est)}</div>
             </div>
             <div className="acts">
               <button disabled={busy || data.roster >= 16} onClick={() => act('promoteYouth', y.id)}>Subir</button>

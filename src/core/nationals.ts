@@ -156,7 +156,7 @@ export function summerTournament(db: Db, season: number, seed: number, userClub:
      WHERE g.season = ? AND g.tag = ? AND b.nation IN (?,?,?,?) GROUP BY b.player_id ORDER BY v DESC LIMIT 1`,
     [season, tag, ...[sf[0]!.winner.code, sf[0]!.loser.code, sf[1]!.winner.code, sf[1]!.loser.code]],
   )[0];
-  const ev = [`🏆 ${evDef.name}: oro para ${nationName(podium[0]!)} (${fin.score[0]}-${fin.score[1]} en la final contra ${nationName(fin.loser.code)}), plata para ${nationName(podium[1]!)} y bronce para ${nationName(podium[2]!)}.${mvp ? ` MVP: ${mvp.name} (${nationName(mvp.nation)}).` : ''}`];
+  const ev = [`${evDef.name}: oro para ${nationName(podium[0]!)} (${fin.score[0]}-${fin.score[1]} en la final contra ${nationName(fin.loser.code)}), plata para ${nationName(podium[1]!)} y bronce para ${nationName(podium[2]!)}.${mvp ? ` MVP: ${mvp.name} (${nationName(mvp.nation)}).` : ''}`];
   addNews(db, 'prensa', ev[0]!, null);
   // Cansancio y lesiones leves de los que han jugado el torneo.
   const played = db.rows<{ player_id: number }>(`SELECT DISTINCT b.player_id FROM nt_box b JOIN nt_game g ON g.id = b.game_id WHERE g.season = ? AND g.tag = ?`, [season, tag]).map((r) => r.player_id);
@@ -178,9 +178,9 @@ function userLines(db: Db, season: number, tag: string, userClub: number, label?
     [season, tag, userClub],
   );
   if (!rows.length) return [];
-  const medal = (code: string) => (podium ? (podium[0] === code ? ' 🥇' : podium[1] === code ? ' 🥈' : podium[2] === code ? ' 🥉' : '') : '');
+  const medal = (code: string) => (podium ? (podium[0] === code ? ', oro' : podium[1] === code ? ', plata' : podium[2] === code ? ', bronce' : '') : '');
   const txt = `${label ? `${label}` : 'Parón de selecciones'}: ${rows.map((r) => `${r.name} (${nationName(r.nation)}${medal(r.nation)}) ${r.pts.toFixed(1).replace('.', ',')} pts en ${r.g} ${r.g === 1 ? 'partido' : 'partidos'}`).join('; ')}.`;
-  addNews(db, 'club', `🌍 ${txt}`, userClub);
+  addNews(db, 'club', `${txt}`, userClub);
   return [txt];
 }
 
@@ -211,7 +211,7 @@ export function playerNational(db: Db, pid: number) {
     `SELECT g.season, g.tag, g.stage, CASE WHEN (g.home = b.nation AND g.home_pts > g.away_pts) OR (g.away = b.nation AND g.away_pts > g.home_pts) THEN 1 ELSE 0 END AS won
      FROM nt_box b JOIN nt_game g ON g.id = b.game_id WHERE b.player_id = ? AND g.stage IN ('final', 'tercer puesto')`,
     [pid],
-  ).map((m) => `${m.stage === 'final' ? (m.won ? '🥇' : '🥈') : m.won ? '🥉' : ''} ${summerEvent(m.season)?.name ?? m.season}`).filter((x) => !x.startsWith(' '));
+  ).map((m) => `${m.stage === 'final' ? (m.won ? 'Oro' : 'Plata') : m.won ? 'Bronce' : ''} ${summerEvent(m.season)?.name ?? m.season}`).filter((x) => !x.startsWith(' '));
   // v0.23: por torneo o parón, con lo que hizo su selección.
   const evs = db.rows<{ season: number; tag: string; g: number; pts: number; reb: number; ast: number }>(
     `SELECT g.season, g.tag, COUNT(*) AS g, AVG(b.pts) AS pts, AVG(b.reb) AS reb, AVG(b.ast) AS ast FROM nt_box b JOIN nt_game g ON g.id = b.game_id
@@ -228,7 +228,7 @@ export function playerNational(db: Db, pid: number) {
          WHERE g.season = ? AND g.tag = ? AND (g.home = ? OR g.away = ?) ORDER BY g.id DESC LIMIT 1`,
         [r.nation, r.nation, e.season, e.tag, r.nation, r.nation],
       )[0];
-      result = !last ? '' : last.stage === 'final' ? (last.won ? '🥇 Oro' : '🥈 Plata') : last.stage === 'tercer puesto' ? (last.won ? '🥉 Bronce' : 'Cuarta') : last.stage === 'cuartos' ? 'Cuartos' : last.stage === 'grupos' ? 'Fase de grupos' : last.stage;
+      result = !last ? '' : last.stage === 'final' ? (last.won ? 'Oro' : 'Plata') : last.stage === 'tercer puesto' ? (last.won ? 'Bronce' : 'Cuarta') : last.stage === 'cuartos' ? 'Cuartos' : last.stage === 'grupos' ? 'Fase de grupos' : last.stage;
     } else {
       const w = db.rows<{ w: number; n: number }>(
         `SELECT SUM(CASE WHEN (g.home = ? AND g.home_pts > g.away_pts) OR (g.away = ? AND g.away_pts > g.home_pts) THEN 1 ELSE 0 END) AS w, COUNT(*) AS n FROM nt_game g WHERE g.season = ? AND g.tag = ? AND (g.home = ? OR g.away = ?)`,
@@ -261,7 +261,7 @@ export function nationalTeams(db: Db) {
     w: rec.get(nt.code)?.w ?? 0, l: rec.get(nt.code)?.l ?? 0,
     medals: medals.filter((m) => m.home === nt.code || m.away === nt.code).map((m) => {
       const won = (m.home === nt.code) === (m.home_pts > m.away_pts);
-      return `${m.stage === 'final' ? (won ? '🥇' : '🥈') : won ? '🥉' : ''} ${summerEvent(m.season)?.name ?? m.season}`;
+      return `${m.stage === 'final' ? (won ? 'Oro' : 'Plata') : won ? 'Bronce' : ''} ${summerEvent(m.season)?.name ?? m.season}`;
     }).filter((x) => !x.startsWith(' ')),
     players: nt.rows.map((r) => {
       const c = clubs.get(Number(r.club_id));

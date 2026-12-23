@@ -1,38 +1,95 @@
-Basketball Manager Advanced - actualización 0.32.0
-Solo los cambios de la 0.32 (aplicar sobre la 0.31.0).
+BASKETBALL MANAGER ADVANCED · ACTUALIZACIÓN 0.34.0
+Lleva los cambios de la 0.33 y de la 0.34 juntos. Se aplica encima de la 0.32 (y también vale si ya tienes la 0.33).
 
-Cómo aplicarla
-1. Descomprime este zip encima de la carpeta del proyecto (sobrescribe).
-2. Borra de docs/assets los ficheros de la lista «A borrar».
-3. Sube los cambios a GitHub (la web sale de docs/).
+CÓMO APLICARLA
+1. Exporta tu partida (Club > Partida y ajustes > Exportar partida), por si acaso.
+2. Descomprime el zip y sube a GitHub las carpetas y archivos tal cual, sustituyendo los que ya existan.
+3. Borra de docs/assets los archivos viejos de la lista de abajo (si no los borras no pasa nada, solo ocupan).
+4. Abre la app; si sigue saliendo la versión antigua, ciérrala y ábrela otra vez.
 
-Ficheros nuevos
-src/core/import1219b.ts
-src/data/rosters1219.ts
-src/ui/shortname.ts
-tests/v032.test.ts
+MI JUGADOR
+Partida y ajustes > Nueva partida > Mi jugador. Tu partida de mánager se guarda sola en su ranura y vuelves a ella cuando quieras.
 
-A borrar (de la 0.31)
-docs/assets/build-C86HDj5B.js
-docs/assets/index-J7J-nUH0.js
-docs/assets/lib-D2bI09SZ.js
-docs/assets/lib-Di0kvJcw.js
-docs/assets/lib-DudRGKVa.js
-docs/assets/worker-gZoyjTrc.js
+BORRAR (ya no se usan; algunos puede que no los tengas)
+- docs/assets/build-CZlxkU-S.js
+- docs/assets/build-xhOFuwhn.js
+- docs/assets/index-B0SXSPfs.js
+- docs/assets/index-BAuibeWG.js
+- docs/assets/index-CB_91S2U.css
+- docs/assets/index-uUIRM1VI.css
+- docs/assets/lib-B5x_JTom.js
+- docs/assets/lib-BjiXphCd.js
+- docs/assets/lib-COsEqRSH.js
+- docs/assets/lib-DUT5R07U.js
+- docs/assets/lib-NzLCGQNU.js
+- docs/assets/lib-paulHa3c.js
+- docs/assets/worker-BfLyy939.js
+- docs/assets/worker-CMb26kiB.js
 
-Lista final de docs/assets
-build-CZlxkU-S.js
-index-BAuibeWG.js
-index-CB_91S2U.css
-lib-B5x_JTom.js
-lib-COsEqRSH.js
-lib-NzLCGQNU.js
-sqlite3-k2cTanUO.wasm
-sqlite3-opfs-async-proxy-DeAec6oc.js
-sqlite3-worker1-BnPkHvZV.js
-workbox-window.prod.es5-Bd17z0YL.js
-worker-BfLyy939.js
+ARCHIVOS NUEVOS (respecto a la 0.32)
+- docs/assets/build-Mbudvhks.js
+- docs/assets/ibm-plex-sans-condensed-latin-700-normal-D8r4s4aS.woff2
+- docs/assets/ibm-plex-sans-latin-400-normal-CDDApCn2.woff2
+- docs/assets/ibm-plex-sans-latin-600-normal-CuJfVYMP.woff2
+- docs/assets/ibm-plex-sans-latin-700-normal-Bxkt5Cjx.woff2
+- docs/assets/ibm-plex-sans-latin-ext-400-normal-C5H60-Va.woff2
+- docs/assets/ibm-plex-sans-latin-ext-600-normal-DOrvGEcy.woff2
+- docs/assets/index-86vzOorr.js
+- docs/assets/index-CBZ7OmZ4.css
+- docs/assets/lib-BRs8ZScn.js
+- docs/assets/lib-DmixBJTC.js
+- docs/assets/lib-Dtrfs5uS.js
+- docs/assets/worker-_5He_N7Q.js
+- scripts/historicos.py
+- src/core/context.ts
+- src/core/freeagency.ts
+- src/core/grade.ts
+- src/core/level.ts
+- src/core/mybuild.ts
+- src/core/mydata.ts
+- src/core/myevents.ts
+- src/core/myplayer.ts
+- src/core/profile.ts
+- src/core/similar.ts
+- src/core/tidy.ts
+- src/data/historicos.ts
+- src/ui/despacho.css
+- src/ui/fonts/LICENSE.txt
+- src/ui/fonts/ibm-plex-sans-condensed-latin-700-normal.woff2
+- src/ui/fonts/ibm-plex-sans-latin-400-normal.woff2
+- src/ui/fonts/ibm-plex-sans-latin-600-normal.woff2
+- src/ui/fonts/ibm-plex-sans-latin-700-normal.woff2
+- src/ui/fonts/ibm-plex-sans-latin-ext-400-normal.woff2
+- src/ui/fonts/ibm-plex-sans-latin-ext-600-normal.woff2
+- src/ui/look.ts
+- src/ui/mycareer.tsx
+- src/ui/profile.tsx
+- src/ui/shell.tsx
+- tests/micarrera.test.ts
+- tests/v033.test.ts
+- tests/v034.test.ts
 
-Notas
-- Las partidas guardadas se actualizan solas (migración 22: contratos dobles).
-- Fórmulas en FORMULAS.md (Versión 0.32); pendientes en ROADMAP.md.
+ASÍ TIENE QUE QUEDAR docs/assets
+- build-Mbudvhks.js
+- ibm-plex-sans-condensed-latin-700-normal-D8r4s4aS.woff2
+- ibm-plex-sans-latin-400-normal-CDDApCn2.woff2
+- ibm-plex-sans-latin-600-normal-CuJfVYMP.woff2
+- ibm-plex-sans-latin-700-normal-Bxkt5Cjx.woff2
+- ibm-plex-sans-latin-ext-400-normal-C5H60-Va.woff2
+- ibm-plex-sans-latin-ext-600-normal-DOrvGEcy.woff2
+- index-86vzOorr.js
+- index-CBZ7OmZ4.css
+- lib-BRs8ZScn.js
+- lib-DmixBJTC.js
+- lib-Dtrfs5uS.js
+- sqlite3-k2cTanUO.wasm
+- sqlite3-opfs-async-proxy-DeAec6oc.js
+- sqlite3-worker1-BnPkHvZV.js
+- workbox-window.prod.es5-Bd17z0YL.js
+- worker-_5He_N7Q.js
+
+NOTAS
+- Al abrir tu partida se ajusta una sola vez: contratos, dorsales, nombres repetidos y cuentas de clubes sin liga.
+- Las medias altas irán bajando 1 punto o 2 cada verano, a todo el mundo a la vez, hasta el nivel de la primera temporada.
+- Los históricos de la NBA son datos reales de Basketball-Reference (1980-2017), con la altura de NBA.com. El nivel y el parecido los calcula el juego.
+- Todas las fórmulas nuevas están en FORMULAS.md, apartado «Versión 0.34».

@@ -97,7 +97,7 @@ export function RivalReport({ gameId, nav, onApplied }: { gameId: number; nav: N
   };
   return (
     <section className="report">
-      <h3>📋 Informe del ayudante: {data.oppName}</h3>
+      <h3>Informe del ayudante: {data.oppName}</h3>
       <div className="kv small">
         <span>Ataque</span><b>{data.offense}</b>
         <span>Defensa</span><b>{data.defense}</b>
@@ -105,7 +105,7 @@ export function RivalReport({ gameId, nav, onApplied }: { gameId: number; nav: N
         <span>Triples</span><b>{data.three === null ? '—' : `${Math.round(data.three * 100)} % de sus tiros`}{data.leagueThree !== null && <span className="muted"> (liga {Math.round(data.leagueThree * 100)} %)</span>}{data.threePct !== null && <> · acierto {Math.round(data.threePct * 100)} %{data.leagueThreePct !== null && <span className="muted"> (liga {Math.round(data.leagueThreePct * 100)} %)</span>}</>}</b>
       </div>
       <p className="tap" onClick={() => nav.player(data.danger.id)}>
-        ⚠️ Su peligro: <b>{data.danger.name}</b> <span className="muted">{data.danger.pos} · {data.danger.archetype}{data.danger.ppg !== null ? ` · ${f1(data.danger.ppg)} puntos por partido` : ''}</span> ›
+        Su peligro: <b>{data.danger.name}</b> <span className="muted">{data.danger.pos} · {data.danger.archetype}{data.danger.ppg !== null ? ` · ${f1(data.danger.ppg)} puntos por partido` : ''}</span> ›
       </p>
       {data.advice.length === 0 && <p className="muted small">Nada que cambiar: tu plan ya encaja con este rival.</p>}
       <ul className="plain advice">
@@ -138,7 +138,7 @@ export function PreviewView({ gameId, nav, onApplied }: { gameId?: number; nav: 
           <p className="small">Esta temporada: {data.h2h.map((h) => `${h.home_id === home.club.id ? home.club.short : away.club.short} ${h.home_pts}-${h.away_pts}`).join(' · ')}</p>
         )}
       </section>
-      {data.userSide !== null && data.rivalPlan.length > 0 && <p className="small">🎯 El rival contra ti: {data.rivalPlan.join('; ')}.</p>}
+      {data.userSide !== null && data.rivalPlan.length > 0 && <p className="small">El rival contra ti: {data.rivalPlan.join('; ')}.</p>}
       {data.userSide !== null && <RivalReport gameId={data.game.id} nav={nav} onApplied={onApplied} />}
       <section>
         <h3>Quintetos iniciales (probables)</h3>

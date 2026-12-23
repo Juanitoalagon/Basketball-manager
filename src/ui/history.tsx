@@ -219,7 +219,7 @@ export function YouthReport({ nav, myClub }: { nav: Nav; myClub: number }) {
             <div className="acts">
               {!r.scouted && r.club_id !== myClub && r.youth !== myClub && <button className="sec" disabled={busy} onClick={() => act('scout', { id: r.id, clubId: myClub })}>Ojear</button>}
               {r.signFee !== null && <button disabled={busy} onClick={() => { if (confirm(`Compensación por formación: ${eur(r.signFee)}. ¿Llevarlo a tu cantera?`)) void act('signYouth', { id: r.id, clubId: myClub }); }}>A mi cantera</button>}
-              {!r.watched && r.club_id !== myClub && <button className="sec" disabled={busy} onClick={async () => { await call('watch', { id: r.id, on: true }); reload(); }}>☆ Seguir</button>}
+              {!r.watched && r.club_id !== myClub && <button className="sec" disabled={busy} onClick={async () => { await call('watch', { id: r.id, on: true }); reload(); }}>Seguir</button>}
             </div>
           </div>
         ))}

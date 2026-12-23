@@ -11,6 +11,8 @@
  * 36 minutos) solo dan forma a los atributos: más tiro de tres a quien lo mete, más rebote a quien rebotea, etc.
  * v0.11: la media del paquete ya está en la escala del juego (antes se restaban 2 puntos).
  */
+import { tidyLight, uniqueNames } from './tidy';
+import { LEVEL_BASE, levelCurve, saveLevel, worldLevels } from './level';
 import { assignLongevity } from './longevity';
 import { assignTraits } from './personality';
 import { REAL_YOUTH } from '../data/youth2026';
@@ -26,7 +28,9 @@ import { NCAA, ensureNcaaClubs, fundGLeague } from './leagues';
 import { applyImportV031 } from './import1219';
 import { applyRostersV032 } from './import1219b';
 import { ACB_ROSTERS, ACB_ROW_SOURCES, ACB_SOURCE, NCAA_ES_OVR, NCAA_REAL_SOURCE, NCAA_REAL_V027, REAL_MOVES_V026, REAL_MOVES_V027, REAL_MOVES_V029, RATING_REVIEW_V030, FREE_AGENTS_V030, USER_TWEAKS, USER_TWEAKS_V016, USER_TWEAKS_V023, type RealProf, type RealRow } from '../data/acb2026';
-import { askSalary } from './market';
+import { askSalary, setBudgetAnchor } from './market';
+import { freeAgencyRound } from './freeagency';
+import { budgetRep } from './organization';
 import { FREE_AGENTS, FREE_AGENTS_SOURCE, FREE_ROW_SOURCES, WORLD_ROSTERS, WORLD_SOURCE } from '../data/world2026';
 /** Fuente propia de algunos jugadores (fichajes y agentes libres comprobados aparte). */
 const ROW_SOURCES: Record<string, string> = { ...ACB_ROW_SOURCES, ...FREE_ROW_SOURCES };
@@ -425,6 +429,39 @@ export function fixWingspansV031(db: Db): void {
   setSetting(db, 'datafix.v031wing', '1');
 }
 
+/** v0.34: arreglos de datos de la auditoría (una vez por partida). */
+export function fixDataV034(db: Db, season: number): void {
+  tidyLight(db, season);
+  uniqueNames(db, season);
+  // El nivel de esta partida: desde aquí las medias ya no suben cada verano.
+  saveLevel(db, levelCurve(worldLevels(db, season)).map((x, i) => Math.max(LEVEL_BASE[i]!, x)));
+  // Dubai, Hapoel Tel Aviv y otros sin liga en el juego: su presupuesto no se ajustó al darles su plantilla real y
+  // acumulaban deudas de más de 20 M€.
+  for (const c of db.rows<{ id: number; budget: number; pay: number }>(
+    'SELECT c.id, c.budget, (SELECT COALESCE(SUM(salary), 0) FROM contract k WHERE k.club_id = c.id) AS pay FROM club c WHERE c.competition_id IS NULL AND c.budget > 0')) {
+    if (c.pay <= c.budget * 1.1) {
+      db.exec('UPDATE club SET cash = 0 WHERE id = ? AND cash < 0', [c.id]);
+      continue;
+    }
+    const b = Math.round((c.pay * 1.08) / 50_000) * 50_000;
+    db.exec('UPDATE club SET budget = ?, cash = MAX(cash, ?) WHERE id = ?', [b, Math.round(b * 0.1), c.id]);
+    setBudgetAnchor(db, c.id, b);
+  }
+  db.exec('UPDATE club SET cash = 0 WHERE cash < 0 AND competition_id = 15 AND id IS NOT (SELECT user_club_id FROM universe)');
+}
+export function fixMarketV033(db: Db): string[] {
+  const u = db.rows<{ s: number; seed: number; c: number | null; d: number }>('SELECT game_season AS s, seed, user_club_id AS c, game_day AS d FROM universe')[0];
+  if (!u) return [];
+  db.exec('UPDATE contract SET until = ? WHERE until > ?', [u.s + 4, u.s + 4]);
+  // Partida recién creada: no hay nada más que arreglar.
+  if (u.s === 2026 && u.d === 0) return [];
+  for (const c of db.rows<{ id: number; reputation: number; budget: number; comp: number | null }>('SELECT id, reputation, budget, competition_id AS comp FROM club')) {
+    const gap = budgetRep(c.budget, c.comp) - c.reputation;
+    if (gap > 4) db.exec('UPDATE club SET reputation = ? WHERE id = ?', [Math.round(c.reputation + gap * 0.5), c.id]);
+  }
+  return freeAgencyRound(db, u.s, u.c, new Rng(u.seed ^ 0x330), { max: 60, minOvr: 78 });
+}
+
 export function applyUserTweaks(db: Db): void {
   const u = db.rows<{ s: number }>('SELECT game_season AS s FROM universe')[0];
   if (!u) return;
@@ -509,6 +546,19 @@ export function applyUserTweaks(db: Db): void {
   applyImportV031(db);
   fixWingspansV031(db);
   applyRostersV032(db);
+  // v0.34: el nivel de partida de esta partida, para que las medias dejen de subir año tras año (level.ts).
+  if (!getSetting(db, 'datafix.v034')) {
+    setSetting(db, 'datafix.v034', '1');
+    fixDataV034(db, u.s);
+  }
+  // v0.33: estrellas sin equipo, contratos de más de cinco temporadas y reputación de los clubes que han crecido.
+  if (!getSetting(db, 'datafix.v033')) {
+    setSetting(db, 'datafix.v033', '1');
+    // Andrej Stojakovic tiene pasaporte griego (por su madre) y serbio (por su padre, Peja), además del de EE. UU.
+    // (BasketNews 2025, Eurohoops 13-5-2026 y 20-11-2026): cuenta como comunitario y es seleccionable por Serbia.
+    db.exec("UPDATE player SET nationality = 'RS+COM' WHERE name = 'Andrej Stojakovic' AND origin = 'real' AND nationality = 'US'");
+    fixMarketV033(db);
+  }
   // v0.30: revisión de medias con la valoración real de 2026-27 (solo en partidas de esa temporada) y Bol Bol libre.
   if (!getSetting(db, 'datafix.v030')) {
     setSetting(db, 'datafix.v030', '1');

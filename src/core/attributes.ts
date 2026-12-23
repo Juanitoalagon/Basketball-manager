@@ -66,6 +66,8 @@ const OVR_W: Record<Pos, Partial<Record<AttrKey, number>>> = {
   C: { fin: 3, post: 2, oreb: 2, dreb: 3, intd: 3, blk: 3, intim: 2, hlpd: 1, pnr: 1, str: 2, jmp: 1, iq: 1, sta: 1 },
 };
 
+export const ovrWeights = (pos: Pos) => OVR_W[pos];
+
 /** v0.18: los pívots tenían de media 2 puntos menos en su puesto que el resto en el suyo (y más de ala-pívot). */
 const POS_OFFSET: Partial<Record<Pos, number>> = {};
 const HEIGHT_MEAN: Record<Pos, number> = { PG: 188, SG: 195, SF: 201, PF: 206, C: 211 };

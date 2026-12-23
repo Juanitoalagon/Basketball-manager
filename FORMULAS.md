@@ -920,3 +920,148 @@ Código: `src/core/advisor.ts`. Necesidades (puestos y perfiles frente a tu liga
 
 ### Mensajes más cortos
 - Agentes, ayudante, cuerpo técnico, afición y cesiones: una línea con lo esencial.
+
+## Versión 0.33
+
+### Estrellas sin equipo (freeagency.ts)
+- Causa: la IA solo fichaba agentes libres si tenía menos de 12 jugadores y le sobraba presupuesto; con la plantilla llena, una estrella que acababa contrato se quedaba libre.
+- Ahora, por orden de media, cada agente libre recibe ofertas de los clubes a los que mejora (al menos 1 punto más que su 8.º jugador y con menos de 3 mejores en su puesto). El club hace sitio cortando hasta 3 jugadores del 9.º hacia abajo (nunca cedidos, primeras rondas de ese año ni recién firmados) y ofrece lo que pide o, si no llega, al menos el 60 %.
+- El jugador elige: reputación + 25 si es la NBA + 30 · (oferta / lo que pide) + lo que mejora al club (hasta 10) + azar (0-6).
+- NBA: puede llegar al 115 % del presupuesto. En verano, los de 78 o más (hasta 60 fichajes); en temporada, cada 6 días, los de 74 o más (hasta 4).
+- Renovaciones de la IA: primero los mejores y contando solo los sueldos que siguen; la NBA puede pasarse un 20 % para sus tres mejores; mayores de 33 solo si superan en 5 al 7.º de la plantilla.
+- Los jóvenes inventados con potencial por debajo de 72 también cuentan en el límite de 150 agentes libres.
+
+### Sueldos y renovaciones
+- Sueldo por media: igual hasta 90; por encima sube a la mitad de ritmo (exponente 0,055 en vez de 0,11): 93 → ~12 M€, 99 → ~16,7 M€.
+- Bajar de categoría: +2 % por punto de diferencia de nivel, hasta +35 % (antes 3 % y 60 %); el nivel que espera un jugador no pasa de 100. La reputación del club encarece además como mucho un 5 % (antes contaba dos veces).
+- Agente libre con la temporada empezada: baja lo que pide hasta un 30 % a los 90 días.
+- Renovar: una negociación por temporada con tu club (de verano a verano; los intercambios no cuentan) y contratos de cinco temporadas como mucho. Con años por delante, el mínimo es su sueldo menos un 10 % por año ampliado (hasta un 30 %); la ficha y la contraoferta ya lo incluyen, así que lo que pide es lo que acepta.
+- Reputación: cada verano, un 25 % de lo que falta hasta 60 + 16,5 · ln(presupuesto / 10 M€), máximo 95 (solo sube; ACB, Primera FEB y NBA Europe).
+- Partidas anteriores, una vez: contratos recortados a cinco temporadas, la mitad de ese salto de reputación y las estrellas libres (78 o más) firman.
+
+### Lo que se espera de cada uno (context.ts)
+- Medido en 2.742 temporadas de jugador: valoración/min ≈ 0,335 + 0,025 · (media − 63) − 0,98 · (nivel del equipo − 0,43).
+- Esperado = [base(media, puesto) − 0,65 · (nivel del equipo − nivel de la liga) + 0,1 · (jugadas que acaba respecto a su equipo − lo normal por su media), entre ±0,06] · (rendimiento medio de la liga). Nivel = valoración esperada por minuto de la plantilla ponderada por minutos.
+- Se usa en las medias por rendimiento (±4), la forma, «¿Aporta al equipo?» y los intercambios.
+- Con la fórmula anterior, los jugadores de la NBA bajaban de media 1,75 puntos por temporada y los de 80 o más, 1,2; ahora, entre −0,2 y +0,3.
+- La élite sube menos: por rendimiento, 0,15 menos de objetivo por punto por encima de 84; entrenando, 1 de cada 3 semanas desde 86 y 1 de cada 8 desde 90; en verano, +2 desde 86 y +1 desde 90.
+
+### Los buenos piden el balón
+- Al elegir quién acaba la jugada, el peso se multiplica por e^(0,02 · (su media − la de los cinco en pista)).
+
+### Nota del partido (grade.ts)
+- Ataque = pts − 0,9 · tiros fallados − 0,6 · libres fallados + 1,2 · ast + 0,8 · reb. of. − 1,1 · pérdidas + 0,4 · faltas recibidas − 0,3 · tapones recibidos.
+- Defensa = 1,5 · rob + 1,2 · tap + 0,4 · reb. def. − 0,5 · faltas + 2 · (0,47 · tiros que defiende − los que le meten).
+- Equipo = +/- − 0,5 · diferencia final · min / 40.
+- Cada parte: lo hecho menos lo normal en su puesto por minuto (y la mitad de lo que pide su media), entre 1,3 / 0,73 / 2,1 · √min. Nota = 6 + 1,6 · (0,55 · ataque + 0,3 · defensa + 0,25 · equipo) · min / (min + 4), de 1 a 10. Mínimo 5 minutos.
+- En una ACB simulada: mediana 5,9; el 10 % mejor pasa de 7,2 y el 1 %, de 8,6.
+
+### Rating en pista
+- ORtg, DRtg y Net en Avanzadas (plantilla, buscador y ficha). Al juntar competiciones se pondera por posesiones.
+
+### Ataque según el quinteto (engine.ts)
+- Con «Según el quinteto» (de serie si no habías elegido sistema; los rivales, siempre), en cada posesión se elige un sistema al azar con peso e^(puntos / 0,05). El reparto cambia con los cinco de pista, sus emparejamientos y la defensa rival.
+- Puntos de cada sistema = 0,012 · (encaje de los cinco con el sistema − lo normal), respecto a la media de todos los sistemas del propio quinteto + lo que gana o pierde contra la defensa rival, y:
+  - Poste: +0,02 por punto de ventaja del mejor emparejamiento por dentro (entre −5 y 8), +0,02 con dos interiores sin tiro.
+  - Aislamientos: +0,014 por punto de ventaja del mejor emparejamiento al penetrar.
+  - Pace & Space: +0,08 con 5 tiradores (triple de 62 o más), +0,04 con 4, 0 con 3, −0,09 con 2 o menos; −0,05 con dos interiores sin tiro.
+  - Pick & Roll: +0,10 con 4 tiradores y un interior que no tira, +0,07 con 3.
+  - Pick & Pop: +0,03 con un interior que tira; −0,06 si no lo hay. Sistema de base del equipo: +0,05 (+0,09 los rivales, para que cada uno conserve su identidad).
+- Lo que funciona pesa más: desde 6 posesiones, e^(0,5 · n/(n+12) · (puntos por posesión − 1,05)), con tope ±0,35 en el exponente.
+- Comprobado: cuatro tiradores y un pívot sin tiro → 90 % de Pace & Space; pívot dominante sin tiradores → 85 % al poste. Con la plantilla de una partida real, el automático iguala o mejora a cualquier sistema fijo (360 partidos por sistema).
+- Se guardan posesiones y puntos por sistema de tu club (`sys.{temporada}`).
+
+### Cupos en los intercambios (transfers.ts)
+- Nacional por nacional siempre vale. Un club puede quedarse por debajo de 4 nacionales si tiene cómo reponerlo (canterano o libre): lo hace justo después del cambio. Límite de extracomunitarios del rival: 3 (5 con EuroLeague o NBA Europe).
+
+### Buscar intercambio (transfers.ts `tradeSearch`)
+- Antes: por media y sin límite de edad, así que salían veteranos (son los que menos cuestan). Ahora tres grupos de hasta 5: para ganar ya, jóvenes y con margen (24 años o menos, o hasta 27 con 3 puntos por crecer) y mejores poniendo dinero (hasta el 40 % de lo que piden). Como mucho 2 por club y 2 de 32 años o más en cada grupo.
+- Orden: media − 0,9 por año por encima de 30 + parte de lo que le queda por crecer − 1 por cada 2 M€ que pongas.
+- Un club pide un 7 % más por cada punto de media que pierde en el cambio (hasta 8 puntos).
+
+### Caja y contratos de varios años (market.ts `moneyPlan`, club.ts)
+- Caja al cerrar cada temporada = caja anterior + presupuesto − sueldos firmados + taquilla + patrocinio − gastos fijos. Sin premios ni traspasos. Los años siguientes usan el presupuesto previsto para el que viene y la taquilla de este año llevada a todos los partidos en casa. Se ve en Club › Finanzas y al ofrecer un contrato (con ese contrato incluido).
+- Lo que pones desde la caja paga solo una temporada. El presupuesto que se repite es el del club.
+- Si faltan más del 3 % de los sueldos (presupuesto + caja), se cobra con retraso: tras cada partido la moral baja min(1, lo que falta / 30 %) · (1 + 1,8 · su sueldo / el mayor sueldo).
+- La masa salarial de Finanzas ya descuenta lo que pagan otros clubes por tus cedidos (antes no y el margen salía mal).
+
+### Aspecto (look.ts)
+- El color de los botones se aclara u oscurece hasta 2,6:1 contra el panel; su texto va en negro o blanco (al menos 4,5:1) y, usado como texto, llega a 4,6:1.
+
+## Versión 0.34
+
+### Nivel general (`core/level.ts`)
+Cada verano, después de la evolución de cada jugador, se ordena a todos por media y se compara la que ocupa cada puesto mundial con su objetivo:
+
+| Puesto mundial | 5 | 10 | 25 | 50 | 100 | 150 | 250 | 400 | 600 | 900 | 1300 | 1800 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Media | 93,5 | 90 | 87 | 84 | 81 | 79 | 77 | 74 | 71 | 68 | 64 | 61 |
+
+- Objetivo del año = máx(tabla, curva del año pasado − 1). Una partida inflada baja hacia la tabla 1 punto al año de curva.
+- Ajuste de cada jugador = curva actual − objetivo en su puesto (interpolado, en escala logarítmica), entre −1 y +4, igual para todos los de su zona. Entre el puesto 1800 y el 2500 se apaga.
+- La forma (`dynamicRatings`) se compara con la media de cada liga, y desde los 27 años el entreno semanal no sube la media salvo plan individual.
+
+### Reparto de tiros (`capShare`)
+- Hasta el 24 % de los tiros del quinteto, libre. Por encima: 24 % + hueco · (1 − e^(−exceso / hueco)), con hueco = 0,10 + 0,02 · máx(0, diferencia de media con sus compañeros en pista − 5) (tope de diferencia 30; ×1,45 si juegas para él).
+- Lo que se le quita se reparte entre los demás según lo que ya iban a tirar.
+- Coste de cargar: −0,8 · (parte de los tiros por encima del 24 %) en el logit del acierto.
+- Medido en Primera FEB con compañeros de 61: un 75 mete 21 puntos por partido; un 84, 31; un 91, 41; un 97, 50.
+- `scoreRegression` 0,2 (antes 0,11): el que va ganando de mucho afloja. En la ACB de una partida nueva la diferencia media pasa de 14,5 a 11,9 (real: 11-12).
+
+### Tendencias nuevas (d = (ajustada − natural) / 1,2; sin ajustar, nada cambia)
+| Tendencia | Natural | Efecto |
+|---|---|---|
+| Tiro tras bote | 0,6 · creación + 0,4 · manejo | tira ×e^(0,006·d); asistido −0,025·d (logit) |
+| Buscar el contacto | 0,4 · penetración + 0,3 · finalización + 0,3 · fuerza | falta en el tiro +0,012·d (logit); acierto −0,004·d |
+| Pase arriesgado | 0,6 · visión + 0,4 · (100 − disciplina) | asistencias suyas ×e^(0,015·d) y pase del equipo +0,4·d; pérdida +0,012·d (logit) |
+
+### Ficha: bloques y notas (`core/profile.ts`, solo presentación)
+- Tiro, Creación, Físico y Cabeza: media de sus atributos. Juego interior: 0,4 · finalización + 0,2 · (poste, rebote ofensivo, rebote defensivo). Defensa: 0,85 · (0,75 · su lado mejor + 0,25 · el peor) + 0,15 · defensa colectiva (lados: exterior e interior).
+- Nota: A+ ≥ 90, A ≥ 82, B ≥ 74, C ≥ 65, D ≥ 55, E ≥ 45, F.
+- El % es a cuántos de su puesto supera en su liga. Fuertes: mejores que el 65 % o más; flojos: 35 % o menos en algo que cuenta para su puesto.
+
+### Parecidos históricos (`core/similar.ts`, `data/historicos.ts`)
+- 1.010 jugadores de la NBA ya retirados. Datos reales: Basketball-Reference, 1980-2017 (mínimo tres temporadas de 1.000 minutos); altura de NBA.com. De cada uno, sus tres mejores temporadas.
+- Estilo: nueve percentiles frente a la liga de su época (uso, triples por 36 min, % de libres, faltas que saca, rebote ofensivo y defensivo, asistencias, robos y tapones).
+- Nivel (estimado por el juego): puesto en la liga por PER, BPM y victorias por 48 min → puesto mundial (×1,2) → la tabla de arriba.
+- Del jugador se calculan los mismos percentiles frente a los 330 mejores de la NBA de la partida, con sus atributos subidos o bajados por igual hasta el nivel del suelo, el techo o el actual.
+- Distancia = media ponderada de (Δpercentil / 25)² + 0,5 · (Δaltura / 9)² + 0,5 · (Δnivel / 2,5)² + puesto (0; 0,35 si es vecino; 3 si no). Parecido = 100 · e^(−0,35 · estilo).
+- Por debajo de 75 no se enseña nada: no hay históricos con tres temporadas de NBA a ese nivel.
+
+### Simulación rápida
+- Asistencias en la NBA: peso e^(0,075 · (pase y visión − 60)) y 63 % de canastas asistidas (el líder se quedaba en 6,5).
+- Presupuesto de un club de la IA (sin contar la NBA) que gasta menos del 60 %: −5 % ese verano.
+
+### Velocidad
+- Sentencias SQL preparadas y reutilizadas (400 como mucho), lectura directa de columnas, tres índices nuevos y `ANALYZE`. Medido con una partida de tres temporadas: un día, de unos 730 ms a 290; cambio de temporada, de 9-10 s a 2.
+- Se borran los mapas de tiro de otros equipos con dos temporadas o más y el relato con tres o más.
+
+### Mi jugador (`core/myplayer.ts`, `mybuild.ts`, `myevents.ts`, `mydata.ts`)
+Sin club de usuario: todos los clubes los lleva la IA y él es un jugador más del mundo. Juega con el motor en la ACB, la Primera FEB y Europa, y con la simulación rápida en el resto (se guarda su línea de cada partido, con un factor de acierto propio de 1 ± 0,3).
+
+**Creación.** Base = media de salida + 0,85 · perfil del puesto; +9 en lo que define el estilo; ±2 por punto en cada bloque (12 a repartir); altura: ±0,8 por cm en rebote, tapón y defensa interior y ∓0,5 en velocidad, agilidad y bote. Después todo se mueve por igual hasta la media de salida.
+
+| Talento | 16 años | 17 años | Potencial (±3) |
+|---|---|---|---|
+| Nadie cuenta con él | 42 | 46 | 74 |
+| Promesa | 47 | 51 | 81 |
+| Gran promesa | 51 | 55 | 88 |
+| Talento generacional | 55 | 59 | 95 |
+
+**Mejora.**
+- Puntos por semana = 0,85 · carga (0,7 / 1 / 1,35) · edad (1,3 hasta 18; 1,2; 1,05; 0,9; 0,65; 0,45; 0,3 desde 32) · (0,7 + 0,6 · minutos / 26, hasta 1,3) · equipo propio y agente · margen ((potencial − media) / 12, entre 0,3 y 1,25). Lesionado, × 0,35.
+- Subir 1 un atributo cuesta 1 (menos de 60), 1,5 (60-69), 2 (70-79), 3 (80-87), 4 (88-93) o 6; la mitad si es del bloque que entrena. La media no pasa del potencial.
+- Verano: la evolución de todos, con la mitad de ritmo (como mucho +3), y 6 · edad puntos más. No cuentan para él ni el entreno semanal del club ni las medias dinámicas.
+- Potencial: +1 con nota media de 6,9 o más y +2 con 7,4 o más (15 partidos, 18 minutos, hasta los 27 años).
+
+**Entrenador** (0-100): tras cada partido, 1,1 · (nota − 5,8), y tiende a 50. Al repartir minutos vale de −3 a +3 puntos de media.
+
+**Fama** (0-100): por partido, prestigio de la liga · (0,35 · (nota − 6,2) + 0,008 · puntos) − 0,7 %.
+
+**Ofertas.** Interesa si media + 0,3 · margen (hasta 23 años) + temporada + 0,03 · fama ≥ media de los 8 mejores del club − 5 (NBA: −3,5). Pide lo de su media de hoy y solo un 12 % de su margen; tope, 20 % del presupuesto del club (33 % en la NBA). Los minutos que se enseñan salen del puesto que ocuparía por media (medido en una temporada). La NBA, desde los 19 años y por el draft; desde los 22, también como agente libre.
+
+**Draft.** Nivel + 0,5 · margen + pruebas (+1 cada una) + fama ± 1,5, contra los elegidos de ese año. Contrato de novato: 9,5 M€ · e^(−0,085 · (puesto − 1)), mínimo 600.000 €. Si no entraría entre los 10 primeros de la plantilla, empieza en la G League.
+
+**Dinero.** Sueldo limpio = 62 % − comisión del agente (3-8 %). Patrocinio: 2.700 € · (fama / 10)^3,1 al año. Si no llega para los gastos, se cae primero lo más caro de mantener.
+
+**Júniors e instituto.** No hay liga simulada: cada semana, un partido contra un nivel de 46 (cantera) o 48 (instituto) + 4 por año desde los 16.

@@ -14,7 +14,7 @@ import { generateRoster } from './generate';
 import { BOX_FIELDS } from './engine';
 import { makeName } from './names';
 import { Rng, mixSeed } from './rng';
-import type { Db } from './schema';
+import { type Db, myBoost, myId } from './schema';
 import { dateOfDay, seasonCalendar } from './calendar';
 import { freeNumber, getUniverse, insertPlayer, roundRobin, standings } from './season';
 import { creditGate } from './finance';
@@ -168,7 +168,6 @@ export const GL_AFFILIATE: Record<string, string> = {
 };
 export const LEAGUE_BY_ID = new Map(LEAGUES.map((l) => [l.id, l]));
 /** Equipos que juegan los playoffs en cada liga extranjera (para la clasificación). */
-export const PO_SIZE: Record<number, number> = Object.fromEntries(LEAGUES.map((l) => [l.id, l.po]));
 export const isFastComp = (comp: number | null | undefined) => comp !== null && comp !== undefined && LEAGUE_BY_ID.has(comp);
 export const FAST_COMPS = LEAGUES.map((l) => l.id);
 export const NCAA_MSG = 'Juega en la NCAA: no hay traspaso ni cesión posible. Puedes ofrecerle un contrato para la temporada que viene en Mercado › Próxima temporada (en pretemporada deja la universidad y se incorpora ya).';
@@ -332,7 +331,10 @@ export function loadFastTeams(db: Db, season: number, clubs: number[]): Map<numb
     const t = out.get(r.club_id!) ?? out.set(r.club_id!, { id: r.club_id!, rating: 0, players: [] }).get(r.club_id!)!;
     t.players.push({ id: r.player_id ?? r.id!, ovr: r.ovr!, h: r.height_cm!, w: r.wingspan_cm || undefined, a: Object.fromEntries(ATTR_KEYS.map((k) => [k, r[k]!])) as Attrs });
   }
+  // v0.34: «Mi jugador»: la confianza del entrenador cuenta al ordenar quién juega (hasta 3 puntos de media).
+  const my = myBoost(db);
   for (const t of out.values()) {
+    if (my && t.players.some((p) => p.id === my.id)) { const q = (p: FP) => p.ovr + (p.id === my.id ? my.imp * 0.3 : 0); t.players.sort((x, y) => q(y) - q(x)); }
     const top = t.players.slice(0, 9);
     const ws = W.slice(0, top.length);
     t.rating = top.reduce((s, p, i) => s + p.ovr * ws[i]!, 0) / Math.max(1, ws.reduce((s, x) => s + x, 0));
@@ -342,11 +344,12 @@ export function loadFastTeams(db: Db, season: number, clubs: number[]): Map<numb
 
 const gauss = (rng: Rng) => rng.next() + rng.next() + rng.next() + rng.next() - 2; // ~N(0, 0,58)
 const clamp = (x: number, a: number, b: number) => Math.max(a, Math.min(b, x));
+interface Watch { id: number; out: { club: number; gs: number; f: number[] } | null }
 type Acc = Map<string, { comp: number; stage: string; pid: number; club: number; gp: number; gs: number; f: number[] }>;
 const FI = Object.fromEntries(BOX_FIELDS.map((f, i) => [f, i])) as Record<(typeof BOX_FIELDS)[number], number>;
 
 /** Reparte los números del equipo entre sus jugadores según minutos y atributos. */
-function distribute(acc: Acc, comp: number, stage: string, t: FTeam, L: LeagueDef, pts: number, margin: number, rng: Rng) {
+function distribute(acc: Acc, comp: number, stage: string, t: FTeam, L: LeagueDef, pts: number, margin: number, rng: Rng, watch: Watch | null = null) {
   const ps = t.players.slice(0, 9);
   if (!ps.length) return;
   const base = MIN40.slice(0, ps.length);
@@ -361,7 +364,8 @@ function distribute(acc: Acc, comp: number, stage: string, t: FTeam, L: LeagueDe
   };
   const scorer = share((p) => Math.exp(0.035 * ((p.a.sht3 + p.a.sht2 + p.a.fin + p.a.drive + p.a.cre) / 5 - 60)));
   const rebW = share((p) => Math.exp(0.025 * ((p.a.oreb + p.a.dreb) / 2 + (p.h - 200) / 2 - 60)));
-  const astW = share((p) => Math.exp(0.04 * ((p.a.pas + p.a.vis) / 2 - 60)));
+  // v0.34: los pasadores de verdad reparten más (en la NBA el mejor se quedaba en 6,5 asistencias; en la real pasa de 10).
+  const astW = share((p) => (L.id === NBA ? 2.5 : 0.4) + Math.exp((L.id === NBA ? 0.085 : 0.05) * ((p.a.pas + p.a.vis) / 2 - 60)));
   const stlW = share((p) => Math.exp(0.05 * (p.a.stl - 60)));
   // v0.23: los tapones se reparten como en el motor (protección del aro: tapón, intimidación, defensa interior,
   // anticipación, ayudas y, sobre todo, la altura), no solo por el atributo de tapón.
@@ -412,11 +416,25 @@ function distribute(acc: Acc, comp: number, stage: string, t: FTeam, L: LeagueDe
     f[FI.pm] = (margin * min[i]!) / (L.minutes / 5);
     return f;
   });
-  const teamAst = teamFgm * (L.id === NCAA ? 0.55 : 0.58);
+  const teamAst = teamFgm * (L.id === NCAA ? 0.55 : L.id === NBA ? 0.63 : 0.58);
   ps.forEach((p, i) => {
     const f = lines[i]!;
     f[FI.ast] = teamAst * astW[i]!;
     if (min[i]! < 0.5) return;
+    if (watch && watch.id === p.id) {
+      // Su línea, en números enteros que cuadran (los puntos salen de los tiros).
+      // Un día bueno y otro malo: acierto, pases y rebotes varían de verdad de un partido a otro (en las ligas rápidas el
+      // reparto es casi siempre el mismo).
+      const hot = Math.max(0.25, 1 + 0.55 * gauss(rng));
+      for (const j of [FI.fgm2, FI.fgm3, FI.ftm]) f[j] = f[j]! * hot;
+      for (const j of [FI.fga2, FI.fga3, FI.fta]) f[j] = f[j]! * (1 + 0.55 * (hot - 1));
+      for (const j of [FI.ast, FI.orb, FI.drb, FI.stl, FI.blk, FI.tov]) f[j] = f[j]! * Math.max(0.2, 1 + 0.6 * gauss(rng));
+      for (let j = 0; j < f.length; j++) f[j] = Math.floor(f[j]! + rng.next());
+      f[FI.fga2] = Math.max(f[FI.fga2]!, f[FI.fgm2]!); f[FI.fga3] = Math.max(f[FI.fga3]!, f[FI.fgm3]!); f[FI.fta] = Math.max(f[FI.fta]!, f[FI.ftm]!);
+      f[FI.pf] = Math.min(5, f[FI.pf]!);
+      f[FI.pts] = 2 * f[FI.fgm2]! + 3 * f[FI.fgm3]! + f[FI.ftm]!;
+      watch.out = { club: t.id, gs: i < 5 ? 1 : 0, f: [...f] };
+    }
     const key = `${comp}|${stage}|${p.id}|${t.id}`;
     const a = acc.get(key) ?? acc.set(key, { comp, stage, pid: p.id, club: t.id, gp: 0, gs: 0, f: new Array(BOX_FIELDS.length).fill(0) }).get(key)!;
     a.gp += 1;
@@ -458,6 +476,7 @@ function flush(db: Db, season: number, acc: Acc) {
 export function progressFast(db: Db, season: number, until: string): string[] {
   const ev: string[] = [];
   const u = getUniverse(db)!;
+  const mine = myId(db);
   for (let guard = 0; guard < 80; guard++) {
     const games = db.rows<{ id: number; competition_id: number; stage: string; home_id: number; away_id: number; seed: number; series_id: number | null; date: string }>(
       "SELECT id, competition_id, stage, home_id, away_id, seed, series_id, date FROM game WHERE season = ? AND status = 'rapido' AND date <= ? ORDER BY date, id",
@@ -474,8 +493,10 @@ export function progressFast(db: Db, season: number, until: string): string[] {
         const rng = new Rng(mixSeed(u.seed, g.seed));
         const r = playFast(h, a, L, L.id === NCAA && g.stage === 'playoffs', rng);
         db.exec("UPDATE game SET home_pts = ?, away_pts = ?, ot = ?, status = 'jugado' WHERE id = ?", [r.hp, r.ap, r.ot, g.id]);
-        distribute(acc, g.competition_id, g.stage, h, L, r.hp, r.hp - r.ap, rng);
-        distribute(acc, g.competition_id, g.stage, a, L, r.ap, r.ap - r.hp, rng);
+        const watch: Watch | null = mine > 0 ? { id: mine, out: null } : null;
+        distribute(acc, g.competition_id, g.stage, h, L, r.hp, r.hp - r.ap, rng, watch);
+        distribute(acc, g.competition_id, g.stage, a, L, r.ap, r.ap - r.hp, rng, watch);
+        if (watch?.out) db.exec(`INSERT OR REPLACE INTO game_player_box (game_id, player_id, club_id, gs, ${BOX_FIELDS.join(', ')}) VALUES (?,?,?,?,${BOX_FIELDS.map(() => '?').join(',')})`, [g.id, mine, watch.out.club, watch.out.gs, ...watch.out.f]);
         if (g.series_id) seriesWin(db, g.series_id, r.hp > r.ap ? g.home_id : g.away_id);
         creditGate(db, season, g.home_id, g.away_id, g.stage);
       }
@@ -552,7 +573,7 @@ function scheduleLeaguePlayoffs(db: Db, season: number, ev: string[]): boolean {
         const loser = f.winner_id === f.high_id ? f.low_id : f.high_id;
         db.exec('INSERT OR IGNORE INTO season_result (season, competition_id) VALUES (?,?)', [season, L.id]);
         db.exec('UPDATE season_result SET champion_id = ?, runner_up_id = ? WHERE season = ? AND competition_id = ?', [f.winner_id, loser, season, L.id]);
-        ev.push(`🏆 ${names.get(f.winner_id!)} gana ${L.id === NBA ? 'el anillo de la NBA' : L.id === NCAA ? 'la NCAA' : `la liga de ${L.name.replace(/.*\((.*)\)/, '$1')}`}.`);
+        ev.push(`${names.get(f.winner_id!)} gana ${L.id === NBA ? 'el anillo de la NBA' : L.id === NCAA ? 'la NCAA' : `la liga de ${L.name.replace(/.*\((.*)\)/, '$1')}`}.`);
         changed = true;
         continue;
       }

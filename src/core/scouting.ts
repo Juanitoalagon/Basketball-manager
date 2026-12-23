@@ -10,7 +10,7 @@
  *  - Prioridad: si tiran de tres 4 puntos más que la liga, salir a tiradores; 4 menos, cerrar la pintura.
  *  - Sistema defensivo: el que mejor suma encaje con tu plantilla y efecto contra su ataque (tabla VS).
  */
-import { DEF_C, DEF_SYS, type DefFocus, type DefSystem, OFF_C, OFF_SYS, type OffSystem, type Pace, SPACINGS, type Spacing, type Tactics, VS, defFitOf, fitBonus, offFitOf } from './engine';
+import { isOffAuto, DEF_C, DEF_SYS, type DefFocus, type DefSystem, OFF_C, OFF_SYS, type OffSystem, type Pace, SPACINGS, type Spacing, type Tactics, VS, defFitOf, fitBonus, offFitOf } from './engine';
 import { POSITIONS, overallAt } from './attributes';
 import { type Db, bumpRevision, getSetting, setSetting, transaction } from './schema';
 import { getUniverse, loadTeam } from './season';
@@ -114,7 +114,7 @@ export function scoutRival(db: Db, gameId: number) {
     if (edge >= 5 && (!edgeBest || edge > edgeBest.edge)) edgeBest = { mine: m, theirs: t, edge, pos };
   }
   if (edgeBest && myT.focus !== edgeBest.mine.id) {
-    advice.push({ text: `En ${edgeBest.pos} les sacas ventaja: ${name(edgeBest.mine.id)} contra ${name(edgeBest.theirs.id)}. Juega para ${name(edgeBest.mine.id)}.`, advice: { kind: 'playfor', target: edgeBest.mine.id } });
+    advice.push({ text: `En ${edgeBest.pos} les sacas ventaja: ${name(edgeBest.mine.id)} contra ${name(edgeBest.theirs.id)}. Que el ataque pase por él.`, advice: { kind: 'playfor', target: edgeBest.mine.id } });
   }
   // Espaciado según mis tiradores y mis interiores.
   const myFive = mine.slice(0, 5);
@@ -140,7 +140,7 @@ export function scoutRival(db: Db, gameId: number) {
   const offScore = (o: OffSystem) => fitBonus(offFitOf(myFive, o), OFF_C[o]) + (VS[o]?.[theirDef]?.make ? Object.values(VS[o]![theirDef]!.make!).reduce((a, b) => a + (b ?? 0), 0) / 4 : 0) - (VS[o]?.[theirDef]?.tov ?? 0) * 0.5;
   const bestOff = (Object.keys(OFF_SYS) as OffSystem[]).sort((a, b) => offScore(b) - offScore(a))[0]!;
   const curOff = (myT.offense ?? 'equilibrado') as OffSystem;
-  if (bestOff !== curOff && offScore(bestOff) - offScore(curOff) > 0.01) {
+  if (!isOffAuto(myT) && bestOff !== curOff && offScore(bestOff) - offScore(curOff) > 0.01) {
     advice.push({ text: `En ataque, tu plantilla encaja mejor con ${OFF_SYS[bestOff].label} contra su ${DEF_SYS[theirDef].label.toLowerCase()}.`, advice: { kind: 'offense', offense: bestOff } });
   }
   // Ritmo: más rápidos y con más banquillo, correr; más lentos, jugar en estático.
@@ -152,7 +152,7 @@ export function scoutRival(db: Db, gameId: number) {
   }
   return {
     opp, oppName: db.rows<{ name: string }>('SELECT name FROM club WHERE id = ?', [opp])[0]?.name ?? '',
-    offense: OFF_SYS[off].label, defense: DEF_SYS[(oppT.defense?.system ?? 'individual') as DefSystem].label, pace: oppT.pace ?? 'normal',
+    offense: `${OFF_SYS[off].label} (se adapta a su quinteto)`, defense: DEF_SYS[(oppT.defense?.system ?? 'individual') as DefSystem].label, pace: oppT.pace ?? 'normal',
     danger: { id: danger.id, name: name(danger.id), pos: danger.pos1, ppg, archetype: archetype(danger.attrs, danger.pos1 as Pos, danger.height_cm).label },
     three: theirs, leagueThree: league, threePct: theirsPct, leagueThreePct: leaguePct,
     advice,
@@ -212,7 +212,7 @@ export function applyAdvice(db: Db, clubId: number, a: Advice): Tactics {
     const out: Tactics = { ...t, defense: d };
     if (a.kind === 'playfor') out.focus = a.target;
     else if (a.kind === 'spacing') out.spacing = a.spacing;
-    else if (a.kind === 'offense') out.offense = a.offense;
+    else if (a.kind === 'offense') { out.offense = a.offense; out.offAuto = false; }
     else if (a.kind === 'pace') out.pace = a.pace;
     // v0.18.1: lo que aplicas desde el informe del ayudante vale solo para el próximo partido (luego vuelve lo de antes).
     const once = adviceOnce(db, clubId);

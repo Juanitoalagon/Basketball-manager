@@ -50,7 +50,7 @@ function Card({ s, nav }: { s: S; nav: Nav }) {
       <div className="sugtags">
         <span className="chip">{KIND[s.kind]}</span>
         <span className={`chip ${INTEREST[s.interest][1]}`}>{INTEREST[s.interest][0]}</span>
-        {s.out > 0 && <span className="chip i-good">{s.out === 1 ? '😠 Pide salir' : '📋 Transferible'}</span>}
+        {s.out > 0 && <span className="chip i-good">{s.out === 1 ? 'Pide salir' : 'Transferible'}</span>}
         {s.reasons[0] && <small className="muted">{s.reasons[0]}</small>}
       </div>
     </li>

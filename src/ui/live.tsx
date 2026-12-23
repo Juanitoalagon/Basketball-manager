@@ -8,11 +8,11 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { COURT, CORNER_Y } from '../core/court';
-import { DEFAULT_DEFENSE, DEFAULT_TACTICS, DEF_SYS, OFF_SYS, SPACINGS, type Spacing, SUB_ROLES, type SubRole, type DefFocus, type DefSystem, type Defense, EV, type Intervention, PLAYS, type PlayKey, type Level, type OffSystem, type Pace, type Snapshot, type Tactics } from '../core/engine';
+import { type OffMix, isOffAuto, DEFAULT_DEFENSE, DEFAULT_TACTICS, DEF_SYS, OFF_SYS, SPACINGS, type Spacing, SUB_ROLES, type SubRole, type DefFocus, type DefSystem, type Defense, EV, type Intervention, PLAYS, type PlayKey, type Level, type OffSystem, type Pace, type Snapshot, type Tactics } from '../core/engine';
 import { call } from '../db/client';
 import { Face, parseColors } from './Face';
 import { Loading, type Nav, Tabs, clock, f1, shortName, surnameOf, useData, usePersist, useSticky } from './kit';
-import { DEF_HELP, FOCUS, PACES, PRESSURE, SystemPicker } from './tactics';
+import { DEF_HELP, FOCUS, OffensePicker, PACES, PRESSURE, SystemPicker, SystemStats, offWhy } from './tactics';
 import { PreviewView } from './preview';
 import type * as SC from '../core/scouting';
 import { pbpText } from './screens';
@@ -433,7 +433,7 @@ function LiveSummary({ box, roster, people, snap, side, shorts, ink, pbp }: { bo
   const watch = snap.court[side].filter((id) => (snap.fouls[id] ?? 0) >= (snap.period <= 2 ? 3 : 4) || (snap.energy[id] ?? 1) < 0.65);
   return (
     <section className="lsum">
-      <div className="lsum-head"><b style={{ color: ink[0] }}>{shorts[0]}</b><span /><b style={{ color: ink[1] }}>{shorts[1]}</b></div>
+      <div className="lsum-head"><b style={{ color: txt(ink[0]) }}>{shorts[0]}</b><span /><b style={{ color: txt(ink[1]) }}>{shorts[1]}</b></div>
       {rows.map((r) => {
         const tot = r.a + r.b || 1;
         const better = r.a === r.b ? -1 : (r.low ? r.a < r.b : r.a > r.b) ? 0 : 1;
@@ -462,9 +462,9 @@ function LiveSummary({ box, roster, people, snap, side, shorts, ink, pbp }: { bo
       </div>
       {(danger.length > 0 || cold.length > 0 || watch.length > 0) && (
         <div className="lsum-notes2 small">
-          {danger.length > 0 && <div><span className="nl">💥 Daño</span>{danger.map((id, i) => <span key={id}>{i > 0 && ' · '}<b>{nm(id)}</b> {b(id).pts} <small className="muted">({b(id).m2 + b(id).m3}/{b(id).a2 + b(id).a3}{b(id).a3 ? `, ${b(id).m3}/${b(id).a3} T3` : ''})</small>{(st.get(id) ?? 0) >= 3 ? ' 🔥' : ''}</span>)}</div>}
-          {cold.length > 0 && <div><span className="nl">🧊 Frío</span>{cold.map((id, i) => <span key={id}>{i > 0 && ' · '}<b>{nm(id)}</b> <small className="muted">{b(id).m2 + b(id).m3}/{b(id).a2 + b(id).a3}</small></span>)}</div>}
-          {watch.length > 0 && <div><span className="nl">⚠️ Ojo</span>{watch.map((id, i) => <span key={id}>{i > 0 && ' · '}<b>{nm(id)}</b> <small className="muted">{(snap.fouls[id] ?? 0) >= 3 ? `${snap.fouls[id]} faltas` : `energía ${Math.round((snap.energy[id] ?? 1) * 100)} %`}</small></span>)}</div>}
+          {danger.length > 0 && <div><span className="nl">Daño</span>{danger.map((id, i) => <span key={id}>{i > 0 && ' · '}<b>{nm(id)}</b> {b(id).pts} <small className="muted">({b(id).m2 + b(id).m3}/{b(id).a2 + b(id).a3}{b(id).a3 ? `, ${b(id).m3}/${b(id).a3} T3` : ''})</small>{(st.get(id) ?? 0) >= 3 ? ' ' : ''}</span>)}</div>}
+          {cold.length > 0 && <div><span className="nl">Frío</span>{cold.map((id, i) => <span key={id}>{i > 0 && ' · '}<b>{nm(id)}</b> <small className="muted">{b(id).m2 + b(id).m3}/{b(id).a2 + b(id).a3}</small></span>)}</div>}
+          {watch.length > 0 && <div><span className="nl">Ojo</span>{watch.map((id, i) => <span key={id}>{i > 0 && ' · '}<b>{nm(id)}</b> <small className="muted">{(snap.fouls[id] ?? 0) >= 3 ? `${snap.fouls[id]} faltas` : `energía ${Math.round((snap.energy[id] ?? 1) * 100)} %`}</small></span>)}</div>}
         </div>
       )}
     </section>
@@ -480,7 +480,7 @@ function LiveAdvice({ gameId, extra, disabled, onApply }: { gameId: number; extr
   if (!list.length) return null;
   return (
     <section className="report">
-      <h3>📋 El ayudante sugiere</h3>
+      <h3>El ayudante sugiere</h3>
       <ul className="plain advice">
         {list.map((a) => (
           <li key={a.text}>
@@ -526,6 +526,9 @@ interface Warn { key: string; text: string; act?: { label: string; run: () => vo
 
 type LTab = 'jugada' | 'cambios' | 'tactica' | 'stats' | 'tiros' | 'relato' | 'previa';
 
+/** v0.34: color de un equipo como texto: acercado al de la letra para que se lea en claro y en oscuro. */
+const txt = (c: string | undefined) => (c ? `color-mix(in srgb, ${c} 55%, var(--ink))` : undefined);
+
 export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number) => void }) {
   const [gameId, setGameId] = useState<number | undefined>(undefined);
   const [info, setInfo] = useState<Info | null | undefined>(undefined);
@@ -537,6 +540,8 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
   const [keyMode, setKeyMode] = useSticky('live.key', true);
   const [showCourt, setShowCourt] = useSticky('live.court', false);
   const [tab, setTab] = useState<LTab>('previa');
+  // v0.33: la táctica en directo, en pestañas (ataque, defensa, y planes y ayudante).
+  const [tacTab, setTacTab] = useSticky<'atq' | 'def' | 'mas'>('live.tac', 'def');
   const [pick, setPick] = useState<number | null>(null);
   const [subRole, setSubRole] = useState<SubRole>('normal');
   const [tac, setTac] = useState<Tactics | null>(null);
@@ -630,7 +635,7 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
     }
     for (const e of sim.pbp) if (e[0] === EV.TIMEOUT) push(e[7]! + 1, 'tiempos', `Tiempo muerto de ${sh[e[3]!]}${e[6] ? ' (automático)' : ''}`);
     // v0.24: lesiones durante el partido.
-    for (const e of sim.pbp) if (e[0] === EV.INJ && e[3] === side) push(e[7]! + 1, 'lesiones', `🚑 ${nm(e[4]!)} se ha lesionado y no puede seguir`);
+    for (const e of sim.pbp) if (e[0] === EV.INJ && e[3] === side) push(e[7]! + 1, 'lesiones', `${nm(e[4]!)} se ha lesionado y no puede seguir`);
     // v0.13: también para cuando el ayudante tiene un aviso nuevo.
     let before = new Set<string>();
     for (const t of sim.timeline) {
@@ -639,7 +644,7 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
       // v0.32: solo paran los avisos que piden una decisión (nunca el cansancio), y diciendo cuál.
       for (const k of now) {
         if (before.has(k) || k.startsWith('e')) continue;
-        const why = k.startsWith('hot') ? `🔥 ${nm(Number(k.slice(3)))} está on fire` : k.startsWith('f') ? `${nm(Number(k.slice(1)))} se carga de faltas` : k === 'run' ? 'Parcial en contra' : k === 't3' ? 'El rival está acertado de tres' : k === 't2' ? 'El rival anota mucho de dos' : k === 'tov' ? 'Demasiadas pérdidas' : '';
+        const why = k.startsWith('hot') ? `${nm(Number(k.slice(3)))} está on fire` : k.startsWith('f') ? `${nm(Number(k.slice(1)))} se carga de faltas` : k === 'run' ? 'Parcial en contra' : k === 't3' ? 'El rival está acertado de tres' : k === 't2' ? 'El rival anota mucho de dos' : k === 'tov' ? 'Demasiadas pérdidas' : '';
         if (why) { push(t.i, 'avisos', `Aviso del ayudante: ${why}`); break; }
       }
       before = now;
@@ -780,8 +785,8 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
     else if (a.kind === 'system') setDefense({ ...def, system: a.system });
     else if (a.kind === 'playfor') setFocus(a.target);
     else if (a.kind === 'spacing') setSpacing(a.spacing);
-    else if (a.kind === 'offense') { setTac({ ...tac, offense: a.offense }); add({ kind: 'offense', offense: a.offense, pace: tac.pace ?? 'normal' } as Intervention); }
-    else if (a.kind === 'pace') { setTac({ ...tac, pace: a.pace }); add({ kind: 'offense', offense: tac.offense ?? 'equilibrado', pace: a.pace } as Intervention); }
+    else if (a.kind === 'offense') { setTac({ ...tac, offense: a.offense, offAuto: false }); add({ kind: 'offense', offense: a.offense, pace: tac.pace ?? 'normal', auto: false } as Intervention); }
+    else if (a.kind === 'pace') { setTac({ ...tac, pace: a.pace }); add({ kind: 'offense', offense: tac.offense ?? 'equilibrado', pace: a.pace, auto: isOffAuto(tac) } as Intervention); }
   };
   // Consejos del momento: mano caliente propia.
   const liveExtra: { text: string; advice: SC.Advice }[] = [];
@@ -822,7 +827,7 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
     const hot = hotOnCourt(snap.court[other], box);
     const hb = hot !== undefined ? box.get(hot) : undefined;
     if (hot !== undefined && hb && !def.hotDouble && def.special?.id !== hot) {
-      warns.push({ key: 'hot', text: `🔥 ${shortName(people.get(hot)!.name)} está on fire: ${hb.pts} puntos (${hb.m2 + hb.m3}/${hb.a2 + hb.a3}).`, act: { label: '2x1 al que esté on fire', run: () => setDefense({ ...def, hotDouble: true, special: def.special?.mode === 'flotar' ? null : def.special ?? null }) } });
+      warns.push({ key: 'hot', text: `${shortName(people.get(hot)!.name)} está on fire: ${hb.pts} puntos (${hb.m2 + hb.m3}/${hb.a2 + hb.a3}).`, act: { label: '2x1 al que esté on fire', run: () => setDefense({ ...def, hotDouble: true, special: def.special?.mode === 'flotar' ? null : def.special ?? null }) } });
     }
     const o3a = sum(info.roster[other], (b) => b.a3);
     const o3m = sum(info.roster[other], (b) => b.m3);
@@ -837,7 +842,7 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
     } else if (hot3 && def.focus !== 'perimetro') warns.push({ key: 't3', text: `${shorts[other]} mete ${o3m}/${o3a} de tres.`, act: { label: 'Salir a tiradores', run: () => setDefense({ ...def, focus: 'perimetro' }) } });
     else if (hot2 && def.focus !== 'pintura') warns.push({ key: 't2', text: `${shorts[other]} anota ${o2m}/${o2a} de dos.`, act: { label: 'Cerrar la pintura', run: () => setDefense({ ...def, focus: 'pintura' }) } });
     const myTov = sum(info.roster[side], (b) => b.tov);
-    if (myTov >= 10 && snap.period <= 3) warns.push({ key: 'tov', text: `Llevas ${myTov} pérdidas: el ataque sufre.`, act: tac.pace !== 'lento' ? { label: 'Ritmo lento', run: () => { setTac({ ...tac, pace: 'lento' }); add({ kind: 'offense', offense: tac.offense ?? 'equilibrado', pace: 'lento' } as Intervention); } } : undefined });
+    if (myTov >= 10 && snap.period <= 3) warns.push({ key: 'tov', text: `Llevas ${myTov} pérdidas: el ataque sufre.`, act: tac.pace !== 'lento' ? { label: 'Ritmo lento', run: () => { setTac({ ...tac, pace: 'lento' }); add({ kind: 'offense', offense: tac.offense ?? 'equilibrado', pace: 'lento', auto: isOffAuto(tac) } as Intervention); } } : undefined });
   }
 
   const tabs: [LTab, string][] = [
@@ -851,7 +856,7 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
     const out = isOut(id);
     return (
       <div className={`pc ${sel ? 'sel' : ''}`} style={out ? { opacity: 0.4 } : undefined} onClick={onClick} role="button">
-        {injured.has(id) && <span className="fouls bad">🚑</span>}
+        {injured.has(id) && <span className="fouls bad" title="Lesionado">✚</span>}
         {!injured.has(id) && (snap.fouls[id] ?? 0) > 0 && <span className={`fouls ${(snap.fouls[id] ?? 0) >= 4 ? 'bad' : ''}`}>{snap.fouls[id]}f</span>}
         <PFace p={p} age={age(p)} colors={myColors} size={size} />
         <div className="n" title={p.name}>{surnameOf(p.name)}</div>
@@ -874,8 +879,8 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
         </div>
         <div className="lh-sub">
           {finished ? 'Final' : `${periodLabel} · ${clock(snap.clock)}`} · faltas {snap.teamFouls[0]}-{snap.teamFouls[1]}
-          {snap.run[0] >= 6 && <b className="runb" style={{ color: ink[0] }}> · parcial {snap.run[0]}-0</b>}
-          {snap.run[1] >= 6 && <b className="runb" style={{ color: ink[1] }}> · parcial 0-{snap.run[1]}</b>}
+          {snap.run[0] >= 6 && <b className="runb" style={{ color: txt(ink[0]) }}> · parcial {snap.run[0]}-0</b>}
+          {snap.run[1] >= 6 && <b className="runb" style={{ color: txt(ink[1]) }}> · parcial 0-{snap.run[1]}</b>}
         </div>
         <div className="lh-q" aria-label="Puntos por cuarto">
           <span className="tn"><small>&nbsp;</small><b>{shorts[0]}</b><b>{shorts[1]}</b></span>
@@ -923,11 +928,11 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
           <div className="warns">
             {warns[0] ? (
               <div key={warns[0].key} className="warn-row">
-                <span>📋 {warns[0].text}{warns.length > 1 && <span className="muted"> (+{warns.length - 1})</span>}</span>
+                <span>{warns[0].text}{warns.length > 1 && <span className="muted"> (+{warns.length - 1})</span>}</span>
                 {warns[0].act && <button className="sec" onClick={warns[0].act.run}>{warns[0].act.label}</button>}
               </div>
             ) : (
-              <div className="warn-row calm"><span className="muted">📋 Sin avisos del ayudante</span></div>
+              <div className="warn-row calm"><span className="muted">Sin avisos del ayudante</span></div>
             )}
           </div>
         )}
@@ -947,7 +952,7 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
           const bo = best(other);
           return (
             <div className="stopcard">
-              <div className="mhead"><b>⏸ {reasons.join(' · ') || 'Parada'}</b><button className="link close" onClick={() => setStop(null)} aria-label="Cerrar">✕</button></div>
+              <div className="mhead"><b>{reasons.join(' · ') || 'Parada'}</b><button className="link close" onClick={() => setStop(null)} aria-label="Cerrar">✕</button></div>
               <div className="small">
                 Desde la última parada: <b>{shorts[side]} {pts[side]}-{pts[other]} {shorts[other]}</b>
                 {bm !== undefined && <> · {shortName(people.get(bm)?.name ?? '')} {by.get(bm)}</>}
@@ -956,7 +961,7 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
               {/* v0.23: los avisos van aquí (la barra de avisos se oculta mientras está la tarjeta), con su botón al lado. */}
               {warns.slice(0, 2).map((w) => (
                 <div key={w.key} className="warn-row">
-                  <span className="small">📋 {w.text}</span>
+                  <span className="small">{w.text}</span>
                   {/* v0.25: el tiempo muerto ya tiene su botón abajo: no se repite. */}
                   {w.act && !w.act.label.startsWith('Tiempo muerto') && <button className="sec" onClick={() => w.act!.run()}>{w.act.label}</button>}
                 </div>
@@ -1010,9 +1015,11 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
             const mine = snap.defs[side]?.special;
             return (
               <>
-                <p className="small rivaldef"><b style={{ color: ink[other] }}>{shorts[other]}</b> te defiende: {bits.join(' · ')}</p>
-                {mine?.auto && mine.mode === 'flotar' && <p className="small rivaldef">📋 Tu ayudante flota a {shortName(people.get(mine.id)?.name ?? '')}: tira mal de fuera y su defensor ayuda dentro. <span className="muted">(Se quita en Táctica.)</span></p>}
-                {def.hotDouble && <p className="small rivaldef">🔥 2x1 al que esté on fire: {mine?.auto && mine.mode === 'dos' ? `ahora a ${shortName(people.get(mine.id)?.name ?? '')}` : 'ninguno en pista ahora mismo'}. <button className="link" onClick={() => setDefense({ ...def, hotDouble: false })}>Quitar</button></p>}
+                {snap.offs && <p className="small rivaldef"><b style={{ color: txt(ink[side]) }}>{shorts[side]}</b> ataca con: {mixText(snap.offs[side])} <span className="muted">({offWhy(snap.offs[side].why, (x) => surnameOf(people.get(x)?.name ?? ''))})</span></p>}
+                {snap.offs && <p className="small rivaldef"><b style={{ color: txt(ink[other]) }}>{shorts[other]}</b> ataca con: {mixText(snap.offs[other])}</p>}
+                <p className="small rivaldef"><b style={{ color: txt(ink[other]) }}>{shorts[other]}</b> te defiende: {bits.join(' · ')}</p>
+                {mine?.auto && mine.mode === 'flotar' && <p className="small rivaldef">Tu ayudante flota a {shortName(people.get(mine.id)?.name ?? '')}: tira mal de fuera y su defensor ayuda dentro. <span className="muted">(Se quita en Táctica.)</span></p>}
+                {def.hotDouble && <p className="small rivaldef">2x1 al que esté on fire: {mine?.auto && mine.mode === 'dos' ? `ahora a ${shortName(people.get(mine.id)?.name ?? '')}` : 'ninguno en pista ahora mismo'}. <button className="link" onClick={() => setDefense({ ...def, hotDouble: false })}>Quitar</button></p>}
               </>
             );
           })()}
@@ -1022,7 +1029,7 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
             return adj.length ? (
               <section className="adjbox">
                 <h3>Ajustes en el partido</h3>
-                <ul className="plain small">{adj.map((e, i) => <li key={i}><b style={{ color: ink[e[3]!] }}>{shorts[e[3]!]}</b> <span className="muted">{clock(e[2]!)} {e[1]}º</span> · {pbpText(e, names)}</li>)}</ul>
+                <ul className="plain small">{adj.map((e, i) => <li key={i}><b style={{ color: txt(ink[e[3]!]) }}>{shorts[e[3]!]}</b> <span className="muted">{clock(e[2]!)} {e[1]}º</span> · {pbpText(e, names)}</li>)}</ul>
               </section>
             ) : null;
           })()}
@@ -1037,7 +1044,7 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
               {recent.map((e, i) => (
                 <li key={i} className={`${e[3] === 0 ? 'h' : 'a'} ${e[0] === EV.MADE || e[0] === EV.FT_MADE ? 'sc' : ''}`}>
                   <span className="t">{e[0] === EV.START || e[0] === EV.END ? '' : clock(e[2]!)}</span>
-                  <span className="who" style={{ color: e[0] === EV.START || e[0] === EV.END ? undefined : ink[e[3]!] }}>{e[0] === EV.START || e[0] === EV.END ? '' : shorts[e[3]!]}</span>
+                  <span className="who" style={{ color: e[0] === EV.START || e[0] === EV.END ? undefined : txt(ink[e[3]!]) }}>{e[0] === EV.START || e[0] === EV.END ? '' : shorts[e[3]!]}</span>
                   <span className="tx">{e[0] === EV.START ? `Empieza el ${e[1]! <= 4 ? `${e[1]}º cuarto` : 'tiempo extra'}` : e[0] === EV.END ? 'Final del periodo' : pbpText(e, names)}{e[0] === EV.TIMEOUT && e[6] ? ' (automático)' : ''}</span>
                   <span className="s" />
                 </li>
@@ -1083,16 +1090,8 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
 
       {curTab === 'tactica' && (
         <>
-          <LivePresets clubId={info.userSide === 0 ? info.game.home_id : info.game.away_id} disabled={finished} onApply={(t) => {
-            const d: Defense = { ...def, ...t.defense, matchups: def.matchups ?? {}, special: def.special ?? null };
-            const nt: Tactics = { ...tac, ...t, defense: d };
-            setTac(nt);
-            add({ kind: 'offense', offense: nt.offense ?? 'equilibrado', pace: nt.pace ?? 'normal' } as Intervention);
-            add({ kind: 'plan', shot: nt.shot } as Intervention);
-            add({ kind: 'defense', defense: d } as Intervention);
-            if (nt.autoTimeout) add({ kind: 'autoTimeout', ...nt.autoTimeout } as Intervention);
-          }} />
-          <LiveAdvice gameId={info.game.id} disabled={finished} extra={liveExtra} onApply={applyAdvice} />
+          <Tabs<'atq' | 'def' | 'mas'> value={tacTab} onChange={setTacTab} options={[['atq', 'Ataque'], ['def', 'Defensa'], ['mas', 'Planes y ayudante']]} />
+          {tacTab === 'atq' && (<>
           <section>
             <h3>Jugar para</h3>
             <p className="muted small">Más balones para un jugador o para tus exteriores o interiores (sin cambiar sus tendencias): para castigar a un rival flojo o aprovechar a quien está enchufado. Solo para este partido.</p>
@@ -1105,11 +1104,34 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
             {tac.focus && tac.focus > 0 && !court.includes(tac.focus) && <p className="muted small">{shortName(people.get(tac.focus)?.name ?? '')} está en el banquillo: cuando vuelva a pista, se jugará para él.</p>}
           </section>
           <section>
+            <h3>Sistema y ritmo</h3>
+            {snap.offs && <OffNow mix={snap.offs[side]} name={(x) => surnameOf(people.get(x)?.name ?? '')} />}
+            {snap.sys && <SystemStats data={snap.sys[side]} title="En este partido" />}
+            <div className="slot"><span className="sl">Ritmo</span><Tabs<Pace> small value={tac.pace ?? 'normal'} onChange={(v) => { setTac({ ...tac, pace: v }); add({ kind: 'offense', offense: tac.offense ?? 'equilibrado', pace: v, auto: isOffAuto(tac) } as Intervention); }} options={PACES} /></div>
+            <OffensePicker auto={isOffAuto(tac)} value={tac.offense ?? 'equilibrado'} onAuto={() => { setTac({ ...tac, offAuto: true }); add({ kind: 'offense', offense: tac.offense ?? 'equilibrado', pace: tac.pace ?? 'normal', auto: true } as Intervention); }} onPick={(v) => { setTac({ ...tac, offense: v, offAuto: false }); add({ kind: 'offense', offense: v, pace: tac.pace ?? 'normal', auto: false } as Intervention); }} />
+            <h4 className="aw">Plan de tiro</h4>
+            {KIND.map(([k, label]) => (
+              <div key={k} className="slot">
+                <span className="sl">{label}</span>
+                <Tabs<Level> small value={tac.shot[k]} onChange={(v) => { const p2 = { ...tac.shot, [k]: v }; setTac({ ...tac, shot: p2 }); add({ kind: 'plan', shot: p2 } as Intervention); }} options={[['menos', 'Menos'], ['normal', 'Normal'], ['mas', 'Más']]} />
+              </div>
+            ))}
+          </section>
+          <section>
             <h3>Espaciado</h3>
             <div className="segs wrap">
               {(Object.keys(SPACINGS) as Spacing[]).map((k) => <button key={k} className={(tac.spacing ?? 'auto') === k ? 'on' : ''} disabled={finished} title={SPACINGS[k].hint} onClick={() => setSpacing(k)}>{SPACINGS[k].label}</button>)}
             </div>
             <p className="muted small">{SPACINGS[tac.spacing ?? 'auto'].hint}.</p>
+          </section>
+          </>)}
+          {tacTab === 'def' && (<>
+          <section>
+            <h3>Sistema defensivo</h3>
+            <div className="slot"><span className="sl">Intensidad</span><Tabs<Level> small value={def.pressure} onChange={(v) => setDefense({ ...def, pressure: v })} options={PRESSURE} /></div>
+            <div className="slot"><span className="sl">Prioridad</span><Tabs<DefFocus> small value={def.focus} onChange={(v) => setDefense({ ...def, focus: v })} options={FOCUS} /></div>
+            <SystemPicker<DefSystem> value={def.system ?? 'individual'} onChange={(v) => setDefense({ ...def, system: v })} table={DEF_SYS} />
+            <p className="muted small">{DEF_HELP}</p>
           </section>
           <section>
             <h3>Emparejamientos</h3>
@@ -1143,34 +1165,27 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
                 );
               })}
             </div>
-            <label className="row tight"><input type="checkbox" checked={!!def.hotDouble} disabled={finished} onChange={(e) => setDefense({ ...def, hotDouble: e.target.checked })} /> 🔥 2x1 al que esté on fire (12 o más puntos con la mitad de tiros dentro), solo mientras esté en pista</label>
+            <label className="row tight"><input type="checkbox" checked={!!def.hotDouble} disabled={finished} onChange={(e) => setDefense({ ...def, hotDouble: e.target.checked })} /> 2x1 al que esté on fire (12 o más puntos con la mitad de tiros dentro), solo mientras esté en pista</label>
             <div className="row"><button className="sec" disabled={finished} onClick={() => setDefense({ ...def, matchups: {}, special: null, hotDouble: false })}>Todo automático</button></div>
           </section>
-          <section>
-            <h3>Defensa</h3>
-            <div className="slot"><span className="sl">Intensidad</span><Tabs<Level> small value={def.pressure} onChange={(v) => setDefense({ ...def, pressure: v })} options={PRESSURE} /></div>
-            <div className="slot"><span className="sl">Prioridad</span><Tabs<DefFocus> small value={def.focus} onChange={(v) => setDefense({ ...def, focus: v })} options={FOCUS} /></div>
-            <h4 className="aw">Sistema defensivo</h4>
-            <SystemPicker<DefSystem> value={def.system ?? 'individual'} onChange={(v) => setDefense({ ...def, system: v })} table={DEF_SYS} />
-            <p className="muted small">{DEF_HELP}</p>
-          </section>
-          <section>
-            <h3>Ataque</h3>
-            <div className="slot"><span className="sl">Ritmo</span><Tabs<Pace> small value={tac.pace ?? 'normal'} onChange={(v) => { setTac({ ...tac, pace: v }); add({ kind: 'offense', offense: tac.offense ?? 'equilibrado', pace: v } as Intervention); }} options={PACES} /></div>
-            <SystemPicker<OffSystem> value={tac.offense ?? 'equilibrado'} onChange={(v) => { setTac({ ...tac, offense: v }); add({ kind: 'offense', offense: v, pace: tac.pace ?? 'normal' } as Intervention); }} table={OFF_SYS} />
-            <h4 className="aw">Plan de tiro</h4>
-            {KIND.map(([k, label]) => (
-              <div key={k} className="slot">
-                <span className="sl">{label}</span>
-                <Tabs<Level> small value={tac.shot[k]} onChange={(v) => { const p2 = { ...tac.shot, [k]: v }; setTac({ ...tac, shot: p2 }); add({ kind: 'plan', shot: p2 } as Intervention); }} options={[['menos', 'Menos'], ['normal', 'Normal'], ['mas', 'Más']]} />
-              </div>
-            ))}
-          </section>
+          </>)}
+          {tacTab === 'mas' && (<>
+          <LivePresets clubId={info.userSide === 0 ? info.game.home_id : info.game.away_id} disabled={finished} onApply={(t) => {
+            const d: Defense = { ...def, ...t.defense, matchups: def.matchups ?? {}, special: def.special ?? null };
+            const nt: Tactics = { ...tac, ...t, defense: d };
+            setTac(nt);
+            add({ kind: 'offense', offense: nt.offense ?? 'equilibrado', pace: nt.pace ?? 'normal', auto: isOffAuto(nt) } as Intervention);
+            add({ kind: 'plan', shot: nt.shot } as Intervention);
+            add({ kind: 'defense', defense: d } as Intervention);
+            if (nt.autoTimeout) add({ kind: 'autoTimeout', ...nt.autoTimeout } as Intervention);
+          }} />
+          <LiveAdvice gameId={info.game.id} disabled={finished} extra={liveExtra} onApply={applyAdvice} />
           <section>
             <h3>Tiempos muertos automáticos</h3>
             <label className="row tight"><input type="checkbox" checked={tac.autoTimeout?.on ?? true} onChange={(e) => { const a = { on: e.target.checked, run: tac.autoTimeout?.run ?? 8 }; setTac({ ...tac, autoTimeout: a }); add({ kind: 'autoTimeout', ...a } as Intervention); }} /> Que el ayudante los pida</label>
             <div className="slot"><span className="sl">Con un parcial de</span><Tabs<string> small value={String(tac.autoTimeout?.run ?? 8)} onChange={(v) => { const a = { on: tac.autoTimeout?.on ?? true, run: Number(v) }; setTac({ ...tac, autoTimeout: a }); add({ kind: 'autoTimeout', ...a } as Intervention); }} options={[['6', '6-0'], ['8', '8-0'], ['10', '10-0'], ['12', '12-0']]} /></div>
           </section>
+          </>)}
         </>
       )}
 
@@ -1229,6 +1244,17 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
 }
 void f1;
 
+const mixText = (m: OffMix) => m.mix.filter((x) => x[1] >= 0.12).slice(0, 2).map(([k, p]) => `${OFF_SYS[k].label.toLowerCase()}${p < 1 ? ` (${Math.round(p * 100)} %)` : ''}`).join(' y ');
+function OffNow({ mix, name }: { mix: OffMix; name: (id: number) => string }) {
+  return (
+    <div className="offnow">
+      <div className="small muted">Con los cinco de ahora</div>
+      {mix.mix.map(([k, p]) => <div key={k} className="sysrow"><span>{OFF_SYS[k].label}</span><span className="track"><i style={{ width: `${Math.round(p * 100)}%` }} /></span><b>{Math.round(p * 100)} %</b></div>)}
+      {mix.mix.length > 1 && <p className="small">Por qué: {offWhy(mix.why, name)}.</p>}
+    </div>
+  );
+}
+
 /** Planes guardados en directo: un toque cambia ataque, ritmo, plan de tiro y defensa (los emparejamientos se mantienen). */
 function LivePresets({ clubId, disabled, onApply }: { clubId: number; disabled: boolean; onApply: (t: Tactics) => void }) {
   const { data } = useData<{ slot: number; name: string; tactics: Tactics }[]>('presets', { clubId }, [clubId]);
@@ -1257,7 +1283,7 @@ function MomentPanel({ title, situation, timeoutsLeft, players, onDecide, onSkip
   const [hold, setHold] = useState(false);
   return (
     <section className="moment">
-      <div className="mhead"><b>⏱️ {title}</b> <span className="small">{situation}</span><button className="link close" aria-label="Cerrar" onClick={onSkip}>✕</button></div>
+      <div className="mhead"><b>{title}</b> <span className="small">{situation}</span><button className="link close" aria-label="Cerrar" onClick={onSkip}>✕</button></div>
       <div className="row mbtns">
         <button disabled={timeoutsLeft <= 0} onClick={() => onDecide({ timeout: true, play, target, foul, hold })}>Tiempo muerto ({timeoutsLeft})</button>
         <button className="sec" onClick={() => onDecide({ assistant: true, timeout: false, play: null, target: null, foul: false, hold: false })}>Ayudante</button>

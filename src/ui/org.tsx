@@ -48,7 +48,7 @@ export function OrgPanel({ clubId }: { clubId: number }) {
           <span>Pabellón</span><b>nivel {data.arena.arena} de 5 · unas {data.seats.toLocaleString('es-ES')} plazas</b>
           <span>Palcos y servicios</span><b>nivel {data.arena.vip} de 3</b>
           <span>Afición</span><b>{fansLabel} ({Math.round(data.arena.fans)})</b>
-          <span>Ídolos de la afición</span><b>{data.idols.length ? data.idols.map((x) => `❤️ ${x.name} (${x.seasons} temp.)`).join(' · ') : <span className="muted">ninguno aún</span>}</b>
+          <span>Ídolos de la afición</span><b>{data.idols.length ? data.idols.map((x) => `${x.name} (${x.seasons} temp.)`).join(' · ') : <span className="muted">ninguno aún</span>}</b>
           {o && <><span>Demanda de entradas</span><b className={o.demand > o.capacity ? 'warn' : ''}>{Math.round((o.demand / o.capacity) * 100)} % del aforo{o.demand > o.capacity ? ' · te quedas sin entradas' : ''}</b></>}
           {o && <><span>Taquilla por partido en casa</span><b>{eur(o.gate)} <small className="muted">(entradas {o.ticket === 'alto' ? 'caras' : o.ticket === 'bajo' ? 'baratas' : 'normales'})</small></b></>}
           <span>Taquilla esta temporada</span><b>{eur(data.gate)}</b>

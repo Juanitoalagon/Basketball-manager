@@ -128,8 +128,8 @@ export function agentOffersDay(db: Db, seed: number): string[] {
       st.ids.push(c.id);
       setSetting(db, key, JSON.stringify(st));
       const need = pi.ask - Math.max(0, room);
-      addNews(db, 'agente', `📞 ${c.name} (${c.pos1}, ${x.i.age} años, ${c.ovr}, ${c.club}) acaba contrato y le interesas. Pide ~${eur(pi.ask)}/año: te faltan ${eur(need)} de margen para el año que viene.`, club, c.id, { type: 'player', id: c.id });
-      return [`📞 ${c.name} te interesa, pero te faltan ${eur(need)} de margen.`];
+      addNews(db, 'agente', `${c.name} (${c.pos1}, ${x.i.age} años, ${c.ovr}, ${c.club}) acaba contrato y le interesas. Pide ~${eur(pi.ask)}/año: te faltan ${eur(need)} de margen para el año que viene.`, club, c.id, { type: 'player', id: c.id });
+      return [`${c.name} te interesa, pero te faltan ${eur(need)} de margen.`];
     }
   }
   if (!best) {
@@ -138,18 +138,18 @@ export function agentOffersDay(db: Db, seed: number): string[] {
     const blocked = scored.length > 0 && !(st as { told?: boolean }).told;
     if (blocked) {
       (st as { told?: boolean }).told = true;
-      addNews(db, 'agente', `📞 Hay jugadores interesados, pero no te llaman: no tienes margen para el año que viene (${room >= 0 ? `solo ${eur(room)}` : `te pasas en ${eur(-room)}`}).`, club);
+      addNews(db, 'agente', `Hay jugadores interesados, pero no te llaman: no tienes margen para el año que viene (${room >= 0 ? `solo ${eur(room)}` : `te pasas en ${eur(-room)}`}).`, club);
     }
     setSetting(db, key, JSON.stringify(st));
-    return blocked ? ['📞 Los agentes no te llaman: no tienes margen para el año que viene.'] : [];
+    return blocked ? ['Los agentes no te llaman: no tienes margen para el año que viene.'] : [];
   }
   const { c, i } = best;
   st.last = u.game_day;
   st.ids.push(c.id);
   setSetting(db, key, JSON.stringify(st));
-  const text = `📞 ${c.name} (${c.pos1}, ${i.age} años, ${c.ovr}, ${c.club}) acaba contrato y le interesas: ${i.why.slice(0, 2).join(', ')}. Pide ~${eur(best.ask)}/año y te cabe.`;
+  const text = `${c.name} (${c.pos1}, ${i.age} años, ${c.ovr}, ${c.club}) acaba contrato y le interesas: ${i.why.slice(0, 2).join(', ')}. Pide ~${eur(best.ask)}/año y te cabe.`;
   addNews(db, 'agente', text, club, c.id, { type: 'player', id: c.id });
-  return [`📞 El agente de ${c.name} te lo ofrece para el año que viene.`];
+  return [`El agente de ${c.name} te lo ofrece para el año que viene.`];
 }
 
 /**
@@ -177,6 +177,6 @@ export function agentPitchDay(db: Db, seed: number): string[] {
   setSetting(db, key, JSON.stringify(st));
   const why = [pick.out === 1 ? `ha pedido el traspaso a ${pick.club}` : pick.out === 2 ? `${pick.club} lo ha puesto en la lista de transferibles` : null, pick.reasons[0], pick.styleGood.length ? `encaja con tu estilo (${pick.styleGood.slice(0, 2).join(', ').toLowerCase()})` : null].filter(Boolean);
   const cost = `${eur(pick.salary)} de sueldo${pick.fee ? ` y unos ${eur(pick.fee)} de traspaso` : ''}`;
-  addNews(db, 'agente', `📞 Te ofrecen a ${pick.name} (${pick.pos}, ${pick.age} años, ${pick.ovr}): ${why.slice(0, 2).join('; ')}. ${cost[0]!.toUpperCase()}${cost.slice(1)}; te cabe.`, club, pick.id, { type: 'player', id: pick.id });
-  return [`📞 El agente de ${pick.name} te lo ofrece ya.`];
+  addNews(db, 'agente', `Te ofrecen a ${pick.name} (${pick.pos}, ${pick.age} años, ${pick.ovr}): ${why.slice(0, 2).join('; ')}. ${cost[0]!.toUpperCase()}${cost.slice(1)}; te cabe.`, club, pick.id, { type: 'player', id: pick.id });
+  return [`El agente de ${pick.name} te lo ofrece ya.`];
 }

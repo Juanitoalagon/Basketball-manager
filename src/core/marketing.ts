@@ -25,10 +25,10 @@ export const appealMoney = (appeal: number) => (appeal > 60 ? 1000 * (appeal - 6
 export function clubMarketing(db: Db, clubId: number, season: number): { total: number; players: { id: number; name: string; appeal: number; money: number; idol: boolean }[] } {
   const country = db.rows<{ c: string }>('SELECT country AS c FROM club WHERE id = ?', [clubId])[0]?.c;
   const rows = db.rows<{ id: number; name: string; ovr: number; birth_year: number; potential_est: number; nationality: string; traits: string | null; pts: number | null; gp: number | null }>(
-    `SELECT p.id, p.name, a.ovr, p.birth_year, p.potential_est, p.nationality, p.traits, s.pts, s.gp FROM player p JOIN player_attributes a ON a.player_id = p.id AND a.season = ?
-     LEFT JOIN (SELECT player_id, SUM(pts) AS pts, SUM(gp) AS gp FROM player_season_stats WHERE season = ? GROUP BY player_id) s ON s.player_id = p.id
-     WHERE p.club_id = ? AND p.retired = 0`,
-    [season, season, clubId],
+    `SELECT p.id, p.name, a.ovr, p.birth_year, p.potential_est, p.nationality, p.traits,
+       (SELECT SUM(s.pts) FROM player_season_stats s WHERE s.player_id = p.id AND s.season = ?) AS pts, (SELECT SUM(s.gp) FROM player_season_stats s WHERE s.player_id = p.id AND s.season = ?) AS gp
+     FROM player p JOIN player_attributes a ON a.player_id = p.id AND a.season = ? WHERE p.club_id = ? AND p.retired = 0`,
+    [season, season, season, clubId],
   );
   // v0.30: los ídolos de la afición tiran más (+12).
   const idols = new Set(idolsOf(db, clubId, season).map((x) => x.id));

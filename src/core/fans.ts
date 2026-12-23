@@ -29,7 +29,10 @@ export function isIdol(db: Db, pid: number, club: number, season: number): { ido
 }
 
 export function idolsOf(db: Db, club: number, season: number): { id: number; name: string; seasons: number }[] {
-  return db.rows<{ id: number; name: string }>('SELECT id, name FROM player WHERE club_id = ? AND retired = 0', [club])
+  // v0.34: primero, de una vez, quién lleva 3 temporadas (casi nadie): se miraba jugador a jugador en cada partido.
+  return db.rows<{ id: number; name: string }>(
+    `SELECT p.id, p.name FROM player p WHERE p.club_id = ? AND p.retired = 0
+       AND (SELECT COUNT(DISTINCT s.season) FROM player_season_stats s WHERE s.player_id = p.id AND s.club_id = p.club_id) >= 3`, [club])
     .map((p) => ({ ...p, ...isIdol(db, p.id, club, season) }))
     .filter((p) => p.idol)
     .map((p) => ({ id: p.id, name: p.name, seasons: p.seasons }));
@@ -57,7 +60,7 @@ export function fansOnMove(db: Db, pid: number, from: number | null, to: number 
       if (why) addNews(db, 'club', `La afición despide con cariño a ${name}, su ídolo: ${why}.`, from, pid);
       else {
         bump(db, from, -10);
-        addNews(db, 'club', `😠 La grada no perdona la salida de ${name}, su ídolo. Afición −10.`, from, pid);
+        addNews(db, 'club', `La grada no perdona la salida de ${name}, su ídolo. Afición −10.`, from, pid);
       }
     } else if (!why && mpg >= 24 && info.seasons >= 2) {
       bump(db, from, -4);

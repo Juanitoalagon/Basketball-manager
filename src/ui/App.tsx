@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { TABLES } from '../core/schema';
 import { COMP_INFO } from '../core/names';
 import { FACE_STYLES, Face, type FaceStyle, getFaceStyle, setFaceStyle } from './Face';
 import type * as Q from '../core/queries';
@@ -7,6 +6,8 @@ import type { DayReport } from '../core/season';
 import { call, cancelLoad, setProgressListener } from '../db/client';
 import type { ImportReport, LoadProgress, LoadResult, Status } from '../db/protocol';
 import { type Nav, Loading, Tabs, setSticky, f0, notifyChange, seasonLabel, useChangeTick, useData, useSticky, Toast } from './kit';
+import { TopBar, useAdvance } from './shell';
+import { ACCENTS, applyLook, clubAccent, lookGet, setLook } from './look';
 import { GameScreen, GamesScreen, HomeScreen, LeagueScreen, PlayerScreen, SquadScreen } from './screens';
 import { PrecontractView } from './loans';
 import { SuggestionsView } from './advisor';
@@ -15,6 +16,7 @@ import { ClubHistory } from './history';
 import { FinanceScreen, PlayersScreen } from './market';
 import { LiveScreen } from './live';
 import { NationalsScreen } from './nationals';
+import { CareerBar, CareerCreate, CareerHome, CareerLife, CareerPath, CareerPlayer, useCareer, useCareerAdvance } from './mycareer';
 
 const mb = (b: number) => (b < 1024 * 1024 ? `${Math.round(b / 1024)} KB` : `${(b / 1024 / 1024).toFixed(1)} MB`);
 const fecha = (iso: string | number | null) => (iso ? new Date(iso).toLocaleString('es-ES', { dateStyle: 'short', timeStyle: 'short' }) : 'nunca');
@@ -61,18 +63,24 @@ function PackExport() {
 export const helpCompact = () => (localStorage.getItem('ui.help') ?? 'compact') === 'compact';
 export function applyHelpMode() {
   document.body.classList.toggle('compact', helpCompact());
-  const th = localStorage.getItem('ui.theme') ?? 'auto';
-  if (th === 'auto') document.documentElement.removeAttribute('data-theme');
-  else document.documentElement.setAttribute('data-theme', th);
+  applyLook();
 }
 function ThemeSettings() {
-  const [t, setT] = useState(localStorage.getItem('ui.theme') ?? 'auto');
-  const set = (v: string) => { localStorage.setItem('ui.theme', v); applyHelpMode(); setT(v); };
+  const [t, setT] = useState(lookGet('theme'));
+  const [a, setA] = useState(lookGet('accent'));
+  const { data } = useData<ReturnType<typeof Q.home>>('home', null, []);
+  const mine = clubAccent(data?.club?.colors);
   return (
     <section>
-      <h3>Tema</h3>
+      <h3>Aspecto</h3>
       <div className="segs">
-        {[['auto', 'Como el móvil'], ['dark', 'Oscuro'], ['light', 'Claro']].map(([k, l]) => <button key={k} className={t === k ? 'on' : ''} onClick={() => set(k!)}>{l}</button>)}
+        {[['dark', 'Oscuro'], ['light', 'Claro'], ['auto', 'Como el móvil']].map(([k, l]) => <button key={k} className={t === k ? 'on' : ''} aria-pressed={t === k} onClick={() => { setLook('theme', k!); setT(k!); }}>{l}</button>)}
+      </div>
+      <h4>Color de los botones</h4>
+      <div className="accs">
+        {[...(mine ? [{ key: 'club', label: 'El de tu club', hex: mine }] : []), ...ACCENTS].map((x) => (
+          <button key={x.key} className={a === x.key ? 'on' : ''} aria-pressed={a === x.key} onClick={() => { setLook('accent', x.key); setA(x.key); }}><i style={{ background: x.hex }} />{x.label}</button>
+        ))}
       </div>
     </section>
   );
@@ -114,8 +122,11 @@ function FaceSettings() {
 }
 
 /** v0.13: iconos de la barra inferior (dibujados, no letras sueltas). */
-function NavIcon({ k }: { k: TabKey }) {
-  const d: Record<TabKey, string> = {
+function NavIcon({ k }: { k: TabKey | 'me' | 'path' | 'life' }) {
+  const d: Record<TabKey | 'me' | 'path' | 'life', string> = {
+    me: 'M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4.5 21c0-4.2 3.3-7 7.5-7s7.5 2.8 7.5 7',
+    path: 'M4 20h16M6 20v-5h4v5M10 20v-9h4v9M14 20V6h4v14',
+    life: 'M4 8h16v11H4zM9 8V5h6v3M4 13h16',
     home: 'M4 11.5 12 5l8 6.5V20a1 1 0 0 1-1 1h-4.5v-6h-5v6H5a1 1 0 0 1-1-1z',
     squad: 'M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zm7 0a2.5 2.5 0 1 0 0-5M3.5 20c0-3.3 2.5-5.5 5.5-5.5s5.5 2.2 5.5 5.5M15.5 14.6c2.6.2 4.5 2.3 4.5 5.4',
     market: 'M10.5 17a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13zM15.5 15.5 21 21',
@@ -252,6 +263,10 @@ export function App() {
     },
   };
 
+  const adv = useAdvance(setLog, () => void refresh());
+  const cu = st?.universe;
+  const career = useCareer(!!st?.career && st.career !== 'crear', cu ? `${cu.id}.${cu.game_season}.${cu.game_day}.${cu.phase}.${st?.career}` : '');
+  const cadv = useCareerAdvance(() => void refresh());
   if (!st) {
     return (
       <main>
@@ -262,7 +277,8 @@ export function App() {
   }
   const u = st.universe;
   if (!u) return <NewGame onDone={(s) => setSt(s)} hasGame={false} />;
-  if (!u.user_club_id) return <ChooseClub onDone={(s) => { setSt(s); setTab('home'); }} />;
+  if (st.career === 'crear') return <CareerCreate onDone={() => { setStack([]); setTab('home'); window.scrollTo(0, 0); void refresh(); }} />;
+  if (!u.user_club_id && !st.career) return <ChooseClub onDone={(s) => { setSt(s); setTab('home'); }} />;
 
   const top = stack[stack.length - 1];
   // Tras importar, restaurar o empezar de nuevo: el resumen de la última simulación ya no vale.
@@ -270,25 +286,59 @@ export function App() {
     setLog(null);
     void refresh();
   };
+  // v0.34: «Mi jugador»: mismas pantallas de ligas, fichas y partidos, con portada y pestañas propias.
+  if (st.career) {
+    const v = career.v;
+    if (!v) return <main><Loading /></main>;
+    const go = (k: TabKey) => { if (stack.length) history.go(-stack.length); setStack([]); setTab(k); window.scrollTo(0, 0); };
+    const redo = () => { career.reload(); void refresh(); };
+    const mine = v.club && v.place.kind !== 'cantera' ? v.club.id : 0;
+    return (
+      <>
+        {!top && <CareerBar v={v} adv={cadv} onHome={() => go('home')} />}
+        <main>
+          {top?.kind === 'player' ? <PlayerScreen id={top.id} nav={nav} myClub={mine} viewer onChanged={() => void refresh()} /> :
+           top?.kind === 'game' ? <GameScreen id={top.id} nav={nav} /> :
+           top?.kind === 'club' ? <SquadScreen clubId={top.id} nav={nav} isMine={false} onBack={nav.back} /> : null}
+          <div key={`base${baseKey}`} style={top ? { display: 'none' } : undefined}>
+            {tab === 'home' ? <CareerHome v={v} adv={cadv} nav={nav} reload={redo} /> :
+             tab === 'squad' ? <CareerPlayer v={v} nav={nav} reload={redo} /> :
+             tab === 'market' ? <CareerPath v={v} nav={nav} reload={redo} /> :
+             tab === 'comp' ? <CompScreen nav={nav} myClub={mine} /> :
+             <CareerLife v={v} reload={redo} data={<DataScreen st={st} setSt={setSt} onChanged={changed} />} />}
+          </div>
+        </main>
+        <nav className="bottom">
+          {([['home', 'Inicio', 'home'], ['squad', 'Jugador', 'me'], ['market', 'Carrera', 'path'], ['comp', 'Ligas', 'comp'], ['club', 'Vida', 'life']] as [TabKey, string, TabKey | 'me' | 'path' | 'life'][]).map(([k, label, ic]) => (
+            <button key={k} className={tab === k && !top ? 'on' : ''} onClick={() => go(k)}><NavIcon k={ic} />{label}</button>
+          ))}
+        </nav>
+      </>
+    );
+  }
+  const myClubId = u.user_club_id!;
+  const goTab = (k: TabKey) => { if (stack.length) history.go(-stack.length); setStack([]); setTab(k); window.scrollTo(0, 0); };
+  const day = `${u.id}.${u.game_season}.${u.game_day}.${u.phase}`;
   return (
     <>
+      {!top && <TopBar adv={adv} nav={nav} home={tab === 'home'} onHome={() => goTab('home')} day={day} />}
       <main>
         {top?.kind === 'live' ? <LiveScreen nav={nav} onDone={(gid) => { setStack((s) => [...s.slice(0, -1), { kind: 'game', id: gid }]); setLog(null); void refresh(); }} /> :
-         top?.kind === 'player' ? <PlayerScreen id={top.id} nav={nav} myClub={u.user_club_id} onChanged={() => void refresh()} /> :
+         top?.kind === 'player' ? <PlayerScreen id={top.id} nav={nav} myClub={myClubId} onChanged={() => void refresh()} /> :
          top?.kind === 'game' ? <GameScreen id={top.id} nav={nav} /> :
-         top?.kind === 'club' ? <SquadScreen clubId={top.id} nav={nav} isMine={top.id === u.user_club_id} onBack={nav.back} /> : null}
+         top?.kind === 'club' ? <SquadScreen clubId={top.id} nav={nav} isMine={top.id === myClubId} onBack={nav.back} /> : null}
         <div key={`base${baseKey}`} style={top ? { display: 'none' } : undefined}>
-         {tab === 'home' ? <HomeScreen nav={nav} onChanged={() => void refresh()} log={log} setLog={setLog} /> :
-         tab === 'squad' ? <SquadScreen clubId={u.user_club_id} nav={nav} isMine /> :
-         tab === 'market' ? <MarketScreen nav={nav} myClub={u.user_club_id} /> :
-         tab === 'comp' ? <CompScreen nav={nav} myClub={u.user_club_id} /> :
-         <ClubScreen nav={nav} myClub={u.user_club_id} data={<DataScreen st={st} setSt={setSt} onChanged={changed} />} />}
+         {tab === 'home' ? <HomeScreen nav={nav} adv={adv} log={log} day={day} /> :
+         tab === 'squad' ? <SquadScreen clubId={myClubId} nav={nav} isMine /> :
+         tab === 'market' ? <MarketScreen nav={nav} myClub={myClubId} /> :
+         tab === 'comp' ? <CompScreen nav={nav} myClub={myClubId} /> :
+         <ClubScreen nav={nav} myClub={myClubId} data={<DataScreen st={st} setSt={setSt} onChanged={changed} />} />}
         </div>
       </main>
       <Celebration stamp={`${u.game_season}.${u.game_day}.${tick}`} />
       <nav className="bottom">
-        {([['home', 'Inicio'], ['squad', 'Equipo'], ['market', 'Mercado'], ['comp', 'Competición'], ['club', 'Club']] as [TabKey, string][]).map(([k, label]) => (
-          <button key={k} className={tab === k && !top ? 'on' : ''} onClick={() => { if (stack.length) history.go(-stack.length); setStack([]); setTab(k); window.scrollTo(0, 0); }}>
+        {([['home', 'Inicio'], ['squad', 'Equipo'], ['market', 'Mercado'], ['comp', 'Ligas'], ['club', 'Club']] as [TabKey, string][]).map(([k, label]) => (
+          <button key={k} className={tab === k && !top ? 'on' : ''} onClick={() => goTab(k)}>
             <NavIcon k={k} />
             {label}
           </button>
@@ -308,7 +358,7 @@ function Celebration({ stamp }: { stamp: string }) {
     <div className="celebrate" onClick={() => void close()}>
       <div className="confetti" aria-hidden="true">{Array.from({ length: 28 }, (_, i) => <i key={i} style={{ left: `${(i * 37) % 100}%`, animationDelay: `${(i % 7) * 0.25}s`, background: ['#e8b04a', '#5bd07a', '#4a9be8', '#e2675a', '#fff'][i % 5] }} />)}</div>
       <div className="celebrate-card">
-        <div className="cup">🏆</div>
+        <div className="cup" aria-hidden="true"><svg viewBox="0 0 24 24" width="56" height="56" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round"><path d="M7 3h10v6a5 5 0 0 1-10 0zM7 5H4v2a3 3 0 0 0 3 3M17 5h3v2a3 3 0 0 1-3 3M12 14v4M8 21h8M9 18h6v3H9z" /></svg></div>
         <h2>¡Campeones!</h2>
         <p><b>{t.club}</b> gana {COMP_INFO[t.competition_id]?.name ?? 'el título'} {seasonLabel(t.season)}.</p>
         {data.length > 1 && <p className="muted small">Y {data.length - 1} {data.length - 1 === 1 ? 'título más' : 'títulos más'} por celebrar.</p>}
@@ -322,6 +372,8 @@ interface RealPreview { teams: { name: string; code: string | null; players: num
 
 function NewGame({ onDone, hasGame }: { onDone: (s: Status) => void; hasGame: boolean }) {
   const [name, setName] = useState('Mi carrera');
+  const [mode, setMode] = useState<'manager' | 'jugador'>('manager');
+  const [from, setFrom] = useState<'nuevo' | 'actual'>('nuevo');
   const [kind, setKind] = useState<'acb' | 'real' | 'gen'>('acb');
   const [pack, setPack] = useState<{ name: string; data: unknown; clubs: number; players: number } | null>(null);
   const packRef = useRef<HTMLInputElement>(null);
@@ -363,6 +415,7 @@ function NewGame({ onDone, hasGame }: { onDone: (s: Status) => void; hasGame: bo
     setErr(null);
     try {
       const seed = Math.floor(Math.random() * 2 ** 31);
+      if (mode === 'jugador') { onDone(await call<Status>('careerNew', { name: name.trim(), seed, from: hasGame ? from : 'nuevo' })); return; }
       onDone(await call<Status>(kind === 'real' ? 'createReal' : 'newGame', { name: name.trim(), seed, fileName, pack: kind === 'acb' ? (pack?.data ?? 'builtin') : null }));
     } catch (e) {
       setErr((e as Error).message);
@@ -375,11 +428,21 @@ function NewGame({ onDone, hasGame }: { onDone: (s: Status) => void; hasGame: bo
       <h1>Basketball Manager Advanced</h1>
       <section>
         <h2>Nueva partida</h2>
+        <div className="opts modes">
+          <button className={mode === 'manager' ? 'on' : ''} aria-pressed={mode === 'manager'} onClick={() => setMode('manager')}>Mánager<small>Diriges un club: fichajes, táctica, dinero y partidos en directo</small></button>
+          <button className={mode === 'jugador' ? 'on' : ''} aria-pressed={mode === 'jugador'} onClick={() => { setMode('jugador'); if (name === 'Mi carrera') setName('Mi jugador'); }}>Mi jugador<small>Creas un chaval de 16 o 17 años y llevas su carrera: dónde juega, qué mejora y en qué gasta</small></button>
+        </div>
         <label>
           Nombre de la partida
           <input type="text" value={name} maxLength={40} onChange={(e) => setName(e.target.value)} />
         </label>
-        <Tabs<'acb' | 'real' | 'gen'> value={kind} onChange={setKind} options={[['acb', 'Mundo real 2026-27'], ['gen', 'Universo inventado'], ['real', 'SuperManagerLab']]} />
+        {mode === 'jugador' && hasGame && (
+          <div className="opts">
+            <button className={from === 'nuevo' ? 'on' : ''} aria-pressed={from === 'nuevo'} onClick={() => setFrom('nuevo')}>Mundo real 2026-27<small>Empieza de cero con las plantillas reales</small></button>
+            <button className={from === 'actual' ? 'on' : ''} aria-pressed={from === 'actual'} onClick={() => setFrom('actual')}>Copia de tu mundo actual<small>Tus equipos y jugadores tal como están; tu club lo lleva la IA. Tu partida de mánager no se toca</small></button>
+          </div>
+        )}
+        {mode === 'jugador' ? <p className="muted">No juegas los partidos: se simulan con el mismo motor y ves tu línea, tu nota y lo que cambia. Tú decides todo lo demás.</p> : <><Tabs<'acb' | 'real' | 'gen'> value={kind} onChange={setKind} options={[['acb', 'Mundo real 2026-27'], ['gen', 'Universo inventado'], ['real', 'SuperManagerLab']]} />
         {kind === 'acb' ? (
           <>
             <p className="muted">
@@ -421,10 +484,11 @@ function NewGame({ onDone, hasGame }: { onDone: (s: Status) => void; hasGame: bo
             )}
           </>
         )}
-        {hasGame && <p className="warn">Sustituirá a la partida actual (se guarda una copia interna antes).</p>}
+        </>}
+        {hasGame && <p className="muted small">La partida en juego se guarda en su ranura: puedes volver a ella desde «Partida y ajustes».</p>}
         {err && <p className="error">{err}</p>}
         <div className="row">
-          <button disabled={busy || !name.trim() || (kind === 'real' && !preview)} onClick={() => void create()}>
+          <button disabled={busy || !name.trim() || (mode === 'manager' && kind === 'real' && !preview)} onClick={() => void create()}>
             {busy ? 'Un momento…' : 'Crear partida'}
           </button>
         </div>
@@ -440,7 +504,7 @@ function OwnClubForm({ onDone }: { onDone: (s: Status) => void }) {
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const { data: slot } = useData<{ id: number; name: string; level: number } | null>('ownClubSlot', { league: f.league }, [f.league]);
-  if (!open) return <p><button className="secondary" onClick={() => setOpen(true)}>🏗️ Crear tu propio club desde cero</button></p>;
+  if (!open) return <p><button className="secondary" onClick={() => setOpen(true)}>Crear tu propio club desde cero</button></p>;
   const up = (p: Partial<typeof f>) => setF((x) => ({ ...x, ...p }));
   const go = async () => {
     setBusy(true); setErr(null);
@@ -712,7 +776,7 @@ function DataScreen({ st, setSt, onChanged }: { st: Status; setSt: (s: Status) =
         <h3>Inspector de la base de datos</h3>
         <div className="row">
           <select value={table} disabled={!!busy} onChange={(e) => void ver(e.target.value)} aria-label="Tabla">
-            {TABLES.map((t) => (<option key={t} value={t}>{t} ({num(st.counts[t] ?? 0)})</option>))}
+            {Object.keys(st.counts).map((t) => (<option key={t} value={t}>{t} ({num(st.counts[t] ?? 0)})</option>))}
           </select>
           <button className="sec" disabled={!!busy} onClick={() => void ver(table)}>Ver 50 filas</button>
         </div>

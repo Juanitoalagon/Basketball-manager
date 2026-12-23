@@ -12,6 +12,14 @@ export const mins = (sec: number, gp = 1) => (gp > 0 ? f1(sec / 60 / gp) : '—'
 export const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.max(0, s % 60)).padStart(2, '0')}`;
 export const signed = (x: number) => (x > 0 ? `+${f0(x)}` : f0(x));
 export { shortName, surnameOf } from './shortname';
+/** v0.33: rating ofensivo, defensivo y neto con el jugador en pista (por 100 posesiones), para las tablas de avanzadas. */
+type Rtg = { onOrtg?: number | null; onDrtg?: number | null; onNet?: number | null; sec?: number } | null | undefined;
+const signed1 = (x: number) => (x > 0 ? `+${f1(x)}` : f1(x));
+export const RTG_COLS: { key: string; label: string; title: string; get: (l: Rtg) => number | null; show: (l: Rtg) => string }[] = [
+  { key: 'ortg', label: 'ORtg', title: 'Rating ofensivo: puntos de su equipo por 100 posesiones con él en pista', get: (l) => l?.onOrtg ?? null, show: (l) => f1(l?.onOrtg) },
+  { key: 'drtg', label: 'DRtg', title: 'Rating defensivo: puntos que recibe su equipo por 100 posesiones con él en pista (menos es mejor)', get: (l) => l?.onDrtg ?? null, show: (l) => f1(l?.onDrtg) },
+  { key: 'net', label: 'Net', title: 'Net rating: la diferencia entre los dos', get: (l) => l?.onNet ?? null, show: (l) => (l?.onNet === null || l?.onNet === undefined ? '—' : signed1(l.onNet)) },
+];
 /** Orden natural de las posiciones al ordenar tablas: PG, SG, SF, PF, C. */
 export const POS_ORDER: Record<string, number> = { PG: 1, SG: 2, SF: 3, PF: 4, C: 5 };
 export const posSort = (pos1: string, pos2?: string | null) => (POS_ORDER[pos1] ?? 9) + (pos2 ? (POS_ORDER[pos2] ?? 0) / 10 : 0);
@@ -256,6 +264,8 @@ export function Toast({ text, ok = true }: { text: string | null | undefined; ok
   return <div className={`toast ${ok ? 'ok' : 'error'}`} role="status" onClick={() => setHidden(text)}>{text}</div>;
 }
 
+/** v0.33: los avisos guardados llevan un icono delante; aquí se muestran solo con su texto. */
+export const plain = (t: string) => t.replace(/^(?:[\p{Extended_Pictographic}\p{Emoji_Modifier}\p{Regional_Indicator}←-⇿\uFE0F\u200D]+\s*)+/u, '');
 /** v0.16: texto con los nombres de clubes y jugadores tocables (van a su plantilla o a su ficha). */
 export type Ent = { start: number; end: number; kind: 'club' | 'player'; id: number };
 export function useEntities(texts: string[]): Ent[][] | null {
@@ -274,3 +284,13 @@ export function Linked({ text, ents, nav }: { text: string; ents: Ent[] | null |
   if (at < text.length) out.push(text.slice(at));
   return <>{out}</>;
 }
+
+/** v0.33: nota de un partido o de la temporada (1-10) con color. */
+type GradeV = { total: number; off: number; def: number; team: number } | null | undefined;
+export const gradeTitle = (g: GradeV) => (g ? `Ataque ${f1(g.off)} · defensa ${f1(g.def)} · con él en pista ${f1(g.team)}` : 'Sin nota: menos de 5 minutos');
+export function GradeTag({ g }: { g: GradeV }) {
+  if (!g) return <span className="muted" title={gradeTitle(g)}>—</span>;
+  const c = g.total >= 7.5 ? 'o4' : g.total >= 6.5 ? 'o3' : g.total >= 5.5 ? 'o2' : g.total >= 4.5 ? 'o1' : 'low';
+  return <b className={`ovr grade ${c}`} title={gradeTitle(g)}>{f1(g.total)}</b>;
+}
+export const GRADE_HELP = 'NOTA (1-10): junta ataque, defensa y cómo va el equipo con él en pista, según sus minutos y su puesto. 6 es un partido normal; 7,5 o más, muy bueno; menos de 4,5, malo. Hace falta jugar 5 minutos.';

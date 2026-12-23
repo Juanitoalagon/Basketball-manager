@@ -1,7 +1,7 @@
 /** Decisiones del entrenador sobre jugadores concretos: tendencias y posición. */
 import { ATTR_KEYS, type Attrs, POSITIONS, type Pos, overall } from './attributes';
 import { TEND_KEYS, type TendKey, actionSystemBoost, naturalTendencies } from './engine';
-import { type Db, bumpRevision, transaction } from './schema';
+import { type Db, bumpRevision, myId, transaction } from './schema';
 import { getUniverse, loadTeam } from './season';
 import { ACTION_KEYS, type ActionKey, actionFit, autoActions, resolveActions } from './actions';
 
@@ -20,20 +20,23 @@ function attrsOf(db: Db, id: number, season: number): { attrs: Attrs; height: nu
   };
 }
 
+/** Los de tu club; o, en «Mi jugador», él mismo. */
+const owns = (db: Db, id: number, club: number | null, user: number | null) => (user === null ? id === myId(db) : club !== null && club === user);
+
 export function playerTendencies(db: Db, id: number) {
   const u = getUniverse(db)!;
   const p = attrsOf(db, id, u.game_season);
   const natural = naturalTendencies(p.attrs, p.height);
   const override: Partial<Record<TendKey, number>> = {};
   for (const t of db.rows<{ key: TendKey; value: number }>('SELECT key, value FROM player_tendency WHERE player_id = ?', [id])) override[t.key] = t.value;
-  return { natural, override, editable: p.club_id !== null && p.club_id === u.user_club_id };
+  return { natural, override, editable: owns(db, id, p.club_id, u.user_club_id) };
 }
 
 /** Guarda las tendencias de un jugador propio. Un valor igual al natural (o null) quita el ajuste. */
 export function setTendencies(db: Db, id: number, values: Partial<Record<TendKey, number | null>>) {
   const u = getUniverse(db)!;
   const p = attrsOf(db, id, u.game_season);
-  if (p.club_id !== u.user_club_id) throw new Error('Solo puedes ajustar a jugadores de tu equipo.');
+  if (!owns(db, id, p.club_id, u.user_club_id)) throw new Error('Solo puedes ajustar a jugadores de tu equipo.');
   const natural = naturalTendencies(p.attrs, p.height);
   transaction(db, () => {
     for (const k of TEND_KEYS) {
@@ -75,14 +78,14 @@ export function playerActions(db: Db, id: number) {
     'SELECT action, SUM(uses) AS uses, SUM(pts) AS pts FROM player_action_stats WHERE player_id = ? AND season = ? GROUP BY action ORDER BY uses DESC',
     [id, u.game_season],
   );
-  return { fit, auto: autoActions(fit, p.pos1), chosen, effective: resolveActions(chosen, fit, p.pos1), stats, mine: p.club_id === u.user_club_id };
+  return { fit, auto: autoActions(fit, p.pos1), chosen, effective: resolveActions(chosen, fit, p.pos1), stats, mine: owns(db, id, p.club_id, u.user_club_id) };
 }
 
 /** Guarda las acciones de un jugador propio (null = automática). */
 export function setActions(db: Db, id: number, acts: (ActionKey | null)[]) {
   const u = getUniverse(db)!;
   const p = attrsOf(db, id, u.game_season);
-  if (p.club_id !== u.user_club_id) throw new Error('Solo puedes cambiar las acciones de jugadores de tu equipo.');
+  if (!owns(db, id, p.club_id, u.user_club_id)) throw new Error('Solo puedes cambiar las acciones de jugadores de tu equipo.');
   const clean = [0, 1, 2].map((i) => (acts[i] && ACTION_KEYS.includes(acts[i]!) ? acts[i]! : null));
   transaction(db, () => {
     if (clean.every((x) => x === null)) db.exec('DELETE FROM player_actions WHERE player_id = ?', [id]);

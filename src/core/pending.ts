@@ -7,6 +7,7 @@ import { type Db, getSetting } from './schema';
 import { getUniverse } from './season';
 import { incomingOffers, windowState, MARKET_DEADLINE } from './transfers';
 import { leagueRoundPlayed } from './calendar';
+import { eur, moneyPlan, wageGap } from './market';
 import { ncaaOffers, YOUTH_LEAVE_AGE } from './academy';
 import { euroChoiceInfo } from './europe';
 
@@ -32,6 +33,13 @@ export function pending(db: Db, clubId: number): PendingItem[] {
   if (exp.length) out.push({ key: 'ct', icon: '📝', text: `${exp.length} ${exp.length === 1 ? 'contrato acaba' : 'contratos acaban'} esta temporada: ${exp.slice(0, 3).map((x) => x.name.split(' ').slice(-1)[0]).join(', ')}${exp.length > 3 ? '…' : ''}`, when: 'renueva o se irán en verano', urgent: u.phase === 'fin' || u.phase === 'playoffs', go: { type: 'tab', tab: 'squad' } });
   for (const p of db.rows<{ id: number; name: string; wants_out: number; morale: number }>('SELECT id, name, wants_out, morale FROM player WHERE club_id = ? AND retired = 0 AND (wants_out = 1 OR morale < 35) ORDER BY morale', [clubId])) {
     out.push({ key: `mo${p.id}`, icon: p.wants_out ? '😠' : '😟', text: p.wants_out ? `${p.name} ha pedido salir` : `${p.name} está muy descontento (moral ${p.morale})`, when: 'habla con él en su ficha', urgent: !!p.wants_out, go: { type: 'player', id: p.id } });
+  }
+  // v0.33: dinero para sueldos, esta temporada y la que viene.
+  const gap = wageGap(db, clubId);
+  if (gap > 0) out.push({ key: 'gap', icon: '💸', text: `Faltan ${eur(gap)} para pagar los sueldos`, when: 'vende o baja la masa salarial', urgent: true, go: { type: 'tab', tab: 'finance' } });
+  else {
+    const nx = moneyPlan(db, clubId)[1];
+    if (nx && nx.cashEnd < 0) out.push({ key: 'gap1', icon: '💸', text: `Con lo firmado, el año que viene faltarían ${eur(-nx.cashEnd)} para sueldos`, when: 'tienes hasta entonces para vender', urgent: false, go: { type: 'tab', tab: 'finance' } });
   }
   const w = windowState(db);
   if (w.name === 'temporada') {

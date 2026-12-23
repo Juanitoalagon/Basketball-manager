@@ -1,7 +1,7 @@
 /** Resumen de fin de temporada (v0.9): una sola pantalla con todo lo importante del año. */
 import type * as S from '../core/summary';
 import { eur } from './market';
-import { Loading, type Nav, f1, seasonLabel, shortName, useData } from './kit';
+import { Loading, type Nav, f1, plain, seasonLabel, shortName, useData } from './kit';
 
 type Summary = ReturnType<typeof S.seasonSummary>;
 
@@ -15,13 +15,13 @@ export function SeasonSummary({ nav, season }: { nav: Nav; season?: number }) {
       <h3>Resumen de la temporada {seasonLabel(data.season)}</h3>
       <div className="sumhead">
         <div><small>{data.league}</small><b>{data.pos}º de {data.teams}</b><span className="muted">{data.w}-{data.l}</span></div>
-        <div><small>Títulos</small><b>{data.titles.length ? `🏆 ${data.titles.length}` : '—'}</b><span className="muted">{data.titles.join(', ') || 'ninguno'}</span></div>
+        <div><small>Títulos</small><b>{data.titles.length ? String(data.titles.length) : '—'}</b><span className="muted">{data.titles.join(', ') || 'ninguno'}</span></div>
       </div>
       {data.promoted && <p className="good"><b>⬆️ ¡Ascenso a la Liga ACB!</b></p>}
       {data.relegated && <p className="bad"><b>⬇️ Descenso a la Primera FEB.</b></p>}
       {data.runs.length > 0 && (
         <ul className="plain sumlist">
-          {data.runs.map((r) => <li key={r.comp}><span>{r.comp}</span><b>{r.result}</b>{r.champion && !r.result.startsWith('🏆') && <small className="muted">campeón: {r.champion}</small>}</li>)}
+          {data.runs.map((r) => <li key={r.comp}><span>{r.comp}</span><b>{plain(r.result)}</b>{r.champion && !r.result.includes('Campeón') && <small className="muted">campeón: {r.champion}</small>}</li>)}
         </ul>
       )}
 

@@ -8,6 +8,7 @@
  *  - Copa del Rey: los 8 primeros de la ACB al acabar la jornada 17; cuartos el día 18, semifinales el 19 y final el 20.
  *  - Playoffs ACB: desde el día 35.
  */
+import { tidyLight } from './tidy';
 import { ACADEMY_LABEL, academyCost, applyLocalFormation, assignAcademies, ncaaOffers, ncaaSchools, newYouth, saveNcaaOffers, sendToNcaa, YOUTH_LEAVE_AGE } from './academy';
 import { type StyleKey, STYLE_ATTRS, clubStyleAttrs } from './style';
 import type { Tactics } from './engine';
@@ -17,12 +18,13 @@ import { CLUB_COLORS, COMP_INFO, CUPO_RULES, FOREIGN_CLUBS, type Cupo, cupoOf, m
 import { Rng, mixSeed } from './rng';
 import { type Db, bumpRevision, getSetting, setSetting, transaction, cashReason } from './schema';
 import { COMP, getUniverse, insertPlayer, refreshAiTactics, freeNumber, roundRobin, scheduleKnockout, standings, type StandingRow } from './season';
-import { MIN_SALARY, rookieSalaryOf, addFreeAgents, addNews, askSalary, payroll, type MarketResult } from './market';
+import { faWaitFactor, MIN_SALARY, rookieSalaryOf, addFreeAgents, addNews, askSalary, payroll, type MarketResult } from './market';
 import { aiMarketDay, windowState } from './transfers';
 import { agentOffersDay, agentPitchDay } from './agents';
 import { aiLoans, assistantReport, updateChemistry } from './club';
 import { euroV3, nextKoDay, seasonCalendar } from './calendar';
 import { BCL_P1_ROUNDS, afterDayEuroV3, phase2Groups, scheduleEuropeV3, tableOf } from './europe';
+import { freeAgencyRound, poachRound } from './freeagency';
 import { NCAA, gleagueMoves, setupLeagues } from './leagues';
 import { copaHost } from './cups';
 
@@ -54,6 +56,15 @@ export function cupoAllowsIn(db: Db, clubId: number, nationality: string): strin
   if (cupoOf(nationality) === 'EXT' && clubId !== user && c.EXT >= CUPO_RULES.maxExt + (big ? 3 : 1)) return 'Ya tiene suficientes extracomunitarios.';
   return null;
 }
+const nationalKid = (db: Db, clubId: number, season: number) => db.rows<{ id: number; nationality: string }>(
+  'SELECT p.id, p.nationality FROM player p JOIN player_attributes a ON a.player_id = p.id AND a.season = ? WHERE p.youth = ? AND p.club_id IS NULL AND p.retired = 0 AND ? - p.birth_year >= 17 ORDER BY a.ovr DESC',
+  [season, clubId, season]).find((x) => cupoOf(x.nationality) === 'NAC')?.id ?? null;
+/** v0.33: ¿podría reponer a un nacional (canterano o agente libre)? */
+export function canRefillNationals(db: Db, clubId: number): boolean {
+  const u = getUniverse(db)!;
+  if (nationalKid(db, clubId, u.game_season)) return true;
+  return db.rows<{ nationality: string }>('SELECT nationality FROM player WHERE club_id IS NULL AND retired = 0 AND youth = 0').some((x) => cupoOf(x.nationality) === 'NAC');
+}
 /**
  * v0.19: un club de la IA que se queda por debajo del mínimo de nacionales (por vender o ceder a uno) ficha enseguida
  * al mejor nacional libre que pueda pagar. Así puede vender nacionales como en la realidad (el mínimo es para jugar).
@@ -62,6 +73,9 @@ export function aiRefillNationals(db: Db, clubId: number): string | null {
   const u = getUniverse(db)!;
   if (clubId === u.user_club_id || !isSpanishClub(db, clubId)) return null;
   if (cupoCounts(db, clubId).NAC >= CUPO_RULES.minNac) return null;
+  // v0.33: primero, el mejor canterano nacional de 17 años o más.
+  const kid = nationalKid(db, clubId, u.game_season);
+  if (kid) { const r = promoteYouth(db, kid, clubId); if (r.ok) return r.message; }
   const msg = aiSignFreeAgent(db, clubId, u.game_season, u.game_season + 1, new Rng(mixSeed(u.seed, clubId * 31 + u.game_day)), true);
   if (msg) addNews(db, 'fichaje', msg, clubId);
   return msg;
@@ -297,15 +311,18 @@ function freeAgentsByOvr(db: Db, season: number) {
 /** Fichajes de urgencia: un club con menos de 10 jugadores sanos ficha al mejor agente libre que pueda pagar y le quepa en el cupo. */
 export function aiSignFreeAgent(db: Db, clubId: number, season: number, until: number, rng: Rng, onlyNac = false): string | null {
   const c = db.rows<{ name: string; budget: number }>('SELECT name, budget FROM club WHERE id = ?', [clubId])[0]!;
-  const room = c.budget - payroll(db, clubId);
+  // v0.34: con menos de 11 jugadores siempre puede pagar un sueldo modesto (había clubes con 9 toda la temporada).
+  const size = db.rows<{ n: number }>('SELECT COUNT(*) AS n FROM player WHERE club_id = ? AND retired = 0', [clubId])[0]!.n;
+  const room = Math.max(size < 11 ? 250_000 : 0, c.budget - payroll(db, clubId));
   const needs = positionNeeds(db, clubId);
+  const wait = faWaitFactor(db, season);
   const ok = (f: ReturnType<typeof freeAgentsByOvr>[number]) =>
-    askSalary({ ovr: f.ovr, age: season - f.birth_year, potential_est: f.potential_est, morale: f.morale }) <= Math.max(room, MIN_SALARY) && !cupoAllowsIn(db, clubId, f.nationality) && (!onlyNac || cupoOf(f.nationality) === 'NAC');
+    askSalary({ ovr: f.ovr, age: season - f.birth_year, potential_est: f.potential_est, morale: f.morale }) * wait <= Math.max(room, MIN_SALARY) && !cupoAllowsIn(db, clubId, f.nationality) && (!onlyNac || cupoOf(f.nationality) === 'NAC');
   const fas = freeAgentsByOvr(db, season);
   // Primero, alguien del puesto que falta.
   const fa = (needs.length ? fas.find((f) => ok(f) && needs.includes(f.pos1)) : undefined) ?? fas.find(ok);
   if (!fa) return null;
-  const ask = askSalary({ ovr: fa.ovr, age: season - fa.birth_year, potential_est: fa.potential_est, morale: fa.morale });
+  const ask = Math.round((askSalary({ ovr: fa.ovr, age: season - fa.birth_year, potential_est: fa.potential_est, morale: fa.morale }) * wait) / 5_000) * 5_000;
   const nums = new Set(db.rows<{ number: number }>('SELECT number FROM player WHERE club_id = ? AND number IS NOT NULL', [clubId]).map((x) => x.number));
   db.exec('UPDATE player SET club_id = ?, number = ? WHERE id = ?', [clubId, freeNumber(rng, nums), fa.id]);
   db.exec('INSERT OR REPLACE INTO contract (player_id, club_id, salary, until) VALUES (?,?,?,?)', [fa.id, clubId, Math.min(ask, Math.max(room, MIN_SALARY)), until]);
@@ -319,19 +336,25 @@ export function aiInSeason(db: Db, season: number, seed: number) {
   for (const c of db.rows<{ id: number }>(`SELECT id FROM club WHERE id IS NOT ? AND competition_id IS NOT ${NCAA}`, [u.user_club_id])) {
     const healthy = db.rows<{ n: number }>('SELECT COUNT(*) AS n FROM player WHERE club_id = ? AND retired = 0 AND injury_games = 0', [c.id])[0]!.n;
     const total = db.rows<{ n: number }>('SELECT COUNT(*) AS n FROM player WHERE club_id = ? AND retired = 0', [c.id])[0]!.n;
-    if ((healthy < 10 || positionNeeds(db, c.id).length > 0) && total < 16) {
+    if ((healthy < 10 || total < 11 || positionNeeds(db, c.id).length > 0) && total < 16) {
       const msg = aiSignFreeAgent(db, c.id, season, season, rng);
       if (msg) addNews(db, 'fichaje', msg, c.id);
     }
   }
+  // v0.33: los agentes libres con nivel para ser de los 8 mejores de un club encuentran equipo (unos pocos por semana).
+  freeAgencyRound(db, season, u.user_club_id, rng, { max: 4, minOvr: 74 });
   // v0.26: las franquicias NBA suben y bajan jugadores de su equipo de G League.
   gleagueMoves(db, season, u.user_club_id);
   // v0.26: la IA también cede a sus jóvenes sin minutos (con el mercado abierto).
-  if (windowState(db).open) aiLoans(db, rng, u.user_club_id);
+  if (windowState(db).open) {
+    aiLoans(db, rng, u.user_club_id);
+    poachRound(db, season, u.user_club_id, rng, 1);
+  }
   // v0.25: siempre hay jugadores sin equipo (de ligas menores, que vuelven de lesión…): la bolsa no baja de 30.
   // Antes, a mitad de temporada quedaban uno o dos agentes libres porque la IA los fichaba a todos.
   const left = db.rows<{ n: number }>('SELECT COUNT(*) AS n FROM player WHERE club_id IS NULL AND retired = 0 AND youth = 0')[0]!.n;
   if (left < 30) addFreeAgents(db, rng, 30 - left, season);
+  tidyLight(db, season);
 }
 
 /** Puestos con menos de dos jugadores en plantilla (por posición principal; los lesionados cuentan). */
@@ -435,7 +458,7 @@ export function youthOffseason(db: Db, season: number, userClub: number | null, 
           if (y.potential_est >= 60 && rng.chance(0.3)) {
             offers.push({ pid: y.id, season, school: school.name });
             events.push(`${y.name} tiene una beca de ${school.name} (NCAA). Si no lo subes al primer equipo antes del verano, se irá.`);
-            addNews(db, 'cantera', `🎓 ${y.name} recibe una beca de ${school.name} (NCAA): se irá el verano que viene si no lo subes al primer equipo.`, userClub, y.id, { type: 'player', id: y.id });
+            addNews(db, 'cantera', `${y.name} recibe una beca de ${school.name} (NCAA): se irá el verano que viene si no lo subes al primer equipo.`, userClub, y.id, { type: 'player', id: y.id });
           }
         } else if (y.potential >= 58 && rng.chance(0.12)) {
           sendToNcaa(db, y.id, school.id);

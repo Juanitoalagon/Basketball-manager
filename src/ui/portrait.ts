@@ -36,7 +36,7 @@ export function portraitSvg(id: number, tone: Tone, age: number, colors: [string
   const bald = age >= 30 && r.chance(Math.min(0.35, (age - 29) * 0.05));
   const kinds = tone === 'dark' ? ['buzz', 'buzz', 'fade', 'curly', 'fade', 'twists'] : tone === 'mid' ? ['buzz', 'fade', 'short', 'curly', 'short'] : ['short', 'short', 'side', 'buzz', 'fade', 'wavy'];
   const hair = bald ? (r.chance(0.5) ? 'bald' : 'receding') : r.pick(kinds);
-  const beardP = age <= 20 ? 0.12 : age <= 24 ? 0.45 : 0.6;
+  const beardP = age <= 18 ? 0 : age <= 20 ? 0.12 : age <= 24 ? 0.45 : 0.6;
   const beard = r.chance(beardP) ? r.pick(['stubble', 'stubble', 'short', 'full', 'goatee']) : 'none';
   const jersey = colors[0].toLowerCase() === '#ffffff' ? colors[1] : colors[0];
   const trim = colors[0].toLowerCase() === '#ffffff' ? colors[0] : colors[1];
