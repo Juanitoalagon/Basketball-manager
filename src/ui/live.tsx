@@ -8,14 +8,18 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { COURT, CORNER_Y } from '../core/court';
-import { type OffMix, isOffAuto, DEFAULT_DEFENSE, DEFAULT_TACTICS, DEF_SYS, OFF_SYS, SPACINGS, type Spacing, SUB_ROLES, type SubRole, type DefFocus, type DefSystem, type Defense, EV, type Intervention, PLAYS, type PlayKey, type Level, type OffSystem, type Pace, type Snapshot, type Tactics } from '../core/engine';
+import { type AttackPlan, type OffMix, isOffAuto, DEFAULT_DEFENSE, DEFAULT_TACTICS, DEF_SYS, OFF_SYS, SPACINGS, type Spacing, SUB_ROLES, type SubRole, type DefFocus, type DefSystem, type Defense, EV, type Intervention, PLAYS, type PlayKey, type Level, type OffSystem, type Pace, type Snapshot, type Tactics } from '../core/engine';
 import { call } from '../db/client';
 import { Face, parseColors } from './Face';
 import { Loading, type Nav, Tabs, clock, f1, shortName, surnameOf, useData, usePersist, useSticky } from './kit';
 import { DEF_HELP, FOCUS, OffensePicker, PACES, PRESSURE, SystemPicker, SystemStats, offWhy } from './tactics';
 import { PreviewView } from './preview';
 import type * as SC from '../core/scouting';
-import { pbpText } from './screens';
+import { PlaySteps, pbpText } from './screens';
+import { type DefPlan, planText } from '../core/gameplan';
+import { playSummary } from '../core/plays';
+import { HowList, VsList, bestTarget } from './playreport';
+import { Fold } from './shell';
 
 interface Person { id: number; name: string; number: number | null; pos1: string; ovr: number; nationality: string; birth_year: number; origin: string }
 interface Info {
@@ -476,7 +480,7 @@ type ScoutReport = NonNullable<ReturnType<typeof SC.scoutRival>>;
 function LiveAdvice({ gameId, extra, disabled, onApply }: { gameId: number; extra: { text: string; advice: SC.Advice }[]; disabled: boolean; onApply: (a: SC.Advice) => void }) {
   const { data } = useData<ScoutReport | null>('scoutRival', { gameId }, [gameId]);
   const [done, setDone] = useState<Set<string>>(new Set());
-  const list = [...extra, ...(data?.advice ?? [])];
+  const list = [...extra, ...(data?.hurt ?? []).flatMap((t) => (t.advice ? [{ text: t.text, advice: t.advice }] : [])), ...(data?.advice ?? [])];
   if (!list.length) return null;
   return (
     <section className="report">
@@ -706,7 +710,10 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
     setIvs((xs) => [...xs, { ...(iv as Intervention), at: cursor, side }]);
   };
   const def = tac.defense!;
-  const setDefense = (d: Defense) => { setTac({ ...tac, defense: d }); add({ kind: 'defense', defense: d } as Intervention); };
+  // v0.36: con la defensa «Según el rival», tocar un emparejamiento no la apaga; elegir sistema, prioridad o marcaje, sí.
+  const setDefense = (d: Defense, keepAuto = false) => { const a = keepAuto && !!tac.defAuto; setTac({ ...tac, defense: d, defAuto: a }); add({ kind: 'defense', defense: d, auto: a } as Intervention); };
+  const setDefAuto = () => { setTac({ ...tac, defAuto: true, defense: { ...def, special: null } }); add({ kind: 'defense', defense: { ...def, special: null }, auto: true } as Intervention); };
+  const setAttack = (target: AttackPlan) => { setTac({ ...tac, attack: target }); add({ kind: 'attack', target } as Intervention); };
   const court = snap.court[side];
   const opp = snap.court[other];
   const pickSlot = pick !== null ? court.indexOf(pick) : -1;
@@ -783,6 +790,10 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
       setDefense({ ...def, matchups: m, special: a.special ? { id: a.attacker, mode: a.special } : def.special ?? null });
     } else if (a.kind === 'focus') setDefense({ ...def, focus: a.focus });
     else if (a.kind === 'system') setDefense({ ...def, system: a.system });
+    else if (a.kind === 'defense') setDefense({ ...def, system: a.plan.system, focus: a.plan.focus, special: a.plan.special });
+    else if (a.kind === 'pressure') setDefense({ ...def, pressure: a.pressure });
+    else if (a.kind === 'attack') setAttack(a.target);
+    else if (a.kind === 'shot') { const p2 = { ...tac.shot, [a.shot]: a.level }; setTac({ ...tac, shot: p2 }); add({ kind: 'plan', shot: p2 } as Intervention); }
     else if (a.kind === 'playfor') setFocus(a.target);
     else if (a.kind === 'spacing') setSpacing(a.spacing);
     else if (a.kind === 'offense') { setTac({ ...tac, offense: a.offense, offAuto: false }); add({ kind: 'offense', offense: a.offense, pace: tac.pace ?? 'normal', auto: false } as Intervention); }
@@ -801,11 +812,11 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
     if (myMargin < 0) {
       if (snap.tLeft[side] > 0) timeout();
       add({ kind: 'play', play: 'estrella' } as Intervention);
-      add({ kind: 'clutch', foul: true, hold: false } as Intervention);
+      add({ kind: 'clutch', foul: false, hold: false, auto: true } as Intervention);
     } else {
       if (myMargin === 0 && snap.tLeft[side] > 0 && snap.clock <= 24) timeout();
       add({ kind: 'play', play: myMargin === 0 ? 'estrella' : 'pnr' } as Intervention);
-      add({ kind: 'clutch', foul: false, hold: true } as Intervention);
+      add({ kind: 'clutch', foul: false, hold: false, auto: true } as Intervention);
     }
   };
   const setSpecial = (id: number, mode: 'negar' | 'dos' | 'flotar' | null) => setDefense({ ...def, special: mode ? { id, mode } : null, mark: null });
@@ -1003,7 +1014,7 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
         </div>
       )}
 
-      {curTab === 'previa' && <PreviewView gameId={info.game.id} nav={nav} onApplied={(t) => { setTac(t); if (t.defense) add({ kind: 'defense', defense: t.defense } as Intervention); }} />}
+      {curTab === 'previa' && <PreviewView gameId={info.game.id} nav={nav} onApplied={(t) => { setTac(t); if (t.defense) add({ kind: 'defense', defense: t.defense, auto: !!t.defAuto } as Intervention); add({ kind: 'attack', target: t.attack ?? 'auto' } as Intervention); add({ kind: 'plan', shot: t.shot } as Intervention); }} />}
 
       {curTab === 'jugada' && (
         <>
@@ -1019,8 +1030,28 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
                 {snap.offs && <p className="small rivaldef"><b style={{ color: txt(ink[other]) }}>{shorts[other]}</b> ataca con: {mixText(snap.offs[other])}</p>}
                 <p className="small rivaldef"><b style={{ color: txt(ink[other]) }}>{shorts[other]}</b> te defiende: {bits.join(' · ')}</p>
                 {mine?.auto && mine.mode === 'flotar' && <p className="small rivaldef">Tu ayudante flota a {shortName(people.get(mine.id)?.name ?? '')}: tira mal de fuera y su defensor ayuda dentro. <span className="muted">(Se quita en Táctica.)</span></p>}
-                {def.hotDouble && <p className="small rivaldef">2x1 al que esté on fire: {mine?.auto && mine.mode === 'dos' ? `ahora a ${shortName(people.get(mine.id)?.name ?? '')}` : 'ninguno en pista ahora mismo'}. <button className="link" onClick={() => setDefense({ ...def, hotDouble: false })}>Quitar</button></p>}
+                {def.hotDouble && <p className="small rivaldef">2x1 al que esté on fire: {mine?.auto && mine.mode === 'dos' ? `ahora a ${shortName(people.get(mine.id)?.name ?? '')}` : 'ninguno en pista ahora mismo'}. <button className="link" onClick={() => setDefense({ ...def, hotDouble: false }, true)}>Quitar</button></p>}
               </>
+            );
+          })()}
+          {(() => {
+            // v0.36: dónde se está haciendo daño cada equipo.
+            const mine = playSummary(pbpUpTo, side), his = playSummary(pbpUpTo, other);
+            const n = mine.how.reduce((a, h) => a + h.n, 0);
+            if (n < 8) return null;
+            const nm = (id: number) => surnameOf(people.get(id)?.name ?? '');
+            const best = bestTarget(mine.vs, opp);
+            return (
+              <Fold title="Qué está funcionando" hint={best ? `Atacar a ${nm(best.id)}: ${(best.pts / best.n).toFixed(2).replace('.', ',')} puntos por jugada` : 'Puntos por jugada, según cómo se consiguen'}>
+                <h4>{shorts[side]}</h4>
+                <HowList s={mine} />
+                <div className="muted small">A quién atacáis</div>
+                <VsList vs={mine.vs} name={nm} action={(id) => !finished && opp.includes(id) ? <button className="sec" disabled={tac.attack === id} onClick={() => setAttack(id)}>{tac.attack === id ? 'Elegido' : 'Ir a por él'}</button> : null} />
+                <h4>{shorts[other]}</h4>
+                <HowList s={his} good={false} />
+                <div className="muted small">A quién os atacan</div>
+                <VsList vs={his.vs} name={nm} good={false} />
+              </Fold>
             );
           })()}
           {(() => {
@@ -1037,6 +1068,7 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
             {showCourt && <PlayView ev={lastEv} ink={ink} side={side} people={people} snap={snap} shorts={shorts} />}
             <button className="link small" onClick={() => setShowCourt(!showCourt)}>{showCourt ? 'Ocultar la pista' : 'Ver la jugada en la pista'}</button>
             <p className="lastplay">{lastEv ? <><span className="muted">{clock(lastEv.e[2]!)} · {shorts[lastEv.e[3]!]}</span> {pbpText(lastEv.e, names)}</> : <span className="muted">Aún no ha empezado.</span>}</p>
+            <p className="lastplay how">{lastEv ? <PlaySteps e={lastEv.e} names={names} /> : null}</p>
           </section>
           <section>
             {fastNow && <p className="muted small">Lo más destacado mientras pasa rápido</p>}
@@ -1093,6 +1125,15 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
           <Tabs<'atq' | 'def' | 'mas'> value={tacTab} onChange={setTacTab} options={[['atq', 'Ataque'], ['def', 'Defensa'], ['mas', 'Planes y ayudante']]} />
           {tacTab === 'atq' && (<>
           <section>
+            <h3>A quién atacar</h3>
+            <div className="segs wrap">
+              <button className={(tac.attack ?? 'auto') === 'auto' ? 'on' : ''} disabled={finished} onClick={() => setAttack('auto')}>Lo que vea el equipo</button>
+              <button className={tac.attack === 'libre' ? 'on' : ''} disabled={finished} onClick={() => setAttack('libre')}>Cada uno a lo suyo</button>
+              {opp.map((id) => <button key={id} className={tac.attack === id ? 'on' : ''} disabled={finished} onClick={() => setAttack(id)}>{surnameOf(people.get(id)?.name ?? '')} <small>E{info.meta[id]?.perd ?? '—'} I{info.meta[id]?.intd ?? '—'}</small></button>)}
+            </div>
+            <p className="muted small">{typeof tac.attack === 'number' ? (opp.includes(tac.attack) ? 'Su par sube a bloquear para que tenga que defender, y quien lo tenga delante se la juega más.' : `${shortName(people.get(tac.attack)?.name ?? '')} está sentado: cuando vuelva, iréis a por él.`) : 'E y I: su defensa exterior e interior. Atacar siempre al mismo cansa el recurso si la ayuda llega bien: mira en «Jugada» si os está dando puntos.'}</p>
+          </section>
+          <section>
             <h3>Jugar para</h3>
             <p className="muted small">Más balones para un jugador o para tus exteriores o interiores (sin cambiar sus tendencias): para castigar a un rival flojo o aprovechar a quien está enchufado. Solo para este partido.</p>
             <div className="segs wrap">
@@ -1107,7 +1148,7 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
             <h3>Sistema y ritmo</h3>
             {snap.offs && <OffNow mix={snap.offs[side]} name={(x) => surnameOf(people.get(x)?.name ?? '')} />}
             {snap.sys && <SystemStats data={snap.sys[side]} title="En este partido" />}
-            <div className="slot"><span className="sl">Ritmo</span><Tabs<Pace> small value={tac.pace ?? 'normal'} onChange={(v) => { setTac({ ...tac, pace: v }); add({ kind: 'offense', offense: tac.offense ?? 'equilibrado', pace: v, auto: isOffAuto(tac) } as Intervention); }} options={PACES} /></div>
+            <div className="slot tight"><span className="sl">Ritmo</span><Tabs<Pace> small value={tac.pace ?? 'normal'} onChange={(v) => { setTac({ ...tac, pace: v }); add({ kind: 'offense', offense: tac.offense ?? 'equilibrado', pace: v, auto: isOffAuto(tac) } as Intervention); }} options={PACES} /></div>
             <OffensePicker auto={isOffAuto(tac)} value={tac.offense ?? 'equilibrado'} onAuto={() => { setTac({ ...tac, offAuto: true }); add({ kind: 'offense', offense: tac.offense ?? 'equilibrado', pace: tac.pace ?? 'normal', auto: true } as Intervention); }} onPick={(v) => { setTac({ ...tac, offense: v, offAuto: false }); add({ kind: 'offense', offense: v, pace: tac.pace ?? 'normal', auto: false } as Intervention); }} />
             <h4 className="aw">Plan de tiro</h4>
             {KIND.map(([k, label]) => (
@@ -1119,18 +1160,19 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
           </section>
           <section>
             <h3>Espaciado</h3>
-            <div className="segs wrap">
-              {(Object.keys(SPACINGS) as Spacing[]).map((k) => <button key={k} className={(tac.spacing ?? 'auto') === k ? 'on' : ''} disabled={finished} title={SPACINGS[k].hint} onClick={() => setSpacing(k)}>{SPACINGS[k].label}</button>)}
-            </div>
+            <select className="wide" aria-label="Espaciado" value={tac.spacing ?? 'auto'} disabled={finished} onChange={(e) => setSpacing(e.target.value as Spacing)}>
+              {(Object.keys(SPACINGS) as Spacing[]).map((k) => <option key={k} value={k}>{SPACINGS[k].label}</option>)}
+            </select>
             <p className="muted small">{SPACINGS[tac.spacing ?? 'auto'].hint}.</p>
           </section>
           </>)}
           {tacTab === 'def' && (<>
           <section>
             <h3>Sistema defensivo</h3>
-            <div className="slot"><span className="sl">Intensidad</span><Tabs<Level> small value={def.pressure} onChange={(v) => setDefense({ ...def, pressure: v })} options={PRESSURE} /></div>
-            <div className="slot"><span className="sl">Prioridad</span><Tabs<DefFocus> small value={def.focus} onChange={(v) => setDefense({ ...def, focus: v })} options={FOCUS} /></div>
-            <SystemPicker<DefSystem> value={def.system ?? 'individual'} onChange={(v) => setDefense({ ...def, system: v })} table={DEF_SYS} />
+            <button className={`autoatk ${tac.defAuto ? 'on' : ''}`} aria-pressed={!!tac.defAuto} disabled={finished} onClick={setDefAuto}>Según el rival<small>{tac.defAuto && snap.defs ? `Ahora: ${planText(snap.defs[side] as DefPlan, (x) => surnameOf(people.get(x)?.name ?? ''))}` : 'Tu ayudante la elige y la repasa en cada cuarto y en los tiempos muertos'}</small></button>
+            <div className="slot tight"><span className="sl">Intensidad</span><Tabs<Level> small value={(tac.defAuto && snap.defs ? snap.defs[side].pressure : def.pressure) as Level} onChange={(v) => setDefense({ ...def, pressure: v })} options={PRESSURE} /></div>
+            <div className="slot tight"><span className="sl">Prioridad</span><Tabs<DefFocus> small value={(tac.defAuto && snap.defs ? snap.defs[side].focus : def.focus) as DefFocus} onChange={(v) => setDefense({ ...def, focus: v })} options={FOCUS} /></div>
+            <SystemPicker<DefSystem> value={(tac.defAuto ? '' : def.system ?? 'individual') as DefSystem} onChange={(v) => setDefense({ ...def, system: v })} table={DEF_SYS} />
             <p className="muted small">{DEF_HELP}</p>
           </section>
           <section>
@@ -1151,9 +1193,9 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
                         const m = { ...(def.matchups ?? {}) };
                         for (const [a, x] of Object.entries(m)) if (x === d) delete m[Number(a)];
                         m[aid] = d;
-                        setDefense({ ...def, matchups: m });
+                        setDefense({ ...def, matchups: m }, true);
                       }}>
-                        {court.map((did) => <option key={did} value={did}>{shortName(people.get(did)?.name ?? '')} · E{info.meta[did]?.perd ?? '—'} I{info.meta[did]?.intd ?? '—'}</option>)}
+                        {court.map((did) => <option key={did} value={did}>{surnameOf(people.get(did)?.name ?? '')} E{info.meta[did]?.perd ?? '—'} I{info.meta[did]?.intd ?? '—'}</option>)}
                       </select>
                       <span className="segs">
                         <button className={sp === 'negar' ? 'on' : ''} disabled={finished} onClick={() => setSpecial(aid, sp === 'negar' ? null : 'negar')}>Negar</button>
@@ -1165,7 +1207,7 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
                 );
               })}
             </div>
-            <label className="row tight"><input type="checkbox" checked={!!def.hotDouble} disabled={finished} onChange={(e) => setDefense({ ...def, hotDouble: e.target.checked })} /> 2x1 al que esté on fire (12 o más puntos con la mitad de tiros dentro), solo mientras esté en pista</label>
+            <label className="row tight"><input type="checkbox" checked={!!def.hotDouble} disabled={finished} onChange={(e) => setDefense({ ...def, hotDouble: e.target.checked }, true)} /> 2x1 al que esté on fire (12 o más puntos con la mitad de tiros dentro), solo mientras esté en pista</label>
             <div className="row"><button className="sec" disabled={finished} onClick={() => setDefense({ ...def, matchups: {}, special: null, hotDouble: false })}>Todo automático</button></div>
           </section>
           </>)}
@@ -1176,7 +1218,7 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
             setTac(nt);
             add({ kind: 'offense', offense: nt.offense ?? 'equilibrado', pace: nt.pace ?? 'normal', auto: isOffAuto(nt) } as Intervention);
             add({ kind: 'plan', shot: nt.shot } as Intervention);
-            add({ kind: 'defense', defense: d } as Intervention);
+            add({ kind: 'defense', defense: d, auto: !!nt.defAuto } as Intervention);
             if (nt.autoTimeout) add({ kind: 'autoTimeout', ...nt.autoTimeout } as Intervention);
           }} />
           <LiveAdvice gameId={info.game.id} disabled={finished} extra={liveExtra} onApply={applyAdvice} />
@@ -1231,7 +1273,7 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
               <li key={i} className={`${e[3] === 0 ? 'h' : 'a'} ${e[0] === EV.MADE || e[0] === EV.FT_MADE ? 'sc' : ''}`}>
                 <span className="t">{e[0] === EV.START || e[0] === EV.END ? '' : clock(e[2]!)}</span>
                 <span className="who">{e[0] === EV.START || e[0] === EV.END ? '' : shorts[e[3]!]}</span>
-                <span className="tx">{e[0] === EV.START ? `Empieza el ${e[1]! <= 4 ? `${e[1]}º cuarto` : 'tiempo extra'}` : e[0] === EV.END ? 'Final del periodo' : pbpText(e, names)}{e[0] === EV.TIMEOUT && e[6] ? ' (automático)' : ''}</span>
+                <span className="tx">{e[0] === EV.START ? `Empieza el ${e[1]! <= 4 ? `${e[1]}º cuarto` : 'tiempo extra'}` : e[0] === EV.END ? 'Final del periodo' : pbpText(e, names)}{e[0] === EV.TIMEOUT && e[6] ? ' (automático)' : ''}<PlaySteps e={e} names={names} /></span>
                 <span className="s" />
               </li>
             ))}

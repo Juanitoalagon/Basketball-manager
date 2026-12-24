@@ -1065,3 +1065,122 @@ Sin club de usuario: todos los clubes los lleva la IA y él es un jugador más d
 **Dinero.** Sueldo limpio = 62 % − comisión del agente (3-8 %). Patrocinio: 2.700 € · (fama / 10)^3,1 al año. Si no llega para los gastos, se cae primero lo más caro de mantener.
 
 **Júniors e instituto.** No hay liga simulada: cada semana, un partido contra un nivel de 46 (cantera) o 48 (instituto) + 4 por año desde los 16.
+
+## Versión 0.35
+
+### Atributos: escala mundial (worldscale.ts)
+
+Antes un 90 salía de «lo normal para su media y su puesto, más suerte»: había unos 200 jugadores con 90 o más en cada atributo. Ahora cada nota es un puesto en el mundo.
+
+1. **Reales con estadísticas de 2026-27** (Basketball-Reference: NBA, Euroliga y Eurocup). Se mira a qué porcentaje de la NBA supera por 36 minutos: triple (T3%), tiros libres (T1%), rebote, pase y visión (asistencias), robo y anticipación (robos), tapón e intimidación (tapones), creación y penetración (puntos). Lo de Europa se rebaja (puntos ×0,8; rebotes ×0,88; asistencias ×0,85…). El dato pesa más cuanto más ha jugado.
+2. **El resto**: lo normal para su media y su puesto, más el 75 % de lo que le distingue. Lo que no tiene estadística (bote, defensa sin robos ni tapones, físico) sigue siendo una estimación del juego.
+3. Se ordena a todos y el puesto da la nota: 1.º → 99, 3.º → 98, 6.º → 96, 12.º → 94, 25.º → 92, 50.º → 90, 110.º → 87, 220.º → 83, 400.º → 79.
+4. Se mueve lo demás hasta que la media queda **como estaba**. Al subir, lo que no es de su puesto casi no se mueve (un base de 1,88 no gana poste ni rebote para cuadrar).
+
+Se hace una vez: al crear la partida o al abrir una anterior. En una partida anterior cuentan más los atributos que ya tenía (el dato real pierde un 15 % de peso por temporada).
+
+**Arriba cuesta más.** La nota se guarda de 1 a 99, pero por dentro 80 → 81,5, 85 → 88, 90 → 95, 95 → 103 y 99 → 111 puntos. Subir de 94 a 95 cuesta como 1,6 puntos normales.
+
+**Cada verano se rehace la cima** (rankTop): un 99, tres con 98 o más, siete con 97, trece con 96 y veinticinco con 95. Si alguien te adelanta, bajas un escalón en ese atributo, sin que cambie tu media.
+
+### Media: la mejor de varias fórmulas
+
+Cada puesto tiene la fórmula de siempre («de manual») y otras para formas de jugar distintas: base anotador o generador alto; escolta director o de tiro y defensa; alero generador o de tiro y defensa; ala-pívot generador o interior; pívot generador o abierto. Las alternativas restan 3 puntos. Vale la más alta. La altura sigue sumando 0,35 por cm respecto a lo normal del puesto.
+
+**Bases altos.** El 6 % de los bases y el 5 % de los escoltas inventados salen de 10 a 18 cm más altos, con más pase, rebote y fuerza y menos agilidad. En «Mi jugador» se puede crear un base de hasta 2,11 y un escolta de hasta 2,13.
+
+### Subir y bajar siempre con motivo (tabla rating_log)
+
+- **Quitada la bajada general de verano** de la 0.34.
+- **Forma**: cada 4 semanas, rendimiento frente a lo que se espera de su media, sus compañeros y los balones que juega. Suben o bajan los atributos donde más se separa lo que hace de lo que dicen sus notas, comparando su puesto en la liga en las dos cosas. En verano se queda la mitad, igual hacia arriba que hacia abajo.
+- **Entreno con el grupo**: solo hasta los 28 años y jugando 10 minutos o más. En las ligas de simulación rápida (NBA, NCAA, G League y extranjeras) el progreso va todo en verano.
+- **Plan individual**: a cualquier edad. Desde los 29, sobre lo que da el entrenamiento a esa edad: tiro, pase, visión y demás oficio ×2, resto ×1,4 y físico ×0,4; con 32-34 años, un 25 % menos, y desde los 35, un 55 % menos.
+- **Edad**: lo atlético baja desde los 28; técnica y defensa, desde los 29; fuerza, desde los 31; tiro, desde los 32; cabeza, desde los 34. Más cada año.
+- **Crecimiento**: parte del margen hasta su potencial. A los 26, un 17 %; a los 27, un 10 %; después, nada.
+- El **potencial es un techo de verdad**: antes se podía pasar 1 punto cada semana.
+
+### Relevo de estrellas (talent.ts)
+
+Si la promoción de 18-19 años viene floja, 8 a 11 recién llegados salen con potencial de 80 o más, 2 a 4 de ellos con 85 o más y, uno de cada dos años, uno de 90 a 95.
+
+### Métricas nuevas (metrics.ts)
+
+**Impacto (IMP)**, en puntos por 100 posesiones frente a un jugador medio de su liga:
+
+- ataque = PTS − lo que daría la liga con sus tiros + 0,55·AST + 0,6·REO − PÉR + 0,25·(balones que juega − lo normal)
+- defensa = 1,3·ROB + 0,8·TAP + 0,2·RED − 0,3·FP + 1,3·canastas que evita a su par
+- menos la media de la liga, y por posesiones / (posesiones + 400): con pocos minutos se acerca a 0
+- lo que falta hasta la diferencia real del equipo se reparte entre los que juegan
+
+**Tiro sobre lo esperado (Tiro+)** = puntos por 100 tiros − los que haría la liga desde las mismas zonas. Con menos de 40 tiros no se enseña.
+
+### «Mi jugador»: jugar los partidos (mymatch.ts, mypatch.ts)
+
+El partido se simula entero y de lo que hizo de verdad tu jugador se sacan de 1 a 7 jugadas (una por cada 4,5 minutos): esas las decides tú y sustituyen a las reales en la hoja del partido. El marcador, los puntos de cada uno y las estadísticas cuadran siempre.
+
+- Acierto = base de la jugada + 0,042 · (tus atributos − los del rival), en escala logística, menos el cansancio, más la racha, la forma, la altura (en los tiros) y los finales apretados según el atributo de finales.
+- El entrenador pide algo en cada partido: cumplirlo da confianza, que son minutos.
+- Se aprende haciendo: 0,15 puntos por jugada buena y 0,07 por mala en los atributos que has usado.
+- Con 50 o más de inteligencia de juego se ve el porcentaje exacto; con menos, «buena», «justa» o «mala».
+- **Rival de generación**: alguien real de la partida, de tu edad y puesto. **Meta**: una de seis; al cumplirla, 10 puntos de mejora. **Legado**: temporadas (valoración y prestigio de la liga), premios y títulos.
+- Las decisiones de fuera de la pista salen una vez al mes, más o menos, dicen qué dan y no se repiten en 26 semanas.
+
+### Otros
+
+- Moral: a quien llega con la temporada empezada ya no se le cuentan los partidos anteriores a su llegada.
+- Motor: con los atributos nuevos se reajustan pérdidas, rebote ofensivo y ritmo para que las medias por equipo sigan siendo las de la ACB real.
+- Ben Simmons: base de 2,08 m, agente libre y sano por decisión del usuario (en la realidad está en Sacramento, de baja toda la 2026-27 por el tendón de Aquiles). Atributos estimados: no tiene estadísticas de esta temporada.
+
+## Versión 0.36
+
+### Jugadas por pasos (engine.ts, plays.ts)
+
+Cada ataque en estático se juega paso a paso. Los pasos se guardan al final de cada tiro o pérdida del jugada a jugada (de tres en tres: qué, quién y con quién), y con ellos se cuenta la jugada y se sabe a quién se ha atacado.
+
+1. **Quién y cómo**: se elige al que va a acabar la jugada (como antes) y su acción. Si su acción es sin balón, otro se la crea: el que mejor pasa y maneja, y mejor si su defensor es flojo.
+2. **Primer lado**: si queda tiempo, uno o dos intentos previos por el otro lado (probabilidad 0,42-0,6, y 0,45 el segundo). Lo que se saque ahí mueve a la defensa: ±0,05 por punto de ventaja.
+3. **Ventaja** del que ataca = (su nota en esa acción − la defensa del suyo − lo normal de la acción) / 11 + 0,07 · desajuste físico + azar. En el bloqueo se suma lo lento que sea el que defiende al bloqueador.
+4. **Ayuda**: más probable cuanto mayor es la ventaja (0,9 por punto), si cierran la pintura, con blitz o hedge y si hay pocos tiradores. Ayuda el que protege el aro o el que deja al que peor tira.
+5. **Acabar o pasar**: compara los puntos que espera de su tiro con los del compañero que se queda solo (3,2 de logit por punto de diferencia), según lo bien que pase.
+6. **Rotación y pase de más**: si llega la rotación, otro se queda solo; con buenos pasadores, el balón le encuentra (+0,32 de logit en ese tiro; +0,26 si no llega nadie; −0,1 si llega la rotación).
+7. El que recibe y no tira bien pero bota puede atacar al que sale tarde. Cada pase se puede cortar (1,6 % con un pasador normal).
+
+Acertar con ventaja: +0,19 de logit por punto. Con ayuda encima: −0,3.
+
+Como a los interiores les llegan balones de la continuación y de las ayudas, de salida se les cuenta algo menos (pívots ×0,62, ala-pívots ×0,86); así el reparto de puntos por puesto queda cerca del real. A quien más peso tiene en el equipo se le busca más y suelta menos el balón. Al que le hacen 2x1 o le niegan el balón le llega menos también en la jugada.
+
+El sistema de ataque, el plan de tiro y el espaciado cuentan al elegir la acción, al decidir a quién se pasa y en los tiros que se crea cada uno.
+
+### Leer el partido y atacar los puntos débiles
+
+- **Lo que ve el equipo** (0,2 a 1,3) = (inteligencia y visión del que lleva el balón, 50 %, y del quinteto, 50 %, − 40) / 32. Con «Cada uno a lo suyo», un 40 % de eso.
+- **Buscar al flojo**: su par sube a bloquear, según lo que defienda por debajo de sus compañeros (desde 5 puntos). Metido en la jugada, da hasta 2,2 puntos de ventaja (1 por cada 10 de diferencia) y en más de la mitad de los tiros es el que acaba defendiendo.
+- **Elegir a uno**: se pide su bloqueo el 80 % de las veces, el que lo tiene delante recibe ×1,6 y se la juega ×1,7. Si está sentado, el equipo busca al flojo de los que haya.
+- **Tiro**: se tira más de lo que peor defiende el rival para su nivel (3,5 % por punto) y se va más hacia dentro si no protege el aro (2 % por punto).
+- **Plan de tiro**: buscar más un tipo de tiro ya no cuesta siempre lo mismo: nada donde el rival es flojo y hasta el triple donde es fuerte.
+- **Castigado**: al que le atacan 5 veces o más con 1,25 puntos por ataque o más le cuesta minutos (hasta 5 puntos de media).
+
+### El entrenador (gameplan.ts)
+
+- Puntos por 100 posesiones que haría un ataque contra una defensa = reparto de tiros de cada jugador, acierto con la misma fórmula del motor, pérdidas, rebote ofensivo y cansancio. Se corrige con lo medido en partidos simulados.
+- Antes del partido y en cada cuarto y tiempo muerto se comparan los 8 sistemas con las 3 prioridades, el marcaje especial y la presión (unos 60 planes). El sistema de siempre se deja solo si otro gana al menos medio punto; durante el partido solo cambia si gana un punto o más, con un error de ±0,6.
+- Durante el partido cuenta lo que está pasando: quién se la juega de verdad, desde dónde tira y quién está fino (todo lo sabe a partir de unas 110 posesiones).
+- Lo usan los rivales siempre, y tu ayudante si eliges la defensa «Según el rival».
+- **Encaje de los sistemas**: ahora se mide respecto al nivel del propio quinteto (0,018 de logit por punto, tope ±0,18). Con la escala nueva, en la ACB casi todos los sistemas daban el máximo y daba igual cuál eligieras.
+- **Cerrar la pintura y salir a los tiradores** pesan más: con el rival adecuado ayudan más y con el equivocado cuestan más.
+
+### Finales
+
+Los llevan el entrenador rival y tu ayudante (si está activo y no has dado tú la orden):
+
+- Faltas para parar el reloj: perdiendo de 1-3 con 22 segundos o menos, de 4-6 con 38, de 7-9 con 55. Sin bonus se saca de banda y hay que repetirla. Buscan al que peor tira los libres.
+- Tres arriba con 7 segundos o menos: seis de cada diez entrenadores hacen falta.
+- Última posesión de cada cuarto: se agota. Con 32-46 segundos, tiro rápido para tener otra. Ganando al final, se gasta posesión; perdiendo, se va deprisa y se busca el triple si hace falta.
+- Con 45 segundos o menos, balón y perdiendo de 5 o menos (o empatados): tiempo muerto y jugada preparada.
+
+### Fichajes de la IA (squadfit.ts)
+
+- Valor de una plantilla = por puesto, 0,62 · titular + 0,30 · suplente + 0,08 · tercero (un hueco vacío cuenta 45). En el segundo puesto, 3 puntos menos.
+- Un fichaje vale lo que sube ese número, más lo que encaje con el juego del entrenador. Se mira entre los 40 mejores que puede pagar.
+- No se renueva a otro del mismo puesto si ya hay tres iguales o mejores con contrato.
+- Dos clubes de la IA de la misma liga pueden cambiar jugadores de media parecida (3 puntos o menos) si a los dos les viene bien.

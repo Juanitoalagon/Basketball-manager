@@ -9,6 +9,7 @@
  * game con estado 'rapido' hasta que se simulan (así nunca se confunden con los partidos completos, que
  * van con estado 'pendiente') y con su propia fecha (columna date).
  */
+import { addDelta, myPatch } from './mypatch';
 import { ATTR_KEYS, type Attrs, type NewPlayer, POSITIONS, type Pos, generatePlayer } from './attributes';
 import { generateRoster } from './generate';
 import { BOX_FIELDS } from './engine';
@@ -492,10 +493,19 @@ export function progressFast(db: Db, season: number, until: string): string[] {
         const a = teams.get(g.away_id) ?? { id: g.away_id, rating: 50, players: [] };
         const rng = new Rng(mixSeed(u.seed, g.seed));
         const r = playFast(h, a, L, L.id === NCAA && g.stage === 'playoffs', rng);
-        db.exec("UPDATE game SET home_pts = ?, away_pts = ?, ot = ?, status = 'jugado' WHERE id = ?", [r.hp, r.ap, r.ot, g.id]);
         const watch: Watch | null = mine > 0 ? { id: mine, out: null } : null;
         distribute(acc, g.competition_id, g.stage, h, L, r.hp, r.hp - r.ap, rng, watch);
         distribute(acc, g.competition_id, g.stage, a, L, r.ap, r.ap - r.hp, rng, watch);
+        // v0.35 «Mi jugador»: lo que cambiaron las jugadas que jugaste tú.
+        const mp = watch?.out ? myPatch(db, g.id) : null;
+        if (mp && watch?.out) {
+          if (g.home_id === mp.club) { r.hp += mp.own; r.ap += mp.opp; } else { r.ap += mp.own; r.hp += mp.opp; }
+          const was = [...watch.out.f];
+          addDelta(watch.out.f, mp.box[mine] ?? {});
+          const t = acc.get(`${g.competition_id}|${g.stage}|${mine}|${watch.out.club}`);
+          if (t) watch.out.f.forEach((v, j) => { t.f[j]! += v - was[j]!; });
+        }
+        db.exec("UPDATE game SET home_pts = ?, away_pts = ?, ot = ?, status = 'jugado' WHERE id = ?", [r.hp, r.ap, r.ot, g.id]);
         if (watch?.out) db.exec(`INSERT OR REPLACE INTO game_player_box (game_id, player_id, club_id, gs, ${BOX_FIELDS.join(', ')}) VALUES (?,?,?,?,${BOX_FIELDS.map(() => '?').join(',')})`, [g.id, mine, watch.out.club, watch.out.gs, ...watch.out.f]);
         if (g.series_id) seriesWin(db, g.series_id, r.hp > r.ap ? g.home_id : g.away_id);
         creditGate(db, season, g.home_id, g.away_id, g.stage);

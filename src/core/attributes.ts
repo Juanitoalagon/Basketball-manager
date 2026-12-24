@@ -68,9 +68,84 @@ const OVR_W: Record<Pos, Partial<Record<AttrKey, number>>> = {
 
 export const ovrWeights = (pos: Pos) => OVR_W[pos];
 
-/** v0.18: los pívots tenían de media 2 puntos menos en su puesto que el resto en el suyo (y más de ala-pívot). */
-const POS_OFFSET: Partial<Record<Pos, number>> = {};
-const HEIGHT_MEAN: Record<Pos, number> = { PG: 188, SG: 195, SF: 201, PF: 206, C: 211 };
+/**
+ * v0.35: escala mundial. Un 99 es el mejor del mundo en ese aspecto y hay pocas docenas de 90 o más (antes, unos 180
+ * por atributo, 30 de ellos con 99, repartidos casi al azar). Hasta 74 la escala es la de siempre; desde ahí cada punto vale
+ * más. `expand` lleva la nota a «puntos de siempre» (los que usan la media y el crecimiento) y `compress` hace lo contrario.
+ */
+const SCALE: readonly [number, number][] = [[1, 1], [74, 74], [80, 81.5], [85, 88], [90, 95], [95, 103], [99, 111]];
+function lerp(x: number, from: 0 | 1): number {
+  const to = from ? 0 : 1;
+  if (x <= SCALE[1]![from]) return x;
+  for (let i = 2; i < SCALE.length; i++) {
+    const a = SCALE[i - 1]!;
+    const b = SCALE[i]!;
+    if (x <= b[from] || i === SCALE.length - 1) return a[to] + ((x - a[from]) * (b[to] - a[to])) / (b[from] - a[from]);
+  }
+  return x;
+}
+const EXPAND = Array.from({ length: 100 }, (_, i) => lerp(i, 0));
+export const expand = (v: number): number => (Number.isInteger(v) && v >= 0 && v < 100 ? EXPAND[v]! : lerp(v, 0));
+export const compress = (raw: number): number => lerp(raw, 1);
+/** Suma `d` puntos de siempre a una nota: cuanto más arriba, más cuesta subir. Redondea al azar si se le da `rng`. */
+export function addSkill(v: number, d: number, rng?: { next(): number }): number {
+  const x = compress(expand(v) + d);
+  const n = rng ? Math.floor(x + rng.next()) : Math.round(x);
+  return Math.max(1, Math.min(99, n));
+}
+
+/**
+ * v0.35: otras formas de ser bueno en un puesto. La media es la mejor entre la fórmula de siempre y estas menos ALT_COST:
+ * así un pívot que reparte, un alero que sube el balón o un base anotador no salen peor por no ser «de manual».
+ */
+export type RoleKey = 'manual' | 'anotador' | 'director' | 'generador' | 'especialista' | 'interior' | 'abierto';
+export const ROLE_LABEL: Record<RoleKey, string> = {
+  manual: 'De manual', anotador: 'Anotador', director: 'Director de juego', generador: 'Generador alto', especialista: 'Tiro y defensa', interior: 'Juego interior', abierto: 'Interior abierto',
+};
+export const ALT_COST = 3;
+const OVR_ALT: Record<Pos, Partial<Record<RoleKey, Partial<Record<AttrKey, number>>>>> = {
+  PG: {
+    anotador: { cre: 4, sht3: 3, drive: 3, sht2: 2, fin: 2, ft: 1, hdl: 2, pas: 1, vis: 1, spd: 1, agi: 1, perd: 1, offb: 1, iq: 1, sta: 1 },
+    generador: { vis: 4, pas: 4, hdl: 2, cre: 2, drive: 1, fin: 2, post: 1, dreb: 2, sht2: 1, sht3: 1, hlpd: 1, str: 1, iq: 3, sta: 1 },
+  },
+  SG: {
+    director: { hdl: 3, pas: 3, vis: 3, cre: 3, drive: 2, sht3: 2, sht2: 1, ft: 1, fin: 1, perd: 2, spd: 1, agi: 1, iq: 2, sta: 1 },
+    especialista: { sht3: 5, offb: 3, ft: 1, perd: 5, ant: 2, hlpd: 2, pnr: 2, stl: 1, agi: 1, iq: 1, sta: 1 },
+  },
+  SF: {
+    generador: { pas: 3, vis: 3, hdl: 3, cre: 2, drive: 2, fin: 2, sht3: 1, sht2: 1, dreb: 2, perd: 1, hlpd: 1, iq: 2, sta: 1 },
+    especialista: { sht3: 5, offb: 3, perd: 5, ant: 2, hlpd: 2, pnr: 2, stl: 1, dreb: 1, agi: 1, iq: 1, sta: 1 },
+  },
+  PF: {
+    generador: { pas: 3, vis: 3, hdl: 2, cre: 2, drive: 1, fin: 2, sht3: 1, dreb: 2, intd: 1, hlpd: 1, str: 1, iq: 2, sta: 1 },
+    interior: { fin: 3, post: 3, oreb: 3, dreb: 3, intd: 3, blk: 2, intim: 2, str: 2, hlpd: 1, jmp: 1, iq: 1, sta: 1 },
+  },
+  C: {
+    generador: { pas: 3, vis: 3, iq: 2, fin: 3, post: 2, sht2: 1, dreb: 3, oreb: 1, hdl: 1, intd: 1, str: 1, hlpd: 1, sta: 1 },
+    abierto: { sht3: 4, sht2: 2, offb: 2, ft: 1, fin: 2, dreb: 3, intd: 2, blk: 2, hlpd: 2, agi: 1, pnr: 1, iq: 1, sta: 1 },
+  },
+};
+type Formula = { role: RoleKey; keys: AttrKey[]; w: number[]; prof: number[]; sum: number };
+const formula = (pos: Pos, role: RoleKey, w: Partial<Record<AttrKey, number>>): Formula => {
+  const keys = ATTR_KEYS.filter((k) => w[k]);
+  return { role, keys, w: keys.map((k) => w[k]!), prof: keys.map((k) => PROFILE[pos][k] ?? 0), sum: keys.reduce((a, k) => a + w[k]!, 0) };
+};
+const FORMULAS = Object.fromEntries(POSITIONS.map((pos) => [pos, [formula(pos, 'manual', OVR_W[pos]), ...Object.entries(OVR_ALT[pos]).map(([r, w]) => formula(pos, r as RoleKey, w!))]])) as Record<Pos, Formula[]>;
+function scoreOf(a: Attrs, f: Formula): number {
+  let s = 0;
+  for (let i = 0; i < f.keys.length; i++) s += f.w[i]! * (expand(a[f.keys[i]!]) - f.prof[i]!);
+  return s / f.sum;
+}
+/** La fórmula que mejor le va (la que da su media) y lo que saca con ella, sin contar la altura. */
+export function bestRole(a: Attrs, pos: Pos): { role: RoleKey; score: number; weights: Partial<Record<AttrKey, number>> } {
+  let best = 0;
+  let score = -Infinity;
+  FORMULAS[pos].forEach((f, i) => { const v = scoreOf(a, f) - (i ? ALT_COST : 0); if (v > score) { score = v; best = i; } });
+  const f = FORMULAS[pos][best]!;
+  return { role: f.role, score, weights: Object.fromEntries(f.keys.map((k, i) => [k, f.w[i]!])) };
+}
+
+export const HEIGHT_MEAN: Record<Pos, number> = { PG: 188, SG: 195, SF: 201, PF: 206, C: 211 };
 
 const clamp = (x: number, lo = 1, hi = 99) => Math.max(lo, Math.min(hi, Math.round(x)));
 function gauss(rng: Rng): number {
@@ -94,48 +169,30 @@ const OVR_W_FIT: Record<Pos, Partial<Record<AttrKey, number>>> = {
   ...OVR_W,
   PF: { fin: 2, post: 2, sht2: 1, sht3: 1, oreb: 2, dreb: 3, intd: 3, blk: 1, intim: 1, hlpd: 2, pnr: 1, str: 2, jmp: 1, iq: 1, sta: 1 },
 };
+const FIT = Object.fromEntries(POSITIONS.map((pos) => [pos, formula(pos, 'manual', OVR_W_FIT[pos])])) as Record<Pos, Formula>;
 export function overallFit(a: Attrs, pos: Pos, heightCm: number): number {
-  const w = OVR_W_FIT[pos];
-  const prof = PROFILE[pos];
-  let s = 0;
-  let sw = 0;
-  for (const k of ATTR_KEYS) {
-    const wk = w[k] ?? 0;
-    if (!wk) continue;
-    const pr = prof[k] ?? 0;
-    const f = pr > 0 && a[k] > 88 ? 1 - (0.9 * (a[k] - 88)) / 11 : 1;
-    s += wk * (a[k] - pr * f);
-    sw += wk;
-  }
-  return clamp(s / sw + (heightCm - HEIGHT_MEAN[pos]) * 0.35);
+  return clamp(scoreOf(a, FIT[pos]) + (heightCm - HEIGHT_MEAN[pos]) * 0.35);
 }
+
+/** v0.35: la media con la fórmula de siempre de su puesto (sin los otros papeles). */
+export const overallManual = (a: Attrs, pos: Pos, heightCm: number): number => clamp(scoreOf(a, FORMULAS[pos][0]!) + (heightCm - HEIGHT_MEAN[pos]) * 0.35);
 
 /**
  * v0.18: la media en cada puesto sale solo de los atributos (no de los puestos que le pongas). Ala-pívot pide más
  * tiro exterior, defensa exterior y movilidad; ser mucho más alto que lo normal del puesto no suma (salvo de pívot);
  * pívot +2 para que los pívots no salgan mejores de ala-pívot que en su puesto.
  */
-export function overall(a: Attrs, pos: Pos, heightCm: number, natural = true): number {
-  const w = OVR_W[pos];
-  const prof = PROFILE[pos];
-  let s = 0;
-  let sw = 0;
-  for (const k of ATTR_KEYS) {
-    const wk = w[k] ?? 0;
-    if (!wk) continue;
-    // v0.11: lo que se espera de cada puesto se descuenta entero hasta 88; por encima, cada vez menos (a 99, un 10 %).
-    // Antes un pívot con todo a 99 no pasaba de 87 de media y las estrellas interiores quedaban por debajo de los bases.
-    const pr = prof[k] ?? 0;
-    const f = pr > 0 && a[k] > 88 ? 1 - (0.9 * (a[k] - 88)) / 11 : 1;
-    s += wk * (a[k] - pr * f);
-    sw += wk;
-  }
+export function overall(a: Attrs, pos: Pos, heightCm: number, natural = true, roles = true): number {
+  let best = -Infinity;
+  // v0.35: las otras formas de jugar solo cuentan en su propio puesto (`roles`): si no, casi todo pívot valía más de ala-pívot.
+  const fs = roles ? FORMULAS[pos] : FORMULAS[pos].slice(0, 1);
+  for (let i = 0; i < fs.length; i++) best = Math.max(best, scoreOf(a, fs[i]!) - (i ? ALT_COST : 0));
   // v0.19: en un puesto que no es el suyo (salvo de pívot), ser más alto que lo normal ayuda hasta 4 cm (+1,4); de 4 a
   // 7 cm, igual; desde 7 cm resta 0,5 por cm (un alero de 2,02 no es un base, ni un pívot de 2,20 un alero). En su
   // puesto, como antes. De ala-pívot, desde 3 cm resta 0,8 por cm.
   const dh = heightCm - HEIGHT_MEAN[pos];
   const heightBonus = pos === 'C' || dh <= 0 ? dh * 0.35 : pos === 'PF' ? (dh <= 3 ? dh * 0.35 : 1.05 - 0.8 * (dh - 3)) : natural ? dh * 0.35 : Math.min(dh, 4) * 0.35 - (dh > 7 ? 0.5 * (dh - 7) : 0);
-  return clamp(s / sw + heightBonus + (POS_OFFSET[pos] ?? 0));
+  return clamp(best + heightBonus);
 }
 
 /**
@@ -152,11 +209,11 @@ export function naturalPenalty(p: { pos1: Pos; pos2: Pos | null }, slot: Pos): n
 
 /** v0.18: la media en un puesto es la de sus atributos en ese puesto (ponerle un puesto secundario no la cambia). */
 /** v0.19: la que usan el motor y la rotación para elegir (como en 0.18: la altura suma igual en cualquier puesto). */
-export function overallSel(a: Attrs, p: { height_cm: number }, slot: Pos): number {
-  return overall(a, slot, p.height_cm, true);
+export function overallSel(a: Attrs, p: { pos1: Pos; height_cm: number }, slot: Pos): number {
+  return overall(a, slot, p.height_cm, true, slot === p.pos1);
 }
 export function overallAt(a: Attrs, p: { pos1: Pos; pos2: Pos | null; height_cm: number }, slot: Pos): number {
-  return overall(a, slot, p.height_cm, slot === p.pos1);
+  return overall(a, slot, p.height_cm, slot === p.pos1, slot === p.pos1);
 }
 
 export interface NewPlayer {
@@ -187,7 +244,10 @@ export function makePotential(rng: Rng, ovr: number, age: number): { potential: 
 
 export function generatePlayer(rng: Rng, opts: { pos: Pos; quality: number; age: number; season: number; nationality: string; name: string }): NewPlayer {
   const { pos, quality, age } = opts;
-  const heightCm = Math.round(HEIGHT_MEAN[pos] + gauss(rng) * 3.8);
+  // v0.35: de vez en cuando sale un base o un escolta muy alto (como Magic Johnson o Luka Dončić): 10-18 cm más, mejor
+  // rebote y más fuerza, y algo menos de velocidad y defensa del manejador.
+  const jumbo = (pos === 'PG' && rng.chance(0.06)) || (pos === 'SG' && rng.chance(0.05)) ? (pos === 'PG' ? 10 : 8) + rng.int(0, 8) : 0;
+  const heightCm = Math.round(HEIGHT_MEAN[pos] + gauss(rng) * 3.8 + jumbo);
   const prof = PROFILE[pos];
   const attrs = {} as Attrs;
   // Un "estilo" propio para que dos jugadores del mismo nivel no sean clones.
@@ -202,8 +262,10 @@ export function generatePlayer(rng: Rng, opts: { pos: Pos; quality: number; age:
     if (a.key === 'sta') v = 55 + gauss(rng) * 12 + (quality - 55) * 0.3;
     if (a.group === 'men' && a.key !== 'exp') v = 50 + (quality - 55) * 0.4 + gauss(rng) * 12;
     if (a.group === 'fis' && age >= 30) v -= (age - 29) * 1.5;
+    if (jumbo && ['spd', 'agi', 'perd', 'pnr'].includes(a.key)) v -= jumbo * 0.45;
+    if (jumbo && a.key === 'str') v += jumbo * 0.5;
     if (['blk', 'oreb', 'dreb', 'intim', 'intd'].includes(a.key)) v += (heightCm - HEIGHT_MEAN[pos]) * 0.8;
-    attrs[a.key] = clamp(v);
+    attrs[a.key] = clamp(compress(v));
   }
   const i = POSITIONS.indexOf(pos);
   const pos2 = rng.chance(0.55) ? POSITIONS[Math.max(0, Math.min(4, i + (rng.chance(0.5) ? 1 : -1)))]! : null;
@@ -244,14 +306,15 @@ const AGE_GROUP: Record<AttrKey, AgeGroup> = {
 };
 /** Hasta qué edad mejora cada grupo y desde qué edad baja (y cuánto por año de más, con tope). */
 export const AGE_CURVE: Record<AgeGroup, { peak: number; from: number; rate: number; cap: number }> = {
-  atl: { peak: 24, from: 28, rate: 0.7, cap: 4.5 },
-  fue: { peak: 27, from: 31, rate: 0.5, cap: 3 },
-  hab: { peak: 27, from: 30, rate: 0.4, cap: 3 },
-  def: { peak: 27, from: 30, rate: 0.5, cap: 3.5 },
-  tir: { peak: 29, from: 33, rate: 0.3, cap: 2 },
-  cer: { peak: 31, from: 34, rate: 0.3, cap: 2 },
+  // v0.35: la edad pesa algo más desde los 30 (sin la bajada general de la 0.34, los de 33 o más se acumulaban arriba).
+  atl: { peak: 24, from: 28, rate: 0.85, cap: 6 },
+  fue: { peak: 27, from: 31, rate: 0.6, cap: 4 },
+  hab: { peak: 27, from: 29, rate: 0.55, cap: 5 },
+  def: { peak: 27, from: 29, rate: 0.6, cap: 5 },
+  tir: { peak: 29, from: 32, rate: 0.5, cap: 3.5 },
+  cer: { peak: 31, from: 34, rate: 0.35, cap: 2.5 },
 };
-export const growthRate = (age: number) => (age <= 18 ? 0.3 : age <= 20 ? 0.34 : age <= 22 ? 0.26 : age <= 25 ? 0.3 : age <= 26 ? 0.25 : age <= 27 ? 0.2 : 0);
+export const growthRate = (age: number) => (age <= 18 ? 0.3 : age <= 20 ? 0.34 : age <= 22 ? 0.26 : age <= 25 ? 0.3 : age <= 26 ? 0.17 : age <= 27 ? 0.1 : 0);
 
 export function developAttrs(rng: Rng, a: Attrs, age: number, ovr: number, potential: number, longevity = 0, opts: { mpg?: number | null; work?: number; bloom?: boolean } = {}): Attrs {
   const room = Math.max(0, potential - ovr);
@@ -281,7 +344,8 @@ export function developAttrs(rng: Rng, a: Attrs, age: number, ovr: number, poten
     if (ageD >= g.from) delta -= Math.min(g.cap, g.rate * (ageD - g.from + 1)) * slow;
     if (d.key === 'exp') delta = 4 + rng.int(0, 3);
     if (d.key === 'iq' && age <= 30) delta = Math.max(delta, 1);
-    out[d.key] = clamp(a[d.key] + delta);
+    // v0.35: arriba cada punto cuesta más (y también se pierde más despacio): ver SCALE.
+    out[d.key] = ['exp'].includes(d.key) ? clamp(a[d.key] + delta) : addSkill(a[d.key], delta, rng);
   }
   return out;
 }
@@ -292,7 +356,9 @@ export function developAttrs(rng: Rng, a: Attrs, age: number, ovr: number, poten
  * de todos los atributos en la misma proporción. Las bajadas no se tocan.
  */
 export function capToPotential(prev: Attrs, next: Attrs, pos: Pos, height: number, ovr: number, potential: number, margin = 1): Attrs {
-  const ceiling = Math.max(ovr, potential) + margin;
+  // v0.35: el margen es sobre el potencial, no sobre la media de hoy: antes cada semana se podía pasar un punto más y el
+  // potencial no era ningún techo (por ahí subía casi todo el mundo).
+  const ceiling = Math.max(ovr, potential + margin);
   if (overall(next, pos, height) <= ceiling) return next;
   const at = (f: number) => {
     const out = { ...next };
@@ -316,9 +382,11 @@ export function capToPotential(prev: Attrs, next: Attrs, pos: Pos, height: numbe
  * v0.27: mueve la media 1 punto arriba o abajo tocando los atributos que más pesan en su puesto (de uno en uno, por
  * orden de peso, hasta que la media cambia). Para las medias dinámicas por rendimiento.
  */
-export function nudgeOverall(a: Attrs, pos: Pos, height: number, dir: 1 | -1): Attrs {
+export function nudgeOverall(a: Attrs, pos: Pos, height: number, dir: 1 | -1, first: readonly AttrKey[] = []): Attrs {
   const start = overall(a, pos, height);
-  const keys = Object.entries(OVR_W[pos]).sort((x, y) => (y[1] ?? 0) - (x[1] ?? 0)).map(([k]) => k as AttrKey);
+  // v0.35: primero lo que de verdad ha hecho mejor o peor (`first`); si no basta, lo que más pesa en su puesto.
+  const w = Object.entries(bestRole(a, pos).weights).sort((x, y) => (y[1] ?? 0) - (x[1] ?? 0)).map(([k]) => k as AttrKey);
+  const keys = first.length ? [...first, ...first, ...first, ...w.filter((k) => !first.includes(k))] : w;
   const out = { ...a };
   for (let step = 0; step < 40; step++) {
     const k = keys[step % keys.length]!;

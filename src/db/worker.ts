@@ -45,6 +45,7 @@ import { type Region, clubRanking, leaguesSummary } from '../core/ranking';
 import { Rng } from '../core/rng';
 import * as W from '../core/world';
 import * as MJ from '../core/myplayer';
+import * as MM from '../core/mymatch';
 import type { AttrKey } from '../core/attributes';
 import * as C from '../core/coach';
 import * as AD from '../core/advisor';
@@ -373,6 +374,8 @@ async function careerAdvance(step: MJ.CareerStep): Promise<{ stop: string | null
   const t0 = Date.parse(MJ.careerView(db)!.date);
   const span = step === 'semana' ? 7 : step === 'mes' ? 30 : 9999;
   let days = 0;
+  // v0.35: un partido a medio jugar se acaba antes de seguir.
+  if (MJ.getMy(db)!.match) { const r = MM.finish(db); if (step === 'partido' || r.over || r.stop) return { stop: r.over ? 'fin' : r.stop, days: 1 }; }
   let stop: string | null = MJ.pendingStop(MJ.getMy(db)!);
   while (!stop && !cancelRequested && days < 400) {
     const r = MJ.careerDay(db);
@@ -382,6 +385,7 @@ async function careerAdvance(step: MJ.CareerStep): Promise<{ stop: string | null
     postMessage({ event: 'progress', progress: { done: days, total: 0, season: u.game_season, day: u.game_day, lastMs: 0, stage: u.phase } });
     if (r.over) { stop = 'fin'; break; }
     if (step === 'partido' && r.played) break;
+    if (step === 'grande' && MJ.bigTomorrow(db)) break;
     const d = MJ.today(db);
     if ((Date.parse(d) - t0) / 86_400_000 >= span) break;
     await new Promise((res) => setTimeout(res, 0));
@@ -510,9 +514,28 @@ const ops: Record<string, (a: any) => unknown> = {
   careerStart: ({ offer }: { offer: MJ.Offer }) => { MJ.startAt(db, offer); return MJ.careerView(db); },
   career: () => MJ.careerView(db),
   careerAdvance: ({ step }: { step: MJ.CareerStep }) => careerAdvance(step),
+  // v0.35: jugar los momentos del partido.
+  careerPlay: async () => {
+    cancelRequested = false;
+    const stop = MJ.pendingStop(MJ.getMy(db)!);
+    if (stop) return { state: 'para', stop };
+    for (let i = 0; i < 400 && !cancelRequested; i++) {
+      const r = MM.matchDay(db);
+      if (r) return { ...r };
+      const u = getUniverse(db)!;
+      postMessage({ event: 'progress', progress: { done: i, total: 0, season: u.game_season, day: u.game_day, lastMs: 0, stage: u.phase } });
+      await new Promise((res) => setTimeout(res, 0));
+    }
+    return { state: 'para', stop: null };
+  },
+  careerMatch: () => MM.matchView(db),
+  careerMoment: ({ option }: { option: number }) => ({ ...MM.play(db, option), view: MM.matchView(db) }),
+  careerFinish: () => MM.finish(db),
+  careerMeta: ({ key }: { key: string }) => MJ.setMeta(db, key),
   careerDecide: ({ option }: { option: number }) => MJ.decide(db, option),
   careerSpend: ({ attr, n }: { attr: AttrKey; n?: number }) => MJ.spend(db, attr, n ?? 1),
   careerSpendAuto: () => MJ.spendAuto(db),
+  careerAuto: ({ on }: { on: boolean }) => MJ.setAuto(db, on),
   careerPlan: ({ focus, load }: { focus: MJ.MyState['focus']; load: MJ.MyState['load'] }) => MJ.setPlan(db, focus, load),
   careerAccept: ({ id }: { id: string }) => MJ.acceptOffer(db, id),
   careerReject: () => MJ.rejectNow(db),
@@ -642,6 +665,8 @@ const ops: Record<string, (a: any) => unknown> = {
   setAgents: ({ on }: { on: boolean }) => AG.setAgents(db, on),
   analysis: ({ id, season }: { id: number; season?: number }) => Q.playerAnalysis(db, id, season ?? getUniverse(db)!.game_season),
   evolution: ({ id }: { id: number }) => Q.playerEvolution(db, id),
+  ratingWhy: ({ id }: { id: number }) => Q.ratingWhy(db, id),
+  playerImpact: ({ id }: { id: number }) => Q.playerImpact(db, id),
   markRead: ({ clubId, ids }: { clubId: number; ids?: number[] }) => {
     if (ids?.length) db.exec(`UPDATE news SET read = 1 WHERE club_id = ? AND id IN (${ids.map(Number).join(',')})`, [clubId]);
     else db.exec('UPDATE news SET read = 1 WHERE club_id = ?', [clubId]);
@@ -715,6 +740,7 @@ const ops: Record<string, (a: any) => unknown> = {
   renew: ({ id, salary, years, clause, promise, extras }: { id: number; salary: number; years: number; clause?: number | null; promise?: PromiseTerms | null; extras?: TR.Extras | null }) => deal(id, extras, () => M.renewPlayer(db, id, salary, years, clause ?? null, promise ?? null)),
   scoutRival: ({ gameId }: { gameId: number }) => SC.scoutRival(db, gameId),
   applyAdvice: ({ clubId, advice }: { clubId?: number; advice: SC.Advice }) => SC.applyAdvice(db, clubId ?? getUniverse(db)!.user_club_id!, advice),
+  names: ({ ids }: { ids: number[] }) => (ids.length ? db.rows<{ id: number; name: string }>(`SELECT id, name FROM player WHERE id IN (${ids.map(Number).join(',')})`) : []),
   units: ({ clubId }: { clubId: number }) => SC.lineupUnits(db, clubId, getUniverse(db)!.game_season),
   presets: ({ clubId }: { clubId: number }) => SC.presets(db, clubId),
   savePreset: ({ clubId, slot, name, tactics }: { clubId: number; slot: number; name: string; tactics: Tactics }) => SC.savePreset(db, clubId, slot, name, tactics),

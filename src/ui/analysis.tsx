@@ -118,8 +118,8 @@ export function EvolutionView({ id }: { id: number }) {
   const Y = (v: number) => H - 14 - ((v - lo) / Math.max(1, hi - lo)) * (H - 28);
   const line = (k: 'ovr' | 'off' | 'def' | 'fis') => A.map((a, i) => `${i ? 'L' : 'M'}${X(i).toFixed(1)} ${Y(a[k]).toFixed(1)}`).join('');
   // v0.16: más simple: solo la línea de la media y, debajo, una tabla con lo que cambia cada temporada.
-  const d = (i: number, k: 'ovr' | 'off' | 'def' | 'fis') => (i > 0 ? Math.round(A[i]![k] - A[i - 1]![k]) : null);
-  const delta = (v: number | null) => (v === null || v === 0 ? <span className="muted">=</span> : <span className={v > 0 ? 'good' : 'bad'}>{v > 0 ? '▲' : '▼'}{Math.abs(v)}</span>);
+  const d = (i: number, k: 'ovr' | 'off' | 'def' | 'fis') => (i > 0 && !(A[i]!.cut && k !== 'ovr') ? Math.round(A[i]![k] - A[i - 1]![k]) : null);
+  const delta = (v: number | null) => (v === null ? null : v === 0 ? <span className="muted">=</span> : <span className={v > 0 ? 'good' : 'bad'}>{v > 0 ? '▲' : '▼'}{Math.abs(v)}</span>);
   return (
     <>
       <section>
@@ -150,7 +150,7 @@ export function EvolutionView({ id }: { id: number }) {
             </tbody>
           </table>
         </div>
-        <p className="muted small">Ataque, defensa y físico: media de sus atributos de cada grupo. Las flechas, lo que ha cambiado respecto a la temporada anterior.</p>
+        <p className="muted small">Ataque, defensa y físico: media de sus atributos de cada grupo. Las flechas, lo que ha cambiado respecto a la temporada anterior.{A.some((a) => a.cut) && ' En la temporada en la que llegó la escala mundial (versión 0.35) no se comparan: los atributos se midieron de nuevo.'}</p>
       </section>
       <section>
         <h3>Estadísticas por temporada</h3>

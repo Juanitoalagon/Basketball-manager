@@ -4,7 +4,6 @@ import { wrapDb } from '../src/db/adapter';
 import { migrate, type Db } from '../src/core/schema';
 import { chooseClub, createUniverse, loadTeam } from '../src/core/season';
 import { BUILTIN_PACK, applyDataFixes } from '../src/core/realpack';
-import { LEVEL_BASE, levelCurve, levelGoal, levelShift } from '../src/core/level';
 import { pruneOld, tidyLight, uniqueNames } from '../src/core/tidy';
 import { poachRound } from '../src/core/freeagency';
 import { BOX_FIELDS, type EngineTeam, TEND_KEYS, naturalTendencies, simulateGame } from '../src/core/engine';
@@ -55,22 +54,6 @@ describe('v0.34: base de datos más rápida', () => {
     expect(d.rows('SELECT * FROM t')).toEqual([{ a: 1 }]);
     d.exec('ALTER TABLE t ADD COLUMN b INTEGER DEFAULT 5');
     expect(d.rows('SELECT * FROM t')).toEqual([{ a: 1, b: 5 }]);
-  });
-});
-
-describe('v0.34: nivel general estable', () => {
-  const world = (up: number) => Array.from({ length: 2000 }, (_, i) => { const r = i + 1; let v = LEVEL_BASE[11]!; const K = [5, 10, 25, 50, 100, 150, 250, 400, 600, 900, 1300, 1800]; for (let k = 0; k < K.length; k++) if (r <= K[k]!) { v = LEVEL_BASE[k]!; break; } return v + up; });
-  it('una partida normal no se toca; una inflada baja como mucho 1 punto al año', () => {
-    const flat = levelCurve(world(0));
-    expect(Math.abs(levelShift(flat, levelGoal(null), 100))).toBeLessThan(2);
-    const high = levelCurve(world(6));
-    const g1 = levelGoal(high);
-    high.forEach((h, i) => { expect(h - g1[i]!).toBeLessThanOrEqual(1.0001); expect(g1[i]!).toBeGreaterThanOrEqual(LEVEL_BASE[i]!); });
-  });
-  it('el ajuste está limitado y se apaga en los puestos de abajo', () => {
-    const cur = LEVEL_BASE.map((x) => x + 20);
-    expect(levelShift(cur, [...LEVEL_BASE], 3)).toBe(4);
-    expect(levelShift(cur, [...LEVEL_BASE], 5000)).toBe(0);
   });
 });
 

@@ -25,6 +25,9 @@ import { cupoAllowsIn } from './world';
 import { gameGrade, type GradeLine } from './grade';
 import { Rng, mixSeed } from './rng';
 import { cupoOf } from './names';
+import type { MatchReport, MatchState } from './mymatch';
+import { myPatch } from './mypatch';
+import { bigGame, legacyLevel, legacyOf, metaView, nemesisView, pickNemesis } from './mylegacy';
 
 export type PlaceKind = 'cantera' | 'instituto' | 'ncaa' | 'club';
 export interface Place { kind: PlaceKind; club: number | null; name: string; salary: number; until: number; role: string; back?: { club: number; name: string; salary: number; until: number } | null }
@@ -51,6 +54,10 @@ export interface MyState {
   goals: Goal[]; goalsSeason: number; streak: number; form: number;
   story: { title: string; lines: string[] } | null; seen: string[]; summerDone: number;
   ended: { season: number; age: number } | null;
+  /** v0.35: partido a medio jugar, parte del último, lo aprendido en la pista, su rival de generación y su meta. */
+  auto?: boolean; match?: MatchState | null; report?: MatchReport | null; learn?: Partial<Record<AttrKey, number>>; playedByHand?: number;
+  nemesis?: { pid: number; w: number; l: number; seasons: { s: number; me: number; him: number }[] } | null;
+  meta?: { key: string; since: number } | null; metas?: { key: string; season: number }[];
   /** Cuándo llegó a su equipo: los partidos de antes no son suyos. */
   joined?: { season: number; day: number };
 }
@@ -272,6 +279,7 @@ export function startAt(db: Db, offer: Offer): MyState {
     st.trust = 50;
     say(db, st, 'contrato', offer.kind === 'cantera' ? `Entras en la cantera de ${offer.name}.` : offer.kind === 'instituto' ? `Haces las maletas: ${offer.name}.` : offer.kind === 'ncaa' ? `Empiezas en la NCAA con ${offer.name}.` : `Firmas tu primer contrato profesional con ${offer.name}.`);
     setGoals(db, st);
+    pickNemesis(db, st, u.game_season);
     saveMy(db, st);
     bumpRevision(db);
     return st;
@@ -300,6 +308,20 @@ export function juniorLine(rng: Rng, p: { attrs: Attrs; ovr: number; pos1: Pos; 
   return { win: rng.chance(cl(0.5 + d * 0.012 + (grade - 6) * 0.09, 0.08, 0.95)), min, pts, reb, ast, stl, blk, grade };
 }
 
+function patchJunior(l: Omit<JuniorGame, 'date' | 'rival'>, d: Partial<Record<string, number>>, win: boolean): void {
+  const g0 = l.pts * 0.8 + l.reb + 1.2 * l.ast + 1.5 * l.stl + 1.3 * l.blk;
+  l.pts = Math.max(0, l.pts + (d.pts ?? 0)); l.reb = Math.max(0, l.reb + (d.orb ?? 0) + (d.drb ?? 0)); l.ast = Math.max(0, l.ast + (d.ast ?? 0));
+  l.stl = Math.max(0, l.stl + (d.stl ?? 0)); l.blk = Math.max(0, l.blk + (d.blk ?? 0)); l.win = win;
+  const g1 = l.pts * 0.8 + l.reb + 1.2 * l.ast + 1.5 * l.stl + 1.3 * l.blk - 1.2 * (d.tov ?? 0);
+  l.grade = Math.round(cl(l.grade + (g1 - g0) / 6.5, 2, 10) * 10) / 10;
+}
+/** Apunta algo en el diario (para mymatch.ts). */
+export const note = (db: Db, st: MyState, k: LogRow['k'], t: string): void => { say(db, st, k, t); };
+/** ¿Cabe este reparto de atributos por debajo de su techo? */
+export const fits = (p: PRow, a: Attrs): boolean => overall(a, p.pos1, p.height_cm) <= Math.max(p.potential, p.ovr);
+/** Guarda sus atributos nuevos. */
+export function writeMine(db: Db, st: MyState, a: Attrs): number { const p = myRow(db, st.pid); return writeAttrs(db, st.pid, uni(db).game_season, a, p.pos1, p.height_cm); }
+
 /* ───────────── Semana a semana ───────────── */
 
 const LOAD = { suave: { xp: 0.7, fat: -0.05 }, normal: { xp: 1, fat: 0 }, duro: { xp: 1.35, fat: 0.055 } } as const;
@@ -307,7 +329,8 @@ export const ageXp = (age: number) => (age <= 18 ? 1.3 : age <= 20 ? 1.2 : age <
 export function weeklyXp(st: MyState, p: { age: number; ovr: number; potential: number }, mpg: number, injured: boolean): number {
   const gear = 1 + (st.goods.includes('gimnasio') ? 0.08 : 0) + (st.goods.includes('pista') ? 0.1 : 0) + (st.goods.includes('entrenador') ? 0.12 : 0) + AGENTS.find((a) => a.key === st.agent)!.xp + (st.focus === 'todo' ? 0.1 : 0);
   const room = cl((p.potential - p.ovr) / 12, 0.3, 1.25);
-  return 0.85 * LOAD[st.load].xp * ageXp(p.age) * (0.7 + 0.6 * Math.min(1, mpg / 26)) * gear * room * (injured ? 0.35 : 1);
+  // v0.35: 0,65 (antes 0,85): jugar los partidos tú también te mejora (mymatch.ts).
+  return 0.65 * LOAD[st.load].xp * ageXp(p.age) * (0.7 + 0.6 * Math.min(1, mpg / 26)) * gear * room * (injured ? 0.35 : 1);
 }
 
 function seasonLine(db: Db, pid: number, season: number) {
@@ -377,6 +400,7 @@ export function careerTick(db: Db, st: MyState): TickOut {
   const u = uni(db);
   const season = u.game_season;
   const out: TickOut = { played: false, stop: null };
+  if (!st.nemesis) pickNemesis(db, st, season); // carreras empezadas antes de la 0.35
   const moved = holdPlayer(db, st);
   if (moved) { say(db, st, 'contrato', moved); st.story = { title: 'Cambio de equipo', lines: [moved] }; out.stop = 'aviso'; }
   const p0 = myRow(db, st.pid);
@@ -394,6 +418,11 @@ export function careerTick(db: Db, st: MyState): TickOut {
     for (const g of recentGames(db, st, 8, st.day).filter((x) => !st.games.includes(x.id)).reverse()) {
       st.games.push(g.id);
       out.played = true;
+      if (st.nemesis && g.line && db.rows('SELECT 1 FROM game_player_box b WHERE b.game_id = ? AND b.player_id = ? AND b.sec > 0', [g.id, st.nemesis.pid]).length + db.rows('SELECT 1 FROM game x JOIN player q ON q.club_id IN (x.home_id, x.away_id) WHERE x.id = ? AND q.id = ? AND q.club_id <> ? AND x.engine_version = ?', [g.id, st.nemesis.pid, st.place.club, 'rapido']).length > 0) {
+        if (g.win) st.nemesis.w++; else st.nemesis.l++;
+        const him = db.rows<{ name: string }>('SELECT name FROM player WHERE id = ?', [st.nemesis.pid])[0]!.name;
+        say(db, st, 'partido', `Duelo con ${him}: ${g.win ? 'ganas' : 'pierdes'} y sumas ${g.pts} puntos. Vais ${st.nemesis.w}-${st.nemesis.l}.`);
+      }
       const comp = db.rows<{ c: number }>('SELECT competition_id AS c FROM game WHERE id = ?', [g.id])[0]!.c;
       if (!g.line) {
         if (p0.injury_games === 0) { st.dnp++; st.trust = cl(st.trust - 0.4); }
@@ -421,6 +450,9 @@ export function careerTick(db: Db, st: MyState): TickOut {
       if (injured) db.exec('UPDATE player SET injury_games = MAX(0, injury_games - 1), injury = CASE WHEN injury_games <= 1 THEN NULL ELSE injury END WHERE id = ?', [st.pid]);
       else if (u.phase !== 'fin' && rng.chance(0.85)) {
         const l = juniorLine(rng, p, juniorLevel(st.place.kind, p.age), st.trust);
+        // v0.35: lo que cambiaron las jugadas que jugaste tú.
+        const mp = myPatch(db, -1);
+        if (mp) patchJunior(l, mp.box[st.pid] ?? {} , st.match ? st.match.base.own + mp.own > st.match.base.opp + mp.opp : l.win);
         const rival = st.place.kind === 'cantera' ? rng.pick(JR_RIVALS.filter((x) => !st.place.name.includes(x))) : rng.pick(HIGH_SCHOOLS.filter((x) => x !== st.place.name)).replace(/ \(.*/, '');
         st.junior.push({ date: today(db), rival, ...l });
         const team = st.place.name;
@@ -461,12 +493,13 @@ export function careerTick(db: Db, st: MyState): TickOut {
     say(db, st, 'lesion', t);
     if (p1.injury_games >= 5) { st.story = { title: 'Lesionado', lines: [t, 'Mientras te recuperas sigues sumando puntos de mejora, pero muchos menos.'] }; out.stop = 'aviso'; }
   }
+  if (st.auto && st.xp >= 4) { const q = myRow(db, st.pid); const { a, n } = allocate(st, q); if (n) writeAttrs(db, st.pid, season, a, q.pos1, q.height_cm); }
   checkGoals(db, st);
   sponsorTick(db, st, rng);
-  // Una decisión cada dos o tres semanas.
-  if (!st.event && st.week - st.lastEvent >= 2 && rng.chance(0.55)) {
+  // v0.35: una decisión cada mes, más o menos (antes, cada dos o tres semanas): lo importante pasa en los partidos.
+  if (!st.event && st.week - st.lastEvent >= 3 && rng.chance(0.45)) {
     const c = context(db, st);
-    const pool = EVENTS.filter((e) => (st.cool[e.key] ?? -99) + (e.cd ?? 8) <= st.week && e.when(c));
+    const pool = EVENTS.filter((e) => (st.cool[e.key] ?? -99) + Math.max(26, (e.cd ?? 8) * 2.5) <= st.week && e.when(c));
     if (pool.length) {
       const tot = pool.reduce((s, e) => s + (e.w ?? 1), 0);
       let r = rng.next() * tot;
@@ -603,6 +636,14 @@ function endOfSeason(db: Db, st: MyState) {
   }
   const champ = st.place.club !== null && !isJunior(st) ? db.rows<{ n: string }>('SELECT k.name AS n FROM season_result r JOIN competition k ON k.id = r.competition_id WHERE r.season = ? AND r.champion_id = ?', [s, st.place.club]) : [];
   for (const c of champ) { lines.push(`Campeón: ${c.n}.`); say(db, st, 'premio', `Campeón de ${c.n} con ${st.place.name}.`); st.xp += 5; st.fame = cl(st.fame + 5); }
+  // v0.35: la meta que eligió y cómo va contra su rival de generación.
+  const mt = metaView(db, st).current;
+  if (mt && mt.v >= mt.t) { (st.metas ??= []).push({ key: mt.key, season: s }); st.meta = null; st.xp += 10; st.fame = cl(st.fame + 8); lines.push(`Meta cumplida: ${mt.label.toLowerCase()}. +10 puntos de mejora. Elige la siguiente.`); say(db, st, 'hito', `Meta cumplida: ${mt.label.toLowerCase()}.`); }
+  if (st.nemesis) {
+    const mine = legacyOf(db, st.pid);
+    const nv = nemesisView(db, st, s, mine);
+    if (nv) { st.nemesis.seasons.push({ s, me: mine, him: nv.legacy }); if (nv.line && nv.mine) lines.push(`${nv.name}, tu rival, acaba con ${n1(nv.line.pts)} puntos por partido y ${nv.legacy} de legado; tú llevas ${mine}.`); }
+  }
   // Lo que ha pasado en la pista mueve su techo: una gran temporada jugando mucho lo sube.
   const p = myRow(db, st.pid);
   if (f && f.grade !== null && f.gp >= 15 && p.age <= 27) {
@@ -999,10 +1040,7 @@ export function spend(db: Db, attr: AttrKey, n = 1): Res {
   });
 }
 /** Reparte todos los puntos en lo que más cuenta para su puesto (o en el bloque que entrena). */
-export function spendAuto(db: Db): Res {
-  const st = need(db);
-  const season = uni(db).game_season;
-  const p = myRow(db, st.pid);
+function allocate(st: MyState, p: ReturnType<typeof myRow>): { a: Attrs; n: number } {
   const a = { ...p.attrs };
   const w = ovrWeights(p.pos1);
   let n = 0;
@@ -1021,6 +1059,13 @@ export function spendAuto(db: Db): Res {
     a[best]++;
     n++;
   }
+  return { a, n };
+}
+export function spendAuto(db: Db): Res {
+  const st = need(db);
+  const season = uni(db).game_season;
+  const p = myRow(db, st.pid);
+  const { a, n } = allocate(st, p);
   if (!n) return { ok: false, message: st.xp < 1 ? 'No te quedan puntos.' : 'Has llegado a tu techo. Una gran temporada con minutos lo puede subir.' };
   return transaction(db, () => {
     const o = writeAttrs(db, st.pid, season, a, p.pos1, p.height_cm);
@@ -1037,6 +1082,13 @@ export function setPlan(db: Db, focus: MyState['focus'], load: MyState['load']):
   st.load = load;
   saveMy(db, st);
   return { ok: true, message: 'Plan de trabajo cambiado.' };
+}
+/** v0.35: que los puntos se repartan solos según llegan (en el bloque del plan). */
+export function setAuto(db: Db, on: boolean): Res {
+  const st = need(db);
+  st.auto = on;
+  saveMy(db, st);
+  return on && st.xp >= 1 ? spendAuto(db) : { ok: true, message: on ? 'Desde ahora se reparten solos.' : 'Los repartes tú.' };
 }
 export function buyGood(db: Db, key: string): Res {
   const st = need(db);
@@ -1085,7 +1137,7 @@ export function clearStory(db: Db): void { const st = need(db); st.story = null;
 
 /* ───────────── Avanzar ───────────── */
 
-export type CareerStep = 'partido' | 'semana' | 'mes' | 'fin';
+export type CareerStep = 'partido' | 'semana' | 'mes' | 'fin' | 'grande';
 /** Un paso: avanza hasta que haya algo que ver (partido, fechas, decisión, oferta, lesión o final de temporada). */
 export function careerDay(db: Db): TickOut & { over: boolean } {
   const st = need(db);
@@ -1098,6 +1150,20 @@ export function careerDay(db: Db): TickOut & { over: boolean } {
     saveMy(db, cur);
     return { ...t, over: r.seasonOver };
   });
+}
+/** v0.35: el próximo partido, si es mañana, y si es señalado (para parar justo antes). */
+export function bigTomorrow(db: Db): boolean {
+  const st = getMy(db);
+  if (!st || isJunior(st) || !st.place.club) return false;
+  const u = uni(db);
+  const g = db.rows<{ day: number; competition_id: number; stage: string; home_id: number; away_id: number }>("SELECT day, competition_id, stage, home_id, away_id FROM game WHERE season = ? AND status IN ('pendiente', 'rapido') AND (home_id = ? OR away_id = ?) ORDER BY day, id LIMIT 1", [u.game_season, st.place.club, st.place.club])[0];
+  return !!g && g.day <= u.game_day + 1 && bigGame(db, st, g) !== null;
+}
+export function setMeta(db: Db, key: string): Res {
+  const st = need(db);
+  st.meta = { key, since: uni(db).game_season };
+  saveMy(db, st);
+  return { ok: true, message: 'Meta elegida.' };
 }
 export const pendingStop = (st: MyState): string | null => (st.story ? 'aviso' : st.event ? 'decision' : st.offers.some((o) => o.now) ? 'oferta' : null);
 
@@ -1160,10 +1226,11 @@ export function careerView(db: Db) {
   const p = myRow(db, st.pid);
   const club = st.place.club ? clubRow(db, st.place.club) ?? null : null;
   const f = seasonForm(db, st);
+  const legacy = legacyOf(db, st.pid);
   const def = st.event ? eventDef(st.event.key) : null;
   const ctx = def ? context(db, st) : null;
   const next = st.place.kind === 'club' || st.place.kind === 'ncaa'
-    ? db.rows<{ day: number; date: string | null; home_id: number; hn: string; an: string; comp: string }>("SELECT g.day, g.date, g.home_id, h.name AS hn, a.name AS an, k.name AS comp FROM game g JOIN club h ON h.id = g.home_id JOIN club a ON a.id = g.away_id JOIN competition k ON k.id = g.competition_id WHERE g.season = ? AND g.status IN ('pendiente', 'rapido') AND (g.home_id = ? OR g.away_id = ?) ORDER BY g.day, g.id LIMIT 1", [season, st.place.club, st.place.club])[0] ?? null
+    ? db.rows<{ day: number; date: string | null; home_id: number; away_id: number; competition_id: number; stage: string; hn: string; an: string; comp: string }>("SELECT g.day, g.date, g.home_id, g.away_id, g.competition_id, g.stage, h.name AS hn, a.name AS an, k.name AS comp FROM game g JOIN club h ON h.id = g.home_id JOIN club a ON a.id = g.away_id JOIN competition k ON k.id = g.competition_id WHERE g.season = ? AND g.status IN ('pendiente', 'rapido') AND (g.home_id = ? OR g.away_id = ?) ORDER BY g.day, g.id LIMIT 1", [season, st.place.club, st.place.club])[0] ?? null
     : null;
   const team = club ? allTeams(db, st.pid, season).find((t) => t.id === club.id) : undefined;
   const role = team && !isJunior(st) ? roleIn(team, p.ovr + Math.round((st.trust - 50) / 17), p.pos1) : null;
@@ -1180,10 +1247,11 @@ export function careerView(db: Db) {
     meters: { trust: Math.round(st.trust), mates: Math.round(st.mates), fame: Math.round(st.fame), morale: p.morale, energy: Math.round(100 - p.fatigue * 100) },
     injury: p.injury_games > 0 ? { games: p.injury_games, text: p.injury ?? 'Lesión' } : null,
     form: f, games: isJunior(st) ? [] : recentGames(db, st, 6), junior: isJunior(st) ? [...st.junior].reverse().slice(0, 6) : [], juniors: st.juniors, dnp: st.dnp,
-    next: next ? { date: next.date ?? dateOfDay(season, next.day), home: next.home_id === st.place.club, rival: next.home_id === st.place.club ? next.an : next.hn, comp: next.comp } : null,
-    xp: st.xp, xpWeek: Math.round(weeklyXp(st, p, mpgOf(db, st), p.injury_games > 0) * 10) / 10, focus: st.focus, load: st.load,
+    next: next ? { date: next.date ?? dateOfDay(season, next.day), home: next.home_id === st.place.club, rival: next.home_id === st.place.club ? next.an : next.hn, comp: next.comp, big: bigGame(db, st, next) } : null,
+    match: !!st.match, report: st.report ?? null, learn: st.learn ?? {}, legacy: { value: legacy, ...legacyLevel(legacy) }, nemesis: nemesisView(db, st, season, legacy), meta: metaView(db, st), playedByHand: st.playedByHand ?? 0,
+    xp: st.xp, xpWeek: Math.round(weeklyXp(st, p, mpgOf(db, st), p.injury_games > 0) * 10) / 10, focus: st.focus, load: st.load, auto: !!st.auto,
     goals: st.goals.map((g) => ({ ...g, value: Math.round(goalValue(db, st, g, f) * 10) / 10 })),
-    event: def && ctx ? { title: def.title, text: def.text(ctx), options: def.options(ctx).map((o) => ({ label: o.label, hint: o.hint, risk: o.risk ? Math.round(o.risk.p * 100) : null })) } : null,
+    event: def && ctx ? { title: def.title, text: def.text(ctx), options: def.options(ctx).map((o) => ({ label: o.label, hint: o.hint, fx: fxText(o.fx), risk: o.risk ? Math.round(o.risk.p * 100) : null })) } : null,
     story: st.story, sponsor: st.sponsor, sponsorOffer: st.sponsorOffer, offers: st.offers, offersNow: st.offers.some((o) => o.now), nextPlace: st.next, bound,
     draft: { can: canDraft(db, st), declared: !!st.draft, firstOnly: st.draft?.firstOnly ?? true, work: st.draft?.work ?? 0, stock: canDraft(db, st) ? draftStock(db, st) : null, pick: st.pick },
     canAsk: st.place.kind === 'club' && (u.phase === 'fin' ? st.place.until > season : windowState(db).open), money: st.money, earned: Math.round(st.earned), goods: st.goods,

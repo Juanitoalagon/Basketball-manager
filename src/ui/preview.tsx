@@ -52,10 +52,10 @@ function TeamCard({ t, nav }: { t: TeamP; nav: Nav }) {
         {t.recent.length > 0 && <> · últimos: {t.recent.map((r, i) => <b key={i} className={r === 'G' ? 'good' : 'bad'}>{r}</b>)}</>}
       </div>
       <p className="small">{style(t).join(' · ')}.</p>
-      <div className="oncourt three">
+      <div className={`oncourt three ${t.top.some((p) => p.origin !== 'real') ? '' : 'noface'}`}>
         {t.top.map((p) => (
           <div key={p.id} className="pc" onClick={() => nav.player(p.id)}>
-            {p.origin !== 'real' ? <Face id={p.id} nationality={p.nationality} age={p.age} colors={t.club.colors} size={36} /> : <span className="face" style={{ width: 36, height: 54 }} />}
+            {p.origin !== 'real' ? <Face id={p.id} nationality={p.nationality} age={p.age} colors={t.club.colors} size={36} /> : null}
             <div className="n">{shortName(p.name)}</div>
             <div className="arch">{p.archetype}</div>
             <div className="muted">{p.pos1} · {p.ovr}</div>
@@ -75,13 +75,30 @@ function TeamCard({ t, nav }: { t: TeamP; nav: Nav }) {
 }
 
 type Report = NonNullable<ReturnType<typeof SC.scoutRival>>;
+function TipList({ title, tips, onApply, empty, cls }: { title: string; tips: SC.Tip[]; onApply: (a: { text: string; advice: SC.Advice }) => void; empty: string; cls: string }) {
+  return (
+    <div className={`tips ${cls}`}>
+      <h4>{title}</h4>
+      {tips.length === 0 ? <p className="muted small">{empty}</p> : (
+        <ul className="plain advice">
+          {tips.map((t, i) => (
+            <li key={i}>
+              <span>{t.text}</span>
+              {t.advice && <button className="sec" onClick={() => onApply({ text: t.text, advice: t.advice! })}>Aplicar</button>}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
 /** Informe del ayudante sobre el rival, con un botón para aplicar cada consejo a tus tácticas. */
 export function RivalReport({ gameId, nav, onApplied }: { gameId: number; nav: Nav; onApplied?: (t: Tactics) => void }) {
   const { data, reload } = useData<Report | null>('scoutRival', { gameId }, [gameId]);
   // v0.16: lo aplicado deja de salir (se vuelve a calcular con tu táctica nueva) y se puede deshacer.
   const [undo, setUndo] = useState<{ t: Tactics; text: string } | null>(null);
   if (!data) return null;
-  const apply = async (a: Report['advice'][number]) => {
+  const apply = async (a: { text: string; advice: SC.Advice }) => {
     const before = await call<Tactics>('tactics', { clubId: undefined });
     const t = await call<Tactics>('applyAdvice', { advice: a.advice });
     setUndo({ t: before, text: a.text });
@@ -100,22 +117,15 @@ export function RivalReport({ gameId, nav, onApplied }: { gameId: number; nav: N
       <h3>Informe del ayudante: {data.oppName}</h3>
       <div className="kv small">
         <span>Ataque</span><b>{data.offense}</b>
-        <span>Defensa</span><b>{data.defense}</b>
         <span>Ritmo</span><b>{data.pace === 'rapido' ? 'Rápido' : data.pace === 'lento' ? 'Lento' : 'Normal'}</b>
         <span>Triples</span><b>{data.three === null ? '—' : `${Math.round(data.three * 100)} % de sus tiros`}{data.leagueThree !== null && <span className="muted"> (liga {Math.round(data.leagueThree * 100)} %)</span>}{data.threePct !== null && <> · acierto {Math.round(data.threePct * 100)} %{data.leagueThreePct !== null && <span className="muted"> (liga {Math.round(data.leagueThreePct * 100)} %)</span>}</>}</b>
       </div>
       <p className="tap" onClick={() => nav.player(data.danger.id)}>
         Su peligro: <b>{data.danger.name}</b> <span className="muted">{data.danger.pos} · {data.danger.archetype}{data.danger.ppg !== null ? ` · ${f1(data.danger.ppg)} puntos por partido` : ''}</span> ›
       </p>
-      {data.advice.length === 0 && <p className="muted small">Nada que cambiar: tu plan ya encaja con este rival.</p>}
-      <ul className="plain advice">
-        {data.advice.map((a, i) => (
-          <li key={i}>
-            <span>{a.text}</span>
-            <button className="sec" onClick={() => void apply(a)}>Aplicar</button>
-          </li>
-        ))}
-      </ul>
+      <TipList title="Cómo hacerles daño" cls="hurt" tips={data.hurt} onApply={(a) => void apply(a)} empty="Sin puntos flojos claros: jugad a lo vuestro." />
+      <TipList title="Cómo os harán daño" cls="risk" tips={data.risk} onApply={(a) => void apply(a)} empty="Nada en lo que destaquen sobre la liga." />
+      <TipList title="Qué cambiaría yo" cls="" tips={data.advice} onApply={(a) => void apply(a)} empty={data.defAuto ? `Nada más. La defensa ya va según el rival: ${data.defPlan.text}.` : 'Nada: tu plan ya encaja con este rival.'} />
       {undo && <p className="small">✓ Aplicado: {undo.text} <button className="link" onClick={() => void revert()}>Deshacer</button></p>}
       <p className="muted small">Lo que apliques vale solo para el próximo partido; después vuelve tu táctica de siempre.</p>
     </section>

@@ -11,6 +11,7 @@ import { YouthReport } from './history';
 import { OrgPanel } from './org';
 import { ovrClass } from './screens';
 import { RTG_COLS, type Col, CupoTag, Linked, Loading, type Nav, notifyChange, posSort, shortName, useChangeTick, useSticky, Table, Tabs, Tag, f1, f2, mins, pc, pcRaw, seasonLabel, signed, useData, useEntities } from './kit';
+import { Fold } from './shell';
 
 export const eur = (x: number | null | undefined) =>
   x === null || x === undefined ? '—' : Math.abs(x) < 500 ? '0 €' : Math.abs(x) >= 1e6 ? `${(x / 1e6).toLocaleString('es-ES', { maximumFractionDigits: 2 })} M€` : `${Math.round(x / 1000).toLocaleString('es-ES')} mil €`;
@@ -181,11 +182,12 @@ export function PlayersScreen({ nav, myClub }: { nav: Nav; myClub: number }) {
       { key: 'ts', label: 'TS%', value: (r) => L(r)?.ts ?? null, render: (r) => pc(L(r)?.ts) },
     ],
     adv: [
+      ...RTG_COLS.slice(0, 2).map((c) => ({ key: c.key, label: c.label, title: c.title, value: (r: PRow) => c.get(L(r)), render: (r: PRow) => c.show(L(r)) })),
       { key: 'usg', label: 'USG%', value: (r) => L(r)?.usg ?? null, render: (r) => pcRaw(L(r)?.usg) },
       { key: 'astp', label: 'AST%', value: (r) => L(r)?.astPct ?? null, render: (r) => pcRaw(L(r)?.astPct) },
       { key: 'rebp', label: 'REB%', value: (r) => L(r)?.rebPct ?? null, render: (r) => pcRaw(L(r)?.rebPct) },
       { key: 'pm40', label: '±/40', title: '+/- del equipo por cada 40 minutos con él en pista', value: (r) => (L(r) && L(r)!.sec >= 600 ? (L(r)!.pm * 2400) / L(r)!.sec : null), render: (r) => (L(r) && L(r)!.sec >= 600 ? signed(Math.round((L(r)!.pm * 2400) / L(r)!.sec)) : '—') },
-      ...RTG_COLS.map((c) => ({ key: c.key, label: c.label, title: c.title, value: (r: PRow) => c.get(L(r)), render: (r: PRow) => c.show(L(r)) })),
+      ...RTG_COLS.slice(2).map((c) => ({ key: c.key, label: c.label, title: c.title, value: (r: PRow) => c.get(L(r)), render: (r: PRow) => c.show(L(r)) })),
       { key: 'va', label: 'VA', value: (r) => L(r)?.va ?? null, render: (r) => f1(L(r)?.va) },
       { key: 'pm', label: '+/-', value: (r) => L(r)?.pm ?? null, render: (r) => (L(r) ? signed(L(r)!.pm) : '—') },
     ],
@@ -275,7 +277,7 @@ export function PlayersScreen({ nav, myClub }: { nav: Nav; myClub: number }) {
         </div>
       )}
       <Tabs<Grp> small value={group} onChange={setGroup} options={[['basic', 'Básicas'], ['shoot', 'Tiro'], ['adv', 'Avanzadas'], ['market', 'Mercado']]} />
-      <Table id={`players-${group}`} page={150} cols={[...base, ...groups[group]]} rows={rows} rowKey={(r) => r.id} onRow={(r) => nav.player(r.id)} highlight={(r) => r.club_id === myClub}
+      <Table id={`players-${group}`} page={30} cols={[...base, ...groups[group]]} rows={rows} rowKey={(r) => r.id} onRow={(r) => nav.player(r.id)} highlight={(r) => r.club_id === myClub}
         defaultSort={group === 'market' ? { key: 'ovr', desc: true } : group === 'adv' ? { key: 'va', desc: true } : group === 'shoot' ? { key: 'ts', desc: true } : { key: 'pir', desc: true }} />
       {scope === 'ncaa' && <p className="muted small">Universitarios: no se pueden fichar hasta que acaban (normalmente con 22 o 23 años). Entonces los mejores van a la NBA y el resto sale al mercado.</p>}
       <p className="muted small">{rows.length} jugadores · por partido, fase regular (en Europa, toda la competición; ligas extranjeras, NBA y NCAA en simulación rápida) · NAC nacional, COM comunitario, EXT extracomunitario (máx. 2 por plantilla, mín. 4 nacionales) · toca la cabecera para ordenar y un jugador para ver su ficha y negociar.</p>
@@ -787,11 +789,14 @@ export function MoneyTable({ rows }: { rows: MoneyRow[] }) {
 export function FinanceScreen({ clubId, nav }: { clubId: number; nav: Nav }) {
   const { data, error } = useData<Fin>('finances', { clubId }, [clubId]);
   const [allMoves, setAllMoves] = useState(false);
+  const [v, setV] = useSticky<'cuentas' | 'patro' | 'pabellon' | 'contratos'>('fin.view', 'cuentas');
   if (!data) return <Loading error={error} />;
   const room = data.club.budget - data.payroll;
   const expiring = data.contracts.filter((c) => c.until <= data.season);
   return (
     <div>
+      <Tabs<typeof v> small value={v} onChange={setV} options={[['cuentas', 'Cuentas'], ['contratos', 'Contratos'], ['patro', 'Patrocinio'], ['pabellon', 'Club']]} />
+      {v === 'cuentas' && <>
       <section>
         <h3>Cuentas de la temporada {seasonLabel(data.season)}</h3>
         <ul className="plain sumlist money3">
@@ -819,8 +824,7 @@ export function FinanceScreen({ clubId, nav }: { clubId: number; nav: Nav }) {
         <p className="muted small">Cada partido en casa deja taquilla: más con buena racha, rivales grandes, afición contenta, pabellón grande y en playoffs. El patrocinio se cobra al final según las victorias y los gastos fijos son una cuarta parte del presupuesto (más o menos según tu cuerpo técnico). Lo que ganes así sube el presupuesto de la temporada siguiente; si pierdes dinero, baja.</p>
       </section>
       {data.cashBy.length > 0 && (
-        <section>
-          <h3>Caja: de dónde entra y a dónde va</h3>
+        <Fold title="Caja: de dónde entra y a dónde va" hint={`${data.cashBy.reduce((n, r) => n + r.n, 0)} movimientos esta temporada`}>
           <ul className="plain sumlist">
             {data.cashBy.map((r) => <li key={r.reason ?? 'x'}><span>{r.reason} <small className="muted">{r.n} {r.n === 1 ? 'movimiento' : 'movimientos'}</small></span><b className={r.total < 0 ? 'bad' : 'good'}>{r.total > 0 ? '+' : ''}{eur(r.total)}</b></li>)}
           </ul>
@@ -831,10 +835,30 @@ export function FinanceScreen({ clubId, nav }: { clubId: number; nav: Nav }) {
             </ul>
           </details>
           <p className="muted small">Desde la versión 0.27. Taquilla y traspasos entran; fichajes de cuerpo técnico, obras, pasaportes y lo que pasas a sueldos salen. Al cerrar la temporada entran el patrocinio, los premios y lo que sobró del presupuesto, y salen los gastos fijos.</p>
-        </section>
+        </Fold>
       )}
-      <SponsorsPanel clubId={clubId} />
-      <OrgPanel clubId={clubId} />
+      {(data.history as unknown[]).length > 0 && (
+        <Fold title="Temporadas anteriores" hint="Presupuesto, sueldos, taquilla y premios de cada año">
+          <Table
+            cols={[
+              { key: 's', label: 'Temp.', left: true, value: (r: Record<string, number>) => r.season!, render: (r) => seasonLabel(r.season!) },
+              { key: 'b', label: 'Presupuesto', value: (r) => r.budget!, render: (r) => eur(r.budget) },
+              { key: 'w', label: 'Sueldos', value: (r) => r.wages!, render: (r) => eur(r.wages) },
+              { key: 'g', label: 'Taquilla', value: (r) => r.gate ?? 0, render: (r) => eur(r.gate ?? 0) },
+              { key: 'sp', label: 'Patrocinio', value: (r) => r.sponsor ?? 0, render: (r) => eur(r.sponsor ?? 0) },
+              { key: 'p', label: 'Premios', value: (r) => r.prizes!, render: (r) => eur(r.prizes) },
+              { key: 'co', label: 'Gastos', value: (r) => r.costs ?? 0, render: (r) => eur(r.costs ?? 0) },
+              { key: 'c', label: 'Caja final', value: (r) => r.cash_end!, render: (r) => eur(r.cash_end) },
+            ]}
+            rows={data.history as Record<string, number>[]}
+            rowKey={(r) => r.season!}
+          />
+        </Fold>
+      )}
+      </>}
+      {v === 'patro' && <SponsorsPanel clubId={clubId} />}
+      {v === 'pabellon' && <OrgPanel clubId={clubId} />}
+      {v === 'contratos' && <>
       {expiring.length > 0 && (
         <section>
           <h3>Contratos que terminan esta temporada</h3>
@@ -878,25 +902,7 @@ export function FinanceScreen({ clubId, nav }: { clubId: number; nav: Nav }) {
           {data.transfers.length > 6 && <button className="sec" onClick={() => setAllMoves(!allMoves)}>{allMoves ? 'Ver menos' : `Ver todos (${data.transfers.length})`}</button>}
         </section>
       )}
-      {(data.history as unknown[]).length > 0 && (
-        <section>
-          <h3>Temporadas anteriores</h3>
-          <Table
-            cols={[
-              { key: 's', label: 'Temp.', left: true, value: (r: Record<string, number>) => r.season!, render: (r) => seasonLabel(r.season!) },
-              { key: 'b', label: 'Presupuesto', value: (r) => r.budget!, render: (r) => eur(r.budget) },
-              { key: 'w', label: 'Sueldos', value: (r) => r.wages!, render: (r) => eur(r.wages) },
-              { key: 'g', label: 'Taquilla', value: (r) => r.gate ?? 0, render: (r) => eur(r.gate ?? 0) },
-              { key: 'sp', label: 'Patrocinio', value: (r) => r.sponsor ?? 0, render: (r) => eur(r.sponsor ?? 0) },
-              { key: 'p', label: 'Premios', value: (r) => r.prizes!, render: (r) => eur(r.prizes) },
-              { key: 'co', label: 'Gastos', value: (r) => r.costs ?? 0, render: (r) => eur(r.costs ?? 0) },
-              { key: 'c', label: 'Caja final', value: (r) => r.cash_end!, render: (r) => eur(r.cash_end) },
-            ]}
-            rows={data.history as Record<string, number>[]}
-            rowKey={(r) => r.season!}
-          />
-        </section>
-      )}
+      </>}
     </div>
   );
 }

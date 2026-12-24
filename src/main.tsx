@@ -4,6 +4,8 @@ import { registerSW } from 'virtual:pwa-register';
 import { App } from './ui/App';
 import './ui/styles.css';
 import './ui/despacho.css';
+import './ui/estadio.css';
+import './ui/compacto.css';
 
 registerSW({ immediate: true });
 createRoot(document.getElementById('root')!).render(

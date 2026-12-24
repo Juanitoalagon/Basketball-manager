@@ -1,5 +1,5 @@
 /** v0.34 «Mi jugador»: creación, inicio, portada, mejoras, contratos y vida fuera de la pista. */
-import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { type CSSProperties, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { ATTRS, type AttrKey, type Pos, POSITIONS, POS_LABEL } from '../core/attributes';
 import { BLOCK_ATTRS, BLOCK_KEYS, BUILDS, BUILD_POINTS, type BuildKey, HEIGHTS, TALENTS, type TalentKey, buildAttrs, upgradeCost } from '../core/mybuild';
 import { AGENTS, type AgentKey, GOODS } from '../core/mydata';
@@ -10,11 +10,13 @@ import { call, cancelLoad, setProgressListener } from '../db/client';
 import type { LoadProgress } from '../db/protocol';
 import { Face } from './Face';
 import { ActionsEditor } from './actions';
-import { applyLook } from './look';
+import { applyLook, clubAccent } from './look';
 import { HistCard, ProfileStrip } from './profile';
 import { type Nav, Loading, Tabs, Toast, f1, notifyChange, seasonLabel, useChangeTick, useData, useSticky } from './kit';
 import { eur } from './market';
 import { ovrClass } from './screens';
+import { SubNav } from './shell';
+import { MatchScreen } from './mymatch';
 import { TendencyEditor } from './tactics';
 
 type Res = { ok: boolean; message: string };
@@ -166,7 +168,7 @@ function EventCard({ v, reload, onResult }: { v: CareerView; reload: () => void;
     <section className="story">
       <h3>{v.event.title}</h3>
       <p>{v.event.text}</p>
-      <div className="choices">{v.event.options.map((o, i) => <button key={i} className="sec" disabled={busy} onClick={async () => { setBusy(true); try { onResult(await call('careerDecide', { option: i })); reload(); } finally { setBusy(false); } }}>{o.label}<small>{o.hint}{o.risk ? ` · ${o.risk} % de que salga mal` : ''}</small></button>)}</div>
+      <div className="choices">{v.event.options.map((o, i) => <button key={i} className="sec" disabled={busy} onClick={async () => { setBusy(true); try { onResult(await call('careerDecide', { option: i })); reload(); } finally { setBusy(false); } }}>{o.label}<small className="fxline">{o.fx}</small><small>{o.hint}{o.risk ? ` · ${o.risk} % de que salga mal` : ''}</small></button>)}</div>
     </section>
   );
 }
@@ -216,19 +218,20 @@ function DraftPanel({ v, reload }: { v: CareerView; reload: () => void }) {
   );
 }
 
-export type Step = 'partido' | 'semana' | 'mes' | 'fin';
-export interface CareerAdv { busy: boolean; progress: LoadProgress | null; err: string | null; go: (s: Step) => Promise<void>; season: () => Promise<void> }
+export type Step = 'partido' | 'semana' | 'mes' | 'fin' | 'grande';
+export interface CareerAdv { busy: boolean; progress: LoadProgress | null; err: string | null; note: string | null; go: (s: Step) => Promise<void>; season: () => Promise<void>; play: () => Promise<void> }
 export function useCareerAdvance(onChanged: () => void): CareerAdv {
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<LoadProgress | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [note, setNote] = useState<string | null>(null);
   const running = useRef(false);
   const run = async (fn: () => Promise<unknown>) => {
     if (running.current) return;
-    running.current = true; setBusy(true); setErr(null); setProgress(null); setProgressListener(setProgress);
+    running.current = true; setBusy(true); setErr(null); setNote(null); setProgress(null); setProgressListener(setProgress);
     try { await fn(); } catch (e) { setErr((e as Error).message); } finally { setProgressListener(null); running.current = false; setBusy(false); setProgress(null); notifyChange(); onChanged(); }
   };
-  return { busy, progress, err, go: (step) => run(() => call('careerAdvance', { step })), season: () => run(() => call('careerSeason')) };
+  return { busy, progress, err, note, go: (step) => run(() => call('careerAdvance', { step })), season: () => run(() => call('careerSeason')), play: () => run(async () => { const r = await call<{ state: string }>('careerPlay'); if (r.state === 'jugado') setNote('Esta vez no has tenido minutos para decidir nada: el partido se ha jugado sin ti o casi. Gánate al entrenador o mejora para entrar en la rotación.'); }) };
 }
 
 function GameRow({ g, nav }: { g: CareerView['games'][number]; nav: Nav }) {
@@ -247,6 +250,7 @@ export function CareerHome({ v, adv, nav, reload }: { v: CareerView; adv: Career
   // El resultado de la última decisión se quita solo al avanzar.
   const res = res0 && res0.at === v.date ? res0 : null;
   const setRes = (r: { title: string; text: string } | null) => setRes0(r && { ...r, at: v.date });
+  const [tab, setTab] = useSticky<HomeTab>('mj.home', 'temporada');
   const { msg, run } = useAct(reload);
   if (v.start) return <CareerStart v={v} onDone={reload} />;
   if (v.ended) return <CareerEnd v={v} reload={reload} nav={nav} />;
@@ -256,33 +260,44 @@ export function CareerHome({ v, adv, nav, reload }: { v: CareerView; adv: Career
   return (
     <div>
       {adv.err && <p className="error">{adv.err}</p>}
+      {adv.note && <section className="story done"><p>{adv.note}</p></section>}
       <Story v={v} reload={reload} />
       {!v.story && <EventCard v={v} reload={reload} onResult={setRes} />}
       {res && !v.event && <section className="story done"><h3>{res.title}</h3><p>{res.text}</p><button className="link" onClick={() => setRes(null)}>Vale</button></section>}
       {!v.story && v.offersNow && <OffersPanel v={v} reload={reload} />}
-      <section className="hero">
-        <div className="phead">
-          <Face id={v.pid} nationality={v.nationality} age={v.age} colors={v.club?.colors ?? null} size={64} />
-          <div>
-            <div className="muted tap" onClick={() => v.club && nav.club(v.club.id)}>{v.place.name}{v.club ? ` · ${v.place.kind === 'cantera' ? 'cantera' : v.club.compName}` : ''}</div>
-            <h2>{v.name}</h2>
-            <div className="keyline"><b className="kpos">{v.pos1}{v.pos2 ? `/${v.pos2}` : ''}</b><b className={`ovr big ${ovrClass(v.ovr)}`}>{v.ovr}</b><span className="muted small">pot. {v.pot} · {v.age} años</span></div>
-            {v.role && <div className="small">{v.role.role} <span className="muted">· {v.role.rank}.º de la plantilla</span></div>}
+      {v.match && !v.story && <MatchScreen onEnd={() => { reload(); notifyChange(); }} />}
+      <section className="mjhero" style={{ '--pa': clubAccent(v.club?.colors ?? null) ?? '#3a4353' } as CSSProperties}>
+        <Face id={v.pid} nationality={v.nationality} age={v.age} colors={v.club?.colors ?? null} size={104} />
+        <div>
+          <span className="muted tap" onClick={() => v.club && nav.club(v.club.id)}>{v.place.name}{v.club ? ` · ${v.place.kind === 'cantera' ? 'cantera' : v.club.compName}` : ''}</span>
+          <h2>{v.name}</h2>
+          <div className="mj-num">
+            <div><b className={`ovr big ${ovrClass(v.ovr)}`}>{v.ovr}</b><small>techo ~{v.pot}</small></div>
+            <div><b>{v.pos1}{v.pos2 ? `/${v.pos2}` : ''}</b><small>{v.age} años</small></div>
+            <div><b>{v.legacy.value}</b><small>legado</small></div>
           </div>
+          {v.role && <p className="small" style={{ margin: '8px 0 0' }}>{v.role.role} <span className="muted">· {v.role.rank}.º de la plantilla, ~{v.role.minutes} min</span></p>}
+          {v.injury && <p className="small warn" style={{ margin: '6px 0 0' }}>Lesionado: {v.injury.text.toLowerCase()} ({v.injury.games} {v.injury.games === 1 ? 'partido' : 'partidos'}).</p>}
         </div>
-        {v.injury && <p className="small warn">Lesionado: {v.injury.text.toLowerCase()} ({v.injury.games} {v.injury.games === 1 ? 'partido' : 'partidos'}).</p>}
-        <Meters v={v} />
       </section>
       {!summer && (
-        <section className="nextmatch">
-          {v.next ? <p>Próximo: <b>{v.next.home ? 'vs' : 'en'} {v.next.rival}</b> <span className="muted">{v.next.date ? day(v.next.date) : ''} · {v.next.comp}</span></p> : <p className="muted">{v.place.kind === 'cantera' ? 'Júniors y vinculado: un partido por semana.' : v.place.kind === 'instituto' ? 'Un partido por semana en el circuito de institutos.' : 'No quedan partidos de tu equipo: el resto del mundo sigue jugando.'}</p>}
-          <div className="row steps">
-            <button disabled={adv.busy || wait} onClick={() => void adv.go('partido')}>Siguiente partido</button>
-            <button className="sec" disabled={adv.busy || wait} onClick={() => void adv.go('semana')}>Una semana</button>
-            <button className="sec" disabled={adv.busy || wait} onClick={() => void adv.go('mes')}>Un mes</button>
-            <button className="sec" disabled={adv.busy || wait} onClick={() => void adv.go('fin')}>Hasta el final</button>
+        <section className="nextgame">
+          <div className="ng-t">
+            {v.next?.big && <span className="big">{v.next.big}</span>}
+            {v.next ? <><b>{v.next.home ? 'Contra' : 'En la pista de'} {v.next.rival}</b><span>{v.next.date ? day(v.next.date) : ''} · {v.next.comp}</span></>
+              : <><b>{v.place.kind === 'cantera' ? 'Júniors y vinculado' : v.place.kind === 'instituto' ? 'Circuito de institutos' : 'Tu equipo ha terminado'}</b><span>{v.place.kind === 'club' || v.place.kind === 'ncaa' ? 'El resto del mundo sigue jugando.' : 'Un partido por semana.'}</span></>}
           </div>
-          <p className="muted small">Siempre se para si hay una decisión, una oferta o una lesión larga.</p>
+          <div className="ps-act">
+            <button disabled={adv.busy || wait || !!v.injury || (!v.next && v.place.kind !== 'cantera' && v.place.kind !== 'instituto')} onClick={() => void adv.play()}>{adv.busy ? 'Un momento…' : 'Jugar partido'}</button>
+            <button className="sec" disabled={adv.busy || wait} onClick={() => void adv.go('partido')}>Simular</button>
+            <div className="ps-skip" role="group" aria-label="Avanzar más">
+              <span>Avanzar</span>
+              {v.next && <button className="sec" disabled={adv.busy || wait} onClick={() => void adv.go('grande')}>Al próximo grande</button>}
+              <button className="sec" disabled={adv.busy || wait} onClick={() => void adv.go('mes')}>Un mes</button>
+              <button className="sec" disabled={adv.busy || wait} onClick={() => void adv.go('fin')}>Final</button>
+            </div>
+          </div>
+          {v.playedByHand === 0 && <p className="small" style={{ padding: '0 14px 12px', margin: 0 }}>Al jugar decides tú las jugadas importantes: cambian el resultado, tus números y en qué mejoras.</p>}
         </section>
       )}
       {summer && (
@@ -304,7 +319,9 @@ export function CareerHome({ v, adv, nav, reload }: { v: CareerView; adv: Career
         </>
       )}
       {v.sponsorOffer && <section className="card"><h3>{v.sponsorOffer.name} quiere patrocinarte</h3><p>{eur(v.sponsorOffer.perYear)} al año durante {v.sponsorOffer.years} {v.sponsorOffer.years === 1 ? 'temporada' : 'temporadas'}{v.sponsor ? `. Sustituye a ${v.sponsor.name} (${eur(v.sponsor.perYear)})` : ''}.</p><div className="row"><button onClick={async () => { await call('careerSponsor', { ok: true }); reload(); }}>Firmar</button><button className="sec" onClick={async () => { await call('careerSponsor', { ok: false }); reload(); }}>No, gracias</button></div></section>}
-      {v.xp >= 3 && <button className="xpcta" onClick={() => nav.tab?.('squad')}><b>{dec(Math.floor(v.xp * 2) / 2)}</b> puntos de mejora sin gastar<span>Mejorar ›</span></button>}
+      {v.xp >= 3 && !v.auto && <button className="xpcta" onClick={() => nav.tab?.('squad')}><b>{dec(Math.floor(v.xp * 2) / 2)}</b> puntos de mejora sin gastar<span>Mejorar ›</span></button>}
+      <SubNav<HomeTab> value={tab} onChange={setTab} options={[['temporada', 'Temporada', 'liga'], ['camino', 'Rival y meta', 'historia'], ['estado', 'Estado', 'perfil'], ['diario', 'Diario', 'prensa']]} />
+      {tab === 'temporada' && <>
       <section>
         <h3>Temporada {seasonLabel(v.season)}</h3>
         {f ? <div className="kpis"><div><div className="kv">{f1(f.pts)}</div><div className="kk">PTS</div></div><div><div className="kv">{f1(f.reb)}</div><div className="kk">REB</div></div><div><div className="kv">{f1(f.ast)}</div><div className="kk">AST</div></div><div><div className="kv">{f1(f.min)}</div><div className="kk">MIN</div></div><div><div className="kv">{f1(f.stl)}</div><div className="kk">ROB</div></div><div><div className="kv">{f1(f.blk)}</div><div className="kk">TAP</div></div><div><div className="kv">{f.gp}</div><div className="kk">PJ</div></div><div><div className="kv">{f.grade === null ? '—' : f1(f.grade)}</div><div className="kk">NOTA</div></div></div> : <p className="muted">Todavía no has jugado.</p>}
@@ -317,9 +334,58 @@ export function CareerHome({ v, adv, nav, reload }: { v: CareerView; adv: Career
         <ul className="plain goals">{v.goals.map((g) => <li key={g.key}><span>{g.label} <small className="muted">+{g.xp} puntos{g.money ? ` y ${eur(g.money)}` : ''}</small></span><b className={g.done || g.value + 0.049 >= g.target ? 'good' : ''}>{dec(g.value)} / {dec(g.target)}</b></li>)}</ul>
         {!summer && <p className="muted small">Los de promedio se miran al acabar la temporada, con 12 partidos o más.</p>}
       </section>
-      {!v.offers.length && <section><h3>Tu agente</h3><p>{v.advice.text}</p></section>}
-      {v.log.length > 0 && <section><h3>Últimas noticias</h3><Diary v={v} n={5} /></section>}
+      </>}
+      {tab === 'camino' && <Road v={v} nav={nav} reload={reload} />}
+      {tab === 'estado' && <section><h3>Cómo estás</h3><Meters v={v} /><ul className="plain small">{METERS.map(([k, l, h]) => <li key={k}><b>{l}.</b> {h}.</li>)}</ul></section>}
+      {tab === 'diario' && <>{!v.offers.length && <section><h3>Tu agente</h3><p>{v.advice.text}</p></section>}<section><h3>Últimas noticias</h3>{v.log.length ? <Diary v={v} n={12} /> : <p className="muted">Aún no hay nada que contar.</p>}</section></>}
     </div>
+  );
+}
+type HomeTab = 'temporada' | 'camino' | 'estado' | 'diario';
+
+/** v0.35: con quién te mides, qué persigues y qué vas dejando. */
+function Road({ v, nav, reload }: { v: CareerView; nav: Nav; reload: () => void }) {
+  const n = v.nemesis;
+  const m = v.meta;
+  const L = v.legacy;
+  const [pick, setPick] = useState(false);
+  const choose = async (key: string) => { await call('careerMeta', { key }); setPick(false); reload(); };
+  return (
+    <>
+      {n && (
+        <section>
+          <h3>Tu rival de generación</h3>
+          <div className="riv">
+            <div><b>{v.name}</b><small>{v.club?.name ?? v.place.name}</small></div>
+            <div className="rv">{n.w}–{n.l}<small>duelos</small></div>
+            <div className="tap" onClick={() => nav.player(n.id)}><b>{n.name} ›</b><small>{n.club ?? (n.retired ? 'Instituto' : 'Sin equipo')}</small></div>
+          </div>
+          <div className="tbl"><table><thead><tr><th className="l">Esta temporada</th><th>Tú</th><th>{n.name.split(' ').slice(-1)[0]}</th></tr></thead><tbody>
+            <tr><td className="l">Media</td><td><b>{v.ovr}</b></td><td>{n.ovr}</td></tr>
+            {(['pts', 'reb', 'ast'] as const).map((k) => <tr key={k}><td className="l">{{ pts: 'Puntos', reb: 'Rebotes', ast: 'Asistencias' }[k]}</td><td>{n.mine ? f1(n.mine[k]) : v.form ? f1(v.form[k]) : '—'}</td><td>{n.line ? f1(n.line[k]) : '—'}</td></tr>)}
+            <tr><td className="l">Legado</td><td><b className={n.ahead ? 'good' : ''}>{L.value}</b></td><td>{n.legacy}</td></tr>
+          </tbody></table></div>
+        </section>
+      )}
+      <section>
+        <h3>Tu meta</h3>
+        {m.current && !pick ? (
+          <>
+            <div className="legrow"><b>{m.current.label}</b><span>{String(m.current.v).replace('.', ',')} de {m.current.t} {m.current.unit}</span></div>
+            <div className="pbar"><i style={{ width: `${Math.min(100, (100 * m.current.v) / m.current.t)}%` }} /></div>
+            <p className="muted small">{m.current.hint}. Al cumplirla: 10 puntos de mejora y fama. <button className="link" onClick={() => setPick(true)}>Cambiar de meta</button></p>
+          </>
+        ) : (
+          <><p>¿Qué quieres que se recuerde de ti?</p><div className="metas">{m.options.map((o) => <button key={o.key} onClick={() => void choose(o.key)}>{o.label}<small>{o.hint}</small></button>)}</div></>
+        )}
+        {m.done.length > 0 && <p className="small good">{m.done.map((x) => `${x.label} (${seasonLabel(x.season)})`).join(' · ')}</p>}
+      </section>
+      <section>
+        <h3>Tu legado</h3>
+        <div className="legrow"><b>{L.label}</b><span>{L.value} puntos</span></div>
+        {L.next && <><div className="pbar"><i style={{ width: `${Math.max(2, (100 * (L.value - L.from)) / (L.to - L.from))}%` }} /></div><p className="muted small">Siguiente: {L.next.toLowerCase()}, con {L.to}. Suma cada temporada buena (más cuanto mejor es la liga), los premios y los títulos.</p></>}
+      </section>
+    </>
   );
 }
 function Diary({ v, n }: { v: CareerView; n: number }) {
@@ -336,12 +402,13 @@ export function CareerPlayer({ v, nav, reload }: { v: CareerView; nav: Nav; relo
   const plan = (focus: string, load: string) => void run('careerPlan', { focus, load });
   return (
     <div>
-      <Tabs<typeof tab> value={tab} onChange={setTab} options={[['mejora', 'Mejorar'], ['perfil', 'Perfil'], ['juego', 'Cómo juegas']]} />
+      <SubNav<typeof tab> value={tab} onChange={setTab} options={[['mejora', 'Mejorar', 'mejora'], ['perfil', 'Perfil', 'perfil'], ['juego', 'Cómo juegas', 'juego']]} />
       {tab === 'mejora' && (
         <>
           <section>
             <div className="xphead"><div><b>{dec(Math.floor(v.xp * 10) / 10)}</b><small>puntos de mejora</small></div><div><b className={`ovr ${ovrClass(v.ovr)}`}>{v.ovr}</b><small>media (techo ~{v.pot})</small></div><button disabled={v.xp < 0.5 || !!v.ended} onClick={() => void run('careerSpendAuto')}>Repartir solo</button></div>
             <p className="small muted">Ganas unos {dec(v.xpWeek)} por semana: más con minutos, carga alta y equipo propio; menos con la edad y cerca de tu techo.</p>
+            <label className="row tight small"><input type="checkbox" checked={v.auto} onChange={(e) => void run('careerAuto', { on: e.target.checked })} /> Repartirlos siempre solos, en lo que diga el plan</label>
             <Toast text={msg?.message} ok={msg?.ok} />
           </section>
           <section>
@@ -383,7 +450,7 @@ export function CareerPath({ v, reload, nav }: { v: CareerView; reload: () => vo
   const p = v.place;
   return (
     <div>
-      <Tabs<typeof tab> value={tab} onChange={setTab} options={[['contrato', 'Contrato y agente'], ['historia', 'Tu historia']]} />
+      <SubNav<typeof tab> value={tab} onChange={setTab} options={[['contrato', 'Contrato y agente', 'contrato'], ['historia', 'Tu historia', 'historia']]} />
       {tab === 'contrato' ? (
         <>
           <section>
@@ -430,7 +497,7 @@ export function CareerLife({ v, reload, data }: { v: CareerView; reload: () => v
   const { msg, run } = useAct(reload);
   return (
     <div>
-      <Tabs<typeof tab> value={tab} onChange={setTab} options={[['dinero', 'Dinero y vida'], ['partida', 'Partida y ajustes']]} />
+      <SubNav<typeof tab> value={tab} onChange={setTab} options={[['dinero', 'Dinero y vida', 'dinero'], ['partida', 'Ajustes', 'datos']]} />
       {tab === 'partida' ? data : (
         <>
           <section>
@@ -495,7 +562,7 @@ export function CareerBar({ v, adv, onHome }: { v: CareerView; adv: CareerAdv; o
     <header className="topbar">
       <span className="tap" onClick={onHome}><Face id={v.pid} nationality={v.nationality} age={v.age} colors={v.club?.colors ?? null} size={34} /></span>
       <div className="who tap" onClick={onHome}><h1>{v.name}</h1><div>{adv.busy ? `Simulando${adv.progress ? ` · día ${adv.progress.day}` : ''}` : v.start ? 'Elige dónde empiezas' : v.ended ? 'Retirado' : `${v.place.name} · ${v.phase === 'fin' ? `verano de ${v.season + 1}` : day(v.date)}`}</div></div>
-      {adv.busy ? <button className="go sec" onClick={cancelLoad}>Detener</button> : wait ? <button className="go sec" onClick={onHome}>{v.event || v.story || v.offersNow ? 'Decidir' : 'Inicio'}</button> : <button className="go" onClick={() => { onHome(); void adv.go('partido'); }}>Continuar</button>}
+      {adv.busy ? <button className="go sec" onClick={cancelLoad}>Detener</button> : wait ? <button className="go sec" onClick={onHome}>{v.event || v.story || v.offersNow ? 'Decidir' : 'Inicio'}</button> : <button className="go" onClick={() => { onHome(); void adv.play(); }}>Jugar</button>}
     </header>
   );
 }

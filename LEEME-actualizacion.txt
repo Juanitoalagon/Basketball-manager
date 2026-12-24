@@ -1,95 +1,74 @@
-BASKETBALL MANAGER ADVANCED · ACTUALIZACIÓN 0.34.0
-Lleva los cambios de la 0.33 y de la 0.34 juntos. Se aplica encima de la 0.32 (y también vale si ya tienes la 0.33).
+BASKETBALL MANAGER ADVANCED · ACTUALIZACIÓN 0.36.0 (LLEVA TAMBIÉN LA 0.35)
+Contiene los cambios de la 0.35 y de la 0.36 juntos. Se aplica encima de la 0.34: no hace falta pasar antes por la 0.35.
+Si ya habías puesto la 0.35, también vale: sube todo igual.
 
 CÓMO APLICARLA
-1. Exporta tu partida (Club > Partida y ajustes > Exportar partida), por si acaso.
+1. Exporta tu partida desde la app (Club > Partida y ajustes > Exportar partida) y guarda el archivo. Con la 0.35 cambian los atributos y no se puede volver atrás sin esa copia.
 2. Descomprime el zip y sube a GitHub las carpetas y archivos tal cual, sustituyendo los que ya existan.
-3. Borra de docs/assets los archivos viejos de la lista de abajo (si no los borras no pasa nada, solo ocupan).
+3. Borra los archivos de la lista de abajo (si no los borras no pasa nada, solo ocupan).
 4. Abre la app; si sigue saliendo la versión antigua, ciérrala y ábrela otra vez.
 
-MI JUGADOR
-Partida y ajustes > Nueva partida > Mi jugador. Tu partida de mánager se guarda sola en su ranura y vuelves a ella cuando quieras.
-
-BORRAR (ya no se usan; algunos puede que no los tengas)
-- docs/assets/build-CZlxkU-S.js
-- docs/assets/build-xhOFuwhn.js
-- docs/assets/index-B0SXSPfs.js
-- docs/assets/index-BAuibeWG.js
-- docs/assets/index-CB_91S2U.css
-- docs/assets/index-uUIRM1VI.css
-- docs/assets/lib-B5x_JTom.js
-- docs/assets/lib-BjiXphCd.js
-- docs/assets/lib-COsEqRSH.js
-- docs/assets/lib-DUT5R07U.js
-- docs/assets/lib-NzLCGQNU.js
-- docs/assets/lib-paulHa3c.js
-- docs/assets/worker-BfLyy939.js
-- docs/assets/worker-CMb26kiB.js
-
-ARCHIVOS NUEVOS (respecto a la 0.32)
+BORRAR (ya no se usan)
 - docs/assets/build-Mbudvhks.js
-- docs/assets/ibm-plex-sans-condensed-latin-700-normal-D8r4s4aS.woff2
-- docs/assets/ibm-plex-sans-latin-400-normal-CDDApCn2.woff2
-- docs/assets/ibm-plex-sans-latin-600-normal-CuJfVYMP.woff2
-- docs/assets/ibm-plex-sans-latin-700-normal-Bxkt5Cjx.woff2
-- docs/assets/ibm-plex-sans-latin-ext-400-normal-C5H60-Va.woff2
-- docs/assets/ibm-plex-sans-latin-ext-600-normal-DOrvGEcy.woff2
 - docs/assets/index-86vzOorr.js
 - docs/assets/index-CBZ7OmZ4.css
 - docs/assets/lib-BRs8ZScn.js
 - docs/assets/lib-DmixBJTC.js
 - docs/assets/lib-Dtrfs5uS.js
 - docs/assets/worker-_5He_N7Q.js
-- scripts/historicos.py
-- src/core/context.ts
-- src/core/freeagency.ts
-- src/core/grade.ts
 - src/core/level.ts
-- src/core/mybuild.ts
-- src/core/mydata.ts
-- src/core/myevents.ts
-- src/core/myplayer.ts
-- src/core/profile.ts
-- src/core/similar.ts
-- src/core/tidy.ts
-- src/data/historicos.ts
-- src/ui/despacho.css
-- src/ui/fonts/LICENSE.txt
-- src/ui/fonts/ibm-plex-sans-condensed-latin-700-normal.woff2
-- src/ui/fonts/ibm-plex-sans-latin-400-normal.woff2
-- src/ui/fonts/ibm-plex-sans-latin-600-normal.woff2
-- src/ui/fonts/ibm-plex-sans-latin-700-normal.woff2
-- src/ui/fonts/ibm-plex-sans-latin-ext-400-normal.woff2
-- src/ui/fonts/ibm-plex-sans-latin-ext-600-normal.woff2
-- src/ui/look.ts
-- src/ui/mycareer.tsx
-- src/ui/profile.tsx
-- src/ui/shell.tsx
-- tests/micarrera.test.ts
-- tests/v033.test.ts
-- tests/v034.test.ts
+
+ARCHIVOS NUEVOS
+- docs/assets/build-nsclXi6R.js
+- docs/assets/index-CXDhIhyK.js
+- docs/assets/index-CXUYdGhT.css
+- docs/assets/lib-B2yX_run.js
+- docs/assets/lib-CPySzjNO.js
+- docs/assets/lib-DRG2pGoe.js
+- docs/assets/worker-CAxrQY--.js
+- src/core/gameplan.ts
+- src/core/metrics.ts
+- src/core/mylegacy.ts
+- src/core/mymatch.ts
+- src/core/mypatch.ts
+- src/core/plays.ts
+- src/core/squadfit.ts
+- src/core/talent.ts
+- src/core/worldscale.ts
+- src/ui/compacto.css
+- src/ui/estadio.css
+- src/ui/mymatch.tsx
+- src/ui/playreport.tsx
+- tests/v035.test.ts
+- tests/v036.test.ts
 
 ASÍ TIENE QUE QUEDAR docs/assets
-- build-Mbudvhks.js
+- build-nsclXi6R.js
 - ibm-plex-sans-condensed-latin-700-normal-D8r4s4aS.woff2
 - ibm-plex-sans-latin-400-normal-CDDApCn2.woff2
 - ibm-plex-sans-latin-600-normal-CuJfVYMP.woff2
 - ibm-plex-sans-latin-700-normal-Bxkt5Cjx.woff2
 - ibm-plex-sans-latin-ext-400-normal-C5H60-Va.woff2
 - ibm-plex-sans-latin-ext-600-normal-DOrvGEcy.woff2
-- index-86vzOorr.js
-- index-CBZ7OmZ4.css
-- lib-BRs8ZScn.js
-- lib-DmixBJTC.js
-- lib-Dtrfs5uS.js
+- index-CXDhIhyK.js
+- index-CXUYdGhT.css
+- lib-B2yX_run.js
+- lib-CPySzjNO.js
+- lib-DRG2pGoe.js
 - sqlite3-k2cTanUO.wasm
 - sqlite3-opfs-async-proxy-DeAec6oc.js
 - sqlite3-worker1-BnPkHvZV.js
 - workbox-window.prod.es5-Bd17z0YL.js
-- worker-_5He_N7Q.js
+- worker-CAxrQY--.js
 
-NOTAS
-- Al abrir tu partida se ajusta una sola vez: contratos, dorsales, nombres repetidos y cuentas de clubes sin liga.
-- Las medias altas irán bajando 1 punto o 2 cada verano, a todo el mundo a la vez, hasta el nivel de la primera temporada.
-- Los históricos de la NBA son datos reales de Basketball-Reference (1980-2017), con la altura de NBA.com. El nivel y el parecido los calcula el juego.
-- Todas las fórmulas nuevas están en FORMULAS.md, apartado «Versión 0.34».
+NOTAS DE LA 0.36
+- Los partidos ya jugados no tienen las jugadas por pasos: se ven desde el siguiente.
+- La defensa «Según el rival» está apagada: se enciende en Equipo > Táctica > Defensa (o en directo).
+- Con el ayudante activado, él hace las faltas y maneja el reloj en los finales. Si das tú la orden en directo, manda la tuya.
+
+NOTAS DE LA 0.35
+- Al abrir tu partida se recolocan los atributos una sola vez. La media de cada jugador no cambia.
+- En la ficha, los motivos de subidas y bajadas se apuntan desde esta versión; lo anterior no tiene motivo guardado.
+- Los ajustes están ahora en Club > Ajustes (antes «Partida y ajustes»).
+
+Las fórmulas están en FORMULAS.md, apartados «Versión 0.35» y «Versión 0.36».

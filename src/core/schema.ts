@@ -5,7 +5,7 @@ import { ATTR_KEYS } from './attributes';
  * Regla: nunca se edita una migración ya publicada; se añade otra al final.
  */
 
-export const APP_VERSION = '0.34.0';
+export const APP_VERSION = '0.36.0';
 export const FORMAT_VERSION = 1;
 /** Hasta la fase 3 no hay motor real: los partidos de prueba son sintéticos. */
 export const ENGINE_VERSION = '0.1';
@@ -554,6 +554,23 @@ MIGRATIONS.push({
   `,
 });
 
+MIGRATIONS.push({
+  version: 24,
+  name: 'motivos de los cambios de media',
+  // v0.35: cada vez que la media de un jugador cambia queda apuntado por qué (forma, entreno, edad, crecimiento…).
+  sql: `
+    CREATE TABLE rating_log (
+      player_id INTEGER NOT NULL, season INTEGER NOT NULL, day INTEGER NOT NULL, kind TEXT NOT NULL, delta INTEGER NOT NULL, detail TEXT
+    );
+    CREATE INDEX rating_log_player ON rating_log(player_id, season);
+  `,
+});
+/** v0.35: apunta un cambio de media con su motivo. */
+export type RatingKind = 'forma' | 'entreno' | 'crece' | 'edad' | 'asienta' | 'explota' | 'plan';
+export function logRating(db: Db, playerId: number, season: number, day: number, kind: RatingKind, delta: number, detail: string | null = null): void {
+  if (delta) db.exec('INSERT INTO rating_log(player_id, season, day, kind, delta, detail) VALUES (?,?,?,?,?,?)', [playerId, season, day, kind, delta, detail]);
+}
+
 /** v0.34 «Mi jugador»: lo que el motor necesita saber de él (id, confianza del entrenador y riesgo de lesión). */
 export interface MyBoost { id: number; imp: number; inj: number }
 export function myBoost(db: Db): MyBoost | null {
@@ -593,14 +610,14 @@ export function migrate(db: Db): number {
 }
 
 export const TABLES = [
-  'universe', 'settings', 'schema_migrations', 'competition', 'club', 'player', 'player_attributes', 'season', 'game',
+  'rating_log', 'universe', 'settings', 'schema_migrations', 'competition', 'club', 'player', 'player_attributes', 'season', 'game',
   'game_team_box', 'game_player_box', 'game_shots', 'game_pbp', 'playoff_series', 'season_result',
   'player_season_stats', 'shot_zone_stats', 'import_batch', 'lineup', 'tactics', 'real_game_line', 'real_prediction', 'contract', 'transfer', 'news', 'club_season_finance', 'comp_group',
   'player_tendency', 'negotiation', 'market_offer', 'award', 'watch', 'scouted', 'player_training', 'loan', 'objective',
   'promise', 'lineup_unit', 'tactic_preset', 'draft_pick', 'hall_of_fame', 'retired_number', 'precontract', 'player_actions', 'player_action_stats', 'player_onoff', 'cash_log', 'game_mvp', 'month_award',
 ] as const;
 /** Tablas de la partida (todas menos ajustes y migraciones): se vacían al crear un universo. */
-export const GAME_TABLES = ['game_mvp', 'month_award', 'cash_log', 'player_onoff', 'player_actions', 'player_action_stats', 'precontract', 'draft_pick', 'hall_of_fame', 'retired_number', 'promise', 'lineup_unit', 'tactic_preset', 'player_training', 'loan', 'objective', 'player_tendency', 'negotiation', 'market_offer', 'award', 'watch', 'scouted', 'comp_group', 'lineup', 'tactics', 'real_game_line', 'real_prediction', 'contract', 'transfer', 'news', 'club_season_finance', 'shot_zone_stats', 'player_season_stats', 'season_result', 'playoff_series', 'game_pbp', 'game_shots', 'game_player_box', 'game_team_box', 'game', 'season', 'player_attributes', 'player', 'club', 'competition', 'universe', 'import_batch'];
+export const GAME_TABLES = ['rating_log', 'game_mvp', 'month_award', 'cash_log', 'player_onoff', 'player_actions', 'player_action_stats', 'precontract', 'draft_pick', 'hall_of_fame', 'retired_number', 'promise', 'lineup_unit', 'tactic_preset', 'player_training', 'loan', 'objective', 'player_tendency', 'negotiation', 'market_offer', 'award', 'watch', 'scouted', 'comp_group', 'lineup', 'tactics', 'real_game_line', 'real_prediction', 'contract', 'transfer', 'news', 'club_season_finance', 'shot_zone_stats', 'player_season_stats', 'season_result', 'playoff_series', 'game_pbp', 'game_shots', 'game_player_box', 'game_team_box', 'game', 'season', 'player_attributes', 'player', 'club', 'competition', 'universe', 'import_batch'];
 
 /**
  * v0.34: estadísticas de las tablas para que SQLite elija bien los índices. Sin ellas, sumar los minutos de un jugador

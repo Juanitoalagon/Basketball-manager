@@ -30,7 +30,7 @@ describe('v0.18', () => {
   });
   it('la mayoría de los pívots rinden más de pívot que de ala-pívot', () => {
     const rows = db.rows<Record<string, number | string>>("SELECT p.height_cm, a.* FROM player p JOIN player_attributes a ON a.player_id = p.id AND a.season = 2026 JOIN club c ON c.id = p.club_id WHERE p.pos1 = 'C' AND c.competition_id IN (1, 2)");
-    const better = rows.filter((r) => { const a = Object.fromEntries(ATTR_KEYS.map((k) => [k, Number(r[k])])) as Attrs; return overall(a, 'PF' as Pos, Number(r.height_cm)) > overall(a, 'C', Number(r.height_cm)); }).length;
+    const better = rows.filter((r) => { const a = Object.fromEntries(ATTR_KEYS.map((k) => [k, Number(r[k])])) as Attrs; return overall(a, 'PF' as Pos, Number(r.height_cm), true, false) > overall(a, 'C', Number(r.height_cm)); }).length;
     expect(better / rows.length).toBeLessThan(0.45); // antes, el 100 %
   });
   it('intercambios: no te dan a una figura por un jugador peor', () => {

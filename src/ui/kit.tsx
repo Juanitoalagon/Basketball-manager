@@ -13,9 +13,11 @@ export const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.max(0, 
 export const signed = (x: number) => (x > 0 ? `+${f0(x)}` : f0(x));
 export { shortName, surnameOf } from './shortname';
 /** v0.33: rating ofensivo, defensivo y neto con el jugador en pista (por 100 posesiones), para las tablas de avanzadas. */
-type Rtg = { onOrtg?: number | null; onDrtg?: number | null; onNet?: number | null; sec?: number } | null | undefined;
+type Rtg = { onOrtg?: number | null; onDrtg?: number | null; onNet?: number | null; imp?: number | null; sov?: number | null; sec?: number } | null | undefined;
 const signed1 = (x: number) => (x > 0 ? `+${f1(x)}` : f1(x));
 export const RTG_COLS: { key: string; label: string; title: string; get: (l: Rtg) => number | null; show: (l: Rtg) => string }[] = [
+  { key: 'imp', label: 'IMP', title: 'Impacto: puntos por 100 posesiones que da a su equipo frente a un jugador medio de su liga', get: (l) => l?.imp ?? null, show: (l) => (l?.imp === null || l?.imp === undefined ? '—' : signed1(l.imp)) },
+  { key: 'sov', label: 'Tiro+', title: 'Puntos por 100 tiros por encima de lo que mete la liga desde sus mismas zonas', get: (l) => l?.sov ?? null, show: (l) => (l?.sov === null || l?.sov === undefined ? '—' : signed1(l.sov)) },
   { key: 'ortg', label: 'ORtg', title: 'Rating ofensivo: puntos de su equipo por 100 posesiones con él en pista', get: (l) => l?.onOrtg ?? null, show: (l) => f1(l?.onOrtg) },
   { key: 'drtg', label: 'DRtg', title: 'Rating defensivo: puntos que recibe su equipo por 100 posesiones con él en pista (menos es mejor)', get: (l) => l?.onDrtg ?? null, show: (l) => f1(l?.onDrtg) },
   { key: 'net', label: 'Net', title: 'Net rating: la diferencia entre los dos', get: (l) => l?.onNet ?? null, show: (l) => (l?.onNet === null || l?.onNet === undefined ? '—' : signed1(l.onNet)) },

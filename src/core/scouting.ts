@@ -1,17 +1,17 @@
 /**
- * Informe del rival, quintetos con +/- y planes tácticos guardados (v0.9).
+ * Informe del rival, quintetos con +/- y planes tácticos guardados (v0.9; rehecho en la v0.36).
  *
- * Informe: su sistema de ataque y defensa, su ritmo, su jugador más peligroso (más puntos por partido, o más media
- * si aún no han jugado) y cuánto tiran de tres frente a la media de su liga. Consejos del ayudante, cada uno
- * con un botón para aplicarlo a tus tácticas:
- *  - Emparejamiento: tu mejor defensor exterior (0,7·defensa exterior + 0,3·agilidad) o interior
- *    (0,6·defensa interior + 0,4·tapón) sobre su peligro; con 15 o más puntos por partido, negarle el balón,
- *    y con 20 o más, 2 contra 1.
- *  - Prioridad: si tiran de tres 4 puntos más que la liga, salir a tiradores; 4 menos, cerrar la pintura.
- *  - Sistema defensivo: el que mejor suma encaje con tu plantilla y efecto contra su ataque (tabla VS).
+ * Informe: su sistema de ataque, su ritmo, su jugador más peligroso y tres bloques:
+ *  - Cómo hacerles daño: sus defensores flojos (7 puntos o más peores que sus compañeros en defensa exterior), y en qué
+ *    está su plantilla entre las peores de la liga (proteger el aro, defender fuera, cuidar el balón, cerrar el rebote).
+ *  - Cómo os harán daño: a quién van a atacar de los tuyos y en qué están entre los mejores.
+ *  - Consejos del ayudante, cada uno con un botón: emparejamiento para su peligro (tu mejor defensor exterior,
+ *    0,7 · defensa exterior + 0,3 · agilidad, o interior, 0,6 · defensa interior + 0,4 · tapón), la defensa que menos
+ *    puntos les deja según gameplan.ts, para quién jugar, espaciado, sistema de ataque y ritmo.
  */
-import { isOffAuto, DEF_C, DEF_SYS, type DefFocus, type DefSystem, OFF_C, OFF_SYS, type OffSystem, type Pace, SPACINGS, type Spacing, type Tactics, VS, defFitOf, fitBonus, offFitOf } from './engine';
-import { POSITIONS, overallAt } from './attributes';
+import { type AttackPlan, type EngineTeam, type Level, isOffAuto, DEF_SYS, type DefFocus, type DefSystem, OFF_SYS, type OffSystem, type Pace, SPACINGS, type Spacing, type Tactics, VS, fitBonus, offFits, ratings } from './engine';
+import { type CoachMan, type DefPlan, bestDefense, planText, rotationMen } from './gameplan';
+import { POSITIONS, overall, overallAt } from './attributes';
 import { type Db, bumpRevision, getSetting, setSetting, transaction } from './schema';
 import { getUniverse, loadTeam } from './season';
 import { compOfClub, playerLines, tactics } from './queries';
@@ -25,7 +25,38 @@ export type Advice =
   | { kind: 'playfor'; target: number }
   | { kind: 'spacing'; spacing: Spacing }
   | { kind: 'offense'; offense: OffSystem }
-  | { kind: 'pace'; pace: Pace };
+  | { kind: 'pace'; pace: Pace }
+  /** v0.36: a quién atacar, la defensa entera (sistema, prioridad y marcaje), la intensidad o buscar más un tipo de tiro. */
+  | { kind: 'attack'; target: number }
+  | { kind: 'defense'; plan: DefPlan }
+  | { kind: 'pressure'; pressure: Level }
+  | { kind: 'shot'; shot: 'rim' | 'paint' | 'mid' | 'three'; level: Level };
+
+/** Lo que tiene una rotación, pesado por minutos: para compararla con las demás de la liga. */
+const TEAM_KEYS = ['aro', 'fuera', 'balon', 'rebote', 'tiro', 'dentro', 'robo'] as const;
+type TeamKey = (typeof TEAM_KEYS)[number];
+const menOf = (t: EngineTeam): CoachMan[] => rotationMen(t.players, (p) => overall(p.attrs, p.pos1, p.height_cm), (p) => ratings(p.attrs, p.height_cm, 0, p.wingspan_cm));
+function teamProfile(men: CoachMan[]): Record<TeamKey, number> {
+  const w = (f: (x: CoachMan) => number, xs = men) => xs.reduce((a, x) => a + x.m * f(x), 0) / Math.max(0.01, xs.reduce((a, x) => a + x.m, 0));
+  const top = (f: (x: CoachMan) => number, n: number) => w(f, [...men].sort((a, b) => b.m * f(b) - a.m * f(a)).slice(0, n));
+  return {
+    aro: top((x) => x.r.rimProt, 2), fuera: w((x) => x.r.perD), balon: top((x) => x.r.handle, 3), rebote: w((x) => 0.55 * x.p.attrs.dreb + 0.15 * x.p.attrs.jmp + 0.15 * x.p.attrs.str + 0.4 * (x.p.height_cm - 200)),
+    tiro: top((x) => x.r.three, 6), dentro: top((x) => Math.max(x.r.rim, x.r.post), 4), robo: w((x) => x.r.steal),
+  };
+}
+/** Puesto del club en la liga en cada cosa (1 = el mejor). */
+function leagueRanks(db: Db, comp: number, season: number, club: number): { rank: Record<TeamKey, number>; n: number } {
+  const ids = db.rows<{ id: number }>('SELECT id FROM club WHERE competition_id = ?', [comp]).map((x) => x.id);
+  const all = [...new Set([...ids, club])].map((id) => ({ id, v: teamProfile(menOf(loadTeam(db, id, season, comp))) }));
+  const rank = Object.fromEntries(TEAM_KEYS.map((k) => [k, [...all].sort((a, b) => b.v[k] - a.v[k]).findIndex((x) => x.id === club) + 1])) as Record<TeamKey, number>;
+  return { rank, n: all.length };
+}
+/** Los que defienden bastante peor que sus compañeros, del que más juega al que menos. */
+export function weakDefenders(men: CoachMan[]): { m: CoachMan; gap: number }[] {
+  const avgD = men.reduce((a, x) => a + x.m * x.r.perD, 0) / Math.max(0.01, men.reduce((a, x) => a + x.m, 0));
+  return men.filter((x) => x.m >= 0.37).map((m) => ({ m, gap: avgD - m.r.perD })).filter((x) => x.gap >= 7).sort((a, b) => b.gap * b.m.m - a.gap * a.m.m);
+}
+export interface Tip { text: string; advice?: Advice }
 
 export function scoutRival(db: Db, gameId: number) {
   const u = getUniverse(db)!;
@@ -65,41 +96,26 @@ export function scoutRival(db: Db, gameId: number) {
   const mine = [...myTeam.players].sort((a, b) => ovrOf(db, b.id, season) - ovrOf(db, a.id, season)).slice(0, 8);
   const score = (a: Attrs) => (perimeter ? 0.7 * a.perd + 0.3 * a.agi : 0.6 * a.intd + 0.4 * a.blk);
   const stopper = [...mine].sort((a, b) => score(b.attrs) - score(a.attrs))[0];
-  const special: 'negar' | 'dos' | null = ppg === null ? null : ppg >= 20 ? 'dos' : ppg >= 15 ? 'negar' : null;
-  const advice: { text: string; advice: Advice }[] = [];
   // v0.18: lo que ya tienes puesto (emparejamiento, ayuda o foco defensivo) no se vuelve a sugerir.
   const myD: Partial<NonNullable<Tactics['defense']>> = tactics(db, me).defense ?? {};
-  const special0 = ppg === null ? null : ppg >= 20 ? 'dos' : ppg >= 15 ? 'negar' : null;
-  const matchDone = !!stopper && myD.matchups?.[danger.id] === stopper.id && (!special0 || (myD.special?.id === danger.id && myD.special?.mode === special0));
+  // v0.36: la defensa que menos puntos les deja (la misma cuenta que hacen los entrenadores rivales).
+  const off = (oppT.offense ?? 'equilibrado') as OffSystem;
+  const theirMen = menOf(theirTeam), myMen = menOf(myTeam);
+  const myPlan: DefPlan = { system: (myD.system ?? 'individual') as DefSystem, focus: myD.focus ?? 'equilibrada', pressure: myD.pressure ?? 'normal', special: myD.special ?? null };
+  const bd = bestDefense(theirMen, myMen, myPlan, null, { base: myPlan.system, loyal: 0.5, keepPressure: true });
+  const defAuto = !!tactics(db, me).defAuto;
+  // El marcaje especial, solo si a la cuenta le sale que compensa.
+  const special: 'negar' | 'dos' | null = bd.plan.special?.id === danger.id && bd.plan.special.mode !== 'flotar' ? bd.plan.special.mode : null;
+  const advice: { text: string; advice: Advice }[] = [];
+  const matchDone = !!stopper && myD.matchups?.[danger.id] === stopper.id && (!special || (myD.special?.id === danger.id && myD.special?.mode === special));
   if (stopper && !matchDone) {
     advice.push({
       text: `Pon a ${name(stopper.id)} (${perimeter ? `defensa exterior ${stopper.attrs.perd}` : `defensa interior ${stopper.attrs.intd}`}) encima de ${name(danger.id)}${special === 'dos' ? ' y hazle 2 contra 1' : special === 'negar' ? ' y que le niegue el balón' : ''}.`,
       advice: { kind: 'matchup', attacker: danger.id, defender: stopper.id, special },
     });
   }
-  const badShooters = theirsPct !== null && leaguePct !== null && theirsPct < leaguePct - 0.03;
-  if (theirs !== null && league !== null && Math.abs(theirs - league) >= 0.04 && !(theirs > league && badShooters) && myD.focus !== (theirs > league ? 'perimetro' : 'pintura')) {
-    const focus: DefFocus = theirs > league ? 'perimetro' : 'pintura';
-    advice.push({
-      text: focus === 'perimetro'
-        ? `Tiran mucho de tres (${Math.round(theirs * 100)} % de sus tiros; la liga, ${Math.round(league * 100)} %)${theirsPct !== null ? ` y meten el ${Math.round(theirsPct * 100)} %${leaguePct !== null ? ` (la liga, ${Math.round(leaguePct * 100)} %)` : ''}` : ''}: sal a los tiradores.`
-        : `Apenas tiran de tres (${Math.round(theirs * 100)} % de sus tiros; la liga, ${Math.round(league * 100)} %)${theirsPct !== null ? ` y meten el ${Math.round(theirsPct * 100)} %${leaguePct !== null ? ` (la liga, ${Math.round(leaguePct * 100)} %)` : ''}` : ''}: cierra la pintura.`,
-      advice: { kind: 'focus', focus },
-    });
-  }
-  // Sistema defensivo contra su ataque.
-  const off = (oppT.offense ?? 'equilibrado') as OffSystem;
-  const five = mine.slice(0, 5);
-  const sysScore = (s: DefSystem) => {
-    const vs = VS[off]?.[s];
-    const make = vs?.make ? Object.values(vs.make).reduce((a, b) => a + (b ?? 0), 0) / 4 : 0;
-    return fitBonus(defFitOf(five, s), DEF_C[s]) - make + (vs?.tov ?? 0) * 0.5;
-  };
-  const best = (Object.keys(DEF_SYS) as DefSystem[]).sort((a, b) => sysScore(b) - sysScore(a))[0]!;
-  const cur = (tactics(db, me).defense?.system ?? 'individual') as DefSystem;
-  if (best !== cur && sysScore(best) - sysScore(cur) > 0.01) {
-    advice.push({ text: `Contra su ${OFF_SYS[off].label.toLowerCase()}, te conviene defender en ${DEF_SYS[best].label}.`, advice: { kind: 'system', system: best } });
-  }
+  // Lo que se enseña va rebajado: en los partidos se nota unos dos tercios de lo que dice la cuenta.
+  if (!defAuto && bd.gain >= 1) advice.push({ text: `Defensa: ${planText(bd.plan, name)}. Unos ${Math.max(1, Math.round(0.65 * bd.gain))} puntos menos por 100 posesiones que con la que tienes.`, advice: { kind: 'defense', plan: bd.plan } });
   // v0.13: consejos de ataque.
   const myT = tactics(db, me);
   const theirTop = [...theirTeam.players].sort((a, b) => ovrOf(db, b.id, season) - ovrOf(db, a.id, season)).slice(0, 8);
@@ -137,20 +153,48 @@ export function scoutRival(db: Db, gameId: number) {
   }
   // Sistema de ataque que mejor encaja con mi plantilla contra su defensa.
   const theirDef = (oppT.defense?.system ?? 'individual') as DefSystem;
-  const offScore = (o: OffSystem) => fitBonus(offFitOf(myFive, o), OFF_C[o]) + (VS[o]?.[theirDef]?.make ? Object.values(VS[o]![theirDef]!.make!).reduce((a, b) => a + (b ?? 0), 0) / 4 : 0) - (VS[o]?.[theirDef]?.tov ?? 0) * 0.5;
+  const myFits = offFits(myFive);
+  const offScore = (o: OffSystem) => fitBonus(myFits[o]) + (VS[o]?.[theirDef]?.make ? Object.values(VS[o]![theirDef]!.make!).reduce((a, b) => a + (b ?? 0), 0) / 4 : 0) - (VS[o]?.[theirDef]?.tov ?? 0) * 0.5;
   const bestOff = (Object.keys(OFF_SYS) as OffSystem[]).sort((a, b) => offScore(b) - offScore(a))[0]!;
   const curOff = (myT.offense ?? 'equilibrado') as OffSystem;
   if (!isOffAuto(myT) && bestOff !== curOff && offScore(bestOff) - offScore(curOff) > 0.01) {
     advice.push({ text: `En ataque, tu plantilla encaja mejor con ${OFF_SYS[bestOff].label} contra su ${DEF_SYS[theirDef].label.toLowerCase()}.`, advice: { kind: 'offense', offense: bestOff } });
   }
-  // Ritmo: más rápidos y con más banquillo, correr; más lentos, jugar en estático.
-  const speed = (ps: typeof mine) => avg(ps, (p) => (p.attrs.spd + p.attrs.sta) / 2);
-  const dSpeed = speed(mine) - speed(theirTop);
-  const pace: Pace = dSpeed >= 4 ? 'rapido' : dSpeed <= -4 ? 'lento' : 'normal';
+  // Ritmo (v0.36: solo si hay diferencia de nivel): al que es mejor le convienen muchas posesiones, y al que es peor, pocas.
+  const level = (xs: CoachMan[]) => avg(xs.slice(0, 8), (x) => overall(x.p.attrs, x.p.pos1, x.p.height_cm));
+  const dLevel = level(myMen) - level(theirMen);
+  const pace: Pace = dLevel >= 4 ? 'rapido' : dLevel <= -4 ? 'lento' : 'normal';
   if (pace !== (myT.pace ?? 'normal') && pace !== 'normal') {
-    advice.push({ text: pace === 'rapido' ? 'Sois más rápidos y con más fondo: sube el ritmo.' : 'Son más rápidos que vosotros: baja el ritmo y juega en estático.', advice: { kind: 'pace', pace } });
+    advice.push({ text: pace === 'rapido' ? 'Sois mejores: cuantas más posesiones, más se nota. Sube el ritmo.' : 'Son mejores: con menos posesiones hay más opciones de sorpresa. Baja el ritmo.', advice: { kind: 'pace', pace } });
   }
+  // v0.36: cómo hacerles daño y cómo os lo harán.
+  const them = leagueRanks(db, comp, season, opp);
+  const us = leagueRanks(db, comp, season, me);
+  const low = (k: TeamKey) => them.rank[k] > Math.ceil(them.n * 0.67), high = (k: TeamKey) => them.rank[k] <= Math.max(1, Math.floor(them.n * 0.28));
+  const pos = (k: TeamKey) => `${them.rank[k]}.º de ${them.n}`;
+  const hurt: Tip[] = [];
+  const myAtk = myT.attack ?? 'auto';
+  for (const w of weakDefenders(theirMen).slice(0, 2)) {
+    hurt.push({ text: `${name(w.m.p.id)} (${w.m.p.pos1}) defiende mal fuera: ${Math.round(w.m.r.perD)}, y sus compañeros ${Math.round(w.m.r.perD + w.gap)}. Buscadle en los bloqueos.`, ...(myAtk !== w.m.p.id ? { advice: { kind: 'attack' as const, target: w.m.p.id } } : {}) });
+  }
+  const shotTip = (k: 'rim') => (myT.shot?.[k] !== 'mas' ? { advice: { kind: 'shot' as const, shot: k, level: 'mas' as const } } : {});
+  if (low('aro')) hurt.push({ text: `Protegen mal el aro (${pos('aro')}): id hacia dentro.`, ...shotTip('rim') });
+  if (low('fuera')) hurt.push({ text: `Defienden mal lejos del aro (${pos('fuera')}): los exteriores tendrán sitio para atacar y tirar.` });
+  if (low('balon')) hurt.push({ text: `Cuidan mal el balón (${pos('balon')}): presionadles.`, ...(myPlan.pressure !== 'mas' ? { advice: { kind: 'pressure' as const, pressure: 'mas' as const } } : {}) });
+  if (low('rebote')) hurt.push({ text: `Sufren en su rebote (${pos('rebote')}): cargad al ataque.` });
+  if (low('tiro')) hurt.push({ text: `Tienen poco tiro de fuera (${pos('tiro')}): se les puede dejar tirar.` });
+  const risk: Tip[] = [];
+  const mineWeak = weakDefenders(myMen)[0];
+  if (mineWeak) risk.push({ text: `Irán a por ${name(mineWeak.m.p.id)}: defensa exterior ${Math.round(mineWeak.m.r.perD)}, y la media de los vuestros, ${Math.round(mineWeak.m.r.perD + mineWeak.gap)}.` });
+  if (high('tiro')) risk.push({ text: `De los que mejor tiran de tres (${pos('tiro')}).` });
+  if (high('dentro')) risk.push({ text: `Muy fuertes cerca del aro (${pos('dentro')}).` });
+  if (high('aro')) risk.push({ text: `Protegen muy bien el aro (${pos('aro')}): cuesta entrar.` });
+  if (high('fuera')) risk.push({ text: `De los que mejor defienden fuera (${pos('fuera')}).` });
+  if (high('robo') && us.rank.balon > us.n / 2) risk.push({ text: `Roban mucho (${pos('robo')}) y a vosotros os cuesta cuidar el balón.` });
+  if (high('rebote')) risk.push({ text: `Cierran muy bien su rebote (${pos('rebote')}).` });
   return {
+    hurt: hurt.slice(0, 4), risk: risk.slice(0, 4), defAuto, defPlan: { text: planText(bd.plan, name), gain: bd.gain },
+    attack: myAtk === 'auto' || myAtk === 'libre' ? (myAtk as AttackPlan) : { id: myAtk, name: name(myAtk) },
     opp, oppName: db.rows<{ name: string }>('SELECT name FROM club WHERE id = ?', [opp])[0]?.name ?? '',
     offense: `${OFF_SYS[off].label} (se adapta a su quinteto)`, defense: DEF_SYS[(oppT.defense?.system ?? 'individual') as DefSystem].label, pace: oppT.pace ?? 'normal',
     danger: { id: danger.id, name: name(danger.id), pos: danger.pos1, ppg, archetype: archetype(danger.attrs, danger.pos1 as Pos, danger.height_cm).label },
@@ -172,6 +216,7 @@ function saveTactics(db: Db, clubId: number, t: Tactics) {
 const ADVICE_PATHS: Record<Advice['kind'], string[]> = {
   matchup: ['defense.matchups', 'defense.special'], focus: ['defense.focus'], system: ['defense.system'],
   playfor: ['focus'], spacing: ['spacing'], offense: ['offense'], pace: ['pace'],
+  attack: ['attack'], defense: ['defense.system', 'defense.focus', 'defense.special'], pressure: ['defense.pressure'], shot: ['shot'],
 };
 type OnceEntry = { path: string; old: unknown; now: unknown };
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -209,11 +254,15 @@ export function applyAdvice(db: Db, clubId: number, a: Advice): Tactics {
       d.special = a.special ? { id: a.attacker, mode: a.special } : d.special ?? null;
     } else if (a.kind === 'focus') d.focus = a.focus;
     else if (a.kind === 'system') d.system = a.system;
+    else if (a.kind === 'defense') { d.system = a.plan.system; d.focus = a.plan.focus; d.special = a.plan.special; }
+    else if (a.kind === 'pressure') d.pressure = a.pressure;
     const out: Tactics = { ...t, defense: d };
     if (a.kind === 'playfor') out.focus = a.target;
     else if (a.kind === 'spacing') out.spacing = a.spacing;
     else if (a.kind === 'offense') { out.offense = a.offense; out.offAuto = false; }
     else if (a.kind === 'pace') out.pace = a.pace;
+    else if (a.kind === 'attack') out.attack = a.target;
+    else if (a.kind === 'shot') out.shot = { ...out.shot, [a.shot]: a.level };
     // v0.18.1: lo que aplicas desde el informe del ayudante vale solo para el próximo partido (luego vuelve lo de antes).
     const once = adviceOnce(db, clubId);
     for (const path of ADVICE_PATHS[a.kind]) {

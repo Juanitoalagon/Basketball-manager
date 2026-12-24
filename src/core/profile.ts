@@ -2,7 +2,8 @@
  * v0.34: los 32 atributos resumidos en seis bloques con nota (A+ a F), y lo que destaca y flojea un jugador frente a los
  * de su puesto en su liga. Solo es presentación: los partidos siguen usando los atributos uno a uno.
  */
-import { ATTRS, type AttrKey, ATTR_KEYS, type Attrs, POSITIONS, type Pos, ovrWeights } from './attributes';
+import { ATTRS, type AttrKey, ATTR_KEYS, type Attrs, POSITIONS, type Pos, ROLE_LABEL, bestRole, ovrWeights } from './attributes';
+import { realSkills } from './worldscale';
 import type { Db } from './schema';
 
 export type BlockKey = 'tiro' | 'crea' | 'dentro' | 'def' | 'fis' | 'men';
@@ -47,6 +48,12 @@ export interface ProfileView {
   strong: AttrKey[];
   weak: AttrKey[];
   text: string;
+  /** v0.35: puesto en el mundo en cada atributo (solo entre los 100 primeros) y cuántos profesionales hay. */
+  world: Partial<Record<AttrKey, number>>;
+  total: number;
+  /** Con qué forma de jugar sale su media, y si sus notas parten de estadísticas reales. */
+  role: string;
+  real: boolean;
 }
 
 /** Sin liga (libres, canteranos, retirados) se compara con la ACB. */
@@ -76,7 +83,12 @@ export function playerProfile(db: Db, id: number): ProfileView | null {
   const strong = skill.filter((k) => a[k] >= 55 && pct[k] >= 65).sort((x, y) => pct[y] + 0.2 * a[y] + 12 * Math.min(2, w[y] ?? 0) - (pct[x] + 0.2 * a[x] + 12 * Math.min(2, w[x] ?? 0))).slice(0, 3);
   const weak = skill.filter((k) => (w[k] ?? 0) > 0 && pct[k] <= 35).sort((x, y) => pct[x] - pct[y]).slice(0, 3);
   const text = `${strong.length ? `Destaca en ${join(strong.map(attrWord))}` : 'No destaca en nada frente a los de su puesto'}${weak.length ? `; flojea en ${join(weak.map(attrWord))}` : strong.length ? ', y no tiene puntos flojos para su puesto' : ''}.`;
+  const sums = db.rows<Record<string, number>>(`SELECT COUNT(*) AS n, ${ATTR_KEYS.map((k) => `SUM(a.${k} > ${Number(a[k])}) AS ${k}`).join(', ')} FROM player p JOIN player_attributes a ON a.player_id = p.id AND a.season = ? WHERE p.retired = 0 AND p.youth = 0`, [season])[0]!;
+  const world: Partial<Record<AttrKey, number>> = {};
+  for (const k of ATTR_KEYS) if (k !== 'exp' && sums[k]! < 100 && a[k] >= 80) world[k] = sums[k]! + 1;
+  const real = (db.rows<{ o: string; name: string }>('SELECT origin AS o, name FROM player WHERE id = ?', [id])[0]);
   return {
+    world, total: sums.n!, role: ROLE_LABEL[bestRole(a, me.pos1).role], real: !!real && real.o === 'real' && season <= 2028 && realSkills().has(real.name),
     versus, n: pool.length, pct, strong, weak, text,
     blocks: BLOCKS.map((b) => { const score = blockScore(a, b.key); return { key: b.key, label: b.label, hint: b.hint, score, grade: gradeOf(score), pct: better((x) => blockScore(x, b.key)) }; }),
   };

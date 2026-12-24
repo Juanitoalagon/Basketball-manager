@@ -12,7 +12,7 @@ h1 { font-weight: 600; font-size: 1.27rem; }
 h2 { font-weight: 600; font-size: 1.27rem; }
 h3 { font-weight: 600; font-size: 1rem; }
 h4 { font-weight: 600; font-size: 0.93rem; margin: 12px 0 4px; }
-section, .card { border: none; border-radius: var(--r); padding: 12px 14px; margin: 8px 0; }
+section, .card { border: none; border-radius: var(--r); padding: 10px 14px; margin: 6px 0; }
 section > h3:first-child { font-size: 1rem; letter-spacing: 0; }
 .card { background: var(--card2); }
 section .card { margin: 8px 0; }
@@ -67,8 +67,8 @@ nav.bottom button.on .ic { background: transparent; color: var(--accent-ink); }
 /* Tablas: cabecera con fondo propio y filas alternas */
 .tbl { border: none; border-radius: var(--r); background: var(--card); }
 section .tbl { margin: 8px -14px 0; }
-section > .tbl:last-child { margin-bottom: -12px; }
-section > .tbl:first-child { margin-top: -12px; }
+section > .tbl:last-child { margin-bottom: -10px; }
+section > .tbl:first-child { margin-top: -10px; }
 section .card .tbl { margin: 8px -14px 0; }
 table { font-size: 0.93rem; }
 th { background: var(--card2); color: var(--muted); font-weight: 400; font-size: 0.87rem; border-bottom: none; padding: 8px; }
@@ -100,7 +100,7 @@ tfoot td { border-top: 1px solid var(--line-strong); background: var(--card2); }
 .cupo, .compbadge, .tag, .ovr, .av, .fitb, .badge { border-radius: 3px; }
 .compbadge { background: var(--ctl); border: none; }
 .ab, .ab > span, .tend .bar, .meter, .minibar, .fat, .lsum-bar, .sbar .track, .sbar .fill, .cmpbar .bars i { border-radius: 0; }
-.club-band { border-radius: 0; margin: -12px -14px 10px; height: 4px; }
+.club-band { border-radius: 0; margin: -10px -14px 8px; height: 4px; }
 .mrow, .dpos, .scard, .sbox, .offer.box, .reqbox, .nego, .filters, .filters.more, .opts button, .sponsor, .posmins div, .pmchip, .calc, .bracket .tie { border: none; border-radius: var(--r); background: var(--card2); }
 .opts button { border: none; } .opts button.on, .sponsor.on, .bracket .tie.me { background: var(--me); box-shadow: inset 3px 0 0 var(--accent); }
 section .filters { background: transparent; padding: 0; }
@@ -135,7 +135,7 @@ details.more > summary { cursor: pointer; color: var(--muted); min-height: 40px;
 .pending ul li.urgent { border-left: none; box-shadow: inset 3px 0 0 var(--warn); padding-left: 10px; }
 
 /* Rotación */
-.rtable { margin: 8px -14px -12px; }
+.rtable { margin: 6px -14px -10px; }
 .rhead, .rline { display: grid; grid-template-columns: 28px minmax(0, 1fr) 30px 34px 112px; gap: 0 6px; align-items: center; padding: 0 10px 0 14px; }
 .rhead { background: var(--card2); color: var(--muted); font-size: 0.87rem; min-height: 32px; }
 .rhead > span:nth-child(3), .rhead > span:nth-child(4), .rhead > span:nth-child(5) { text-align: center; }
@@ -291,3 +291,21 @@ main > div > .pblocks > div { background: var(--card); }
 
 .field input { padding: 0 12px; }
 .hd .tbl { font-size: 0.85rem; } .hd .tbl th, .hd .tbl td { padding: 6px 5px; } .hd .tbl th:first-child, .hd .tbl td:first-child { min-width: 0; white-space: normal; }
+
+/* v0.36: cómo salen las jugadas, a quién se ataca y los puntos flojos del rival. */
+.pbp .steps, .lastplay .steps { display: block; margin-top: 2px; font-size: 0.86rem; color: var(--muted); font-weight: 400; line-height: 1.35; }
+.howlist { display: grid; gap: 6px; margin: 6px 0 10px; }
+.howrow { display: grid; grid-template-columns: minmax(0, 1fr) 72px 2.8em 1.8em; min-height: 30px; gap: 8px; align-items: center; font-size: 0.93rem; font-variant-numeric: tabular-nums; }
+.howrow .track { height: 6px; background: var(--ctl); } .howrow .track i { display: block; height: 100%; background: var(--muted); }
+.howrow .track i.good { background: var(--good); } .howrow .track i.bad { background: var(--bad); }
+.howrow b, .howrow small { text-align: right; }
+.vslist li { display: grid; grid-template-columns: minmax(0, 1fr) 2.8em 4.4em auto; gap: 8px; align-items: center; min-height: 40px; border-top: 1px solid var(--line); font-size: 0.93rem; font-variant-numeric: tabular-nums; }
+.vslist li b, .vslist li small { text-align: right; }
+.vslist.act li { grid-template-columns: minmax(0, 1fr) 2.8em 4.4em 96px; } .vslist.act button { width: 100%; padding-inline: 6px; }
+.tips { margin-top: 12px; } .tips h4 { margin: 0 0 2px; }
+.tips.hurt h4::before, .tips.risk h4::before { content: ''; display: inline-block; width: 8px; height: 8px; margin-right: 7px; background: var(--good); }
+.tips.risk h4::before { background: var(--bad); }
+.playreport > div { margin-bottom: 14px; }
+.lastplay.how { min-height: 3.9em; max-height: 3.9em; -webkit-line-clamp: 3; font-size: 0.9rem; margin-top: 4px; }
+.lastplay.how .steps { margin: 0; font-size: inherit; }
+.segs button.on small { color: inherit; opacity: 0.85; }

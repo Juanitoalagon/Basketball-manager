@@ -1,0 +1,43 @@
+/* v0.36: cajas más compactas en toda la app. Los botones no bajan de 36-40 px de alto para que se acierten con el dedo. */
+section .card, section > .card { margin: 6px 0; }
+section > h3:first-child { margin-bottom: 6px; }
+h4 { margin: 9px 0 3px; }
+.tabs { margin-bottom: 6px; } .tabs button, .tabs button.on { min-height: 42px; }
+.tabs.small { margin: 6px 0; } .tabs.small button, .tabs.small button.on { min-height: 38px; }
+.segs button { min-height: 36px; } .segs.wrap { gap: 5px; } .segs.wrap button { min-height: 38px; padding: 0 9px; }
+.kpis { gap: 6px; } .kpis.home { margin: 6px 0; } .kpis > div, .sumhead > div, .loan-stats span { padding: 8px 9px; }
+.fold summary { padding: 9px 40px 9px 14px; min-height: 44px; } .fold > div { padding-bottom: 10px; } .fold > div > section { margin-top: 10px; }
+.slot { padding: 2px 0; } .slot select, select.wide { min-height: 40px; } select.wide { width: 100%; }
+.slot.tight:not(.actslot) { grid-template-columns: 5.2em minmax(0, 1fr); }
+.slot.tight .tabs.small { flex-wrap: nowrap; } .slot.tight .tabs.small button { padding: 0 6px; white-space: nowrap; }
+
+/* Sistemas de ataque y defensa: una línea por botón */
+.autoatk { padding: 8px 12px; margin: 6px 0; min-height: 44px; }
+.opts { gap: 5px; margin-top: 6px; } .opts button { padding: 7px 10px; min-height: 40px; }
+.opts.sys { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.opts.sys button { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 6px; }
+.opts.sys.mini button { flex-wrap: nowrap; align-items: center; } .opts.sys.mini button > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.opts.sys button { padding-inline: 9px; font-size: 0.93rem; } .opts.sys button small { margin: 0; white-space: nowrap; } .opts.sys button small.hint { flex: 1 0 100%; white-space: normal; margin-top: 2px; }
+.syshint { margin: 5px 0 6px; line-height: 1.35; } .syshint button.link { min-height: 0; padding: 0; font-size: inherit; }
+
+/* Informe del ayudante y listas con botón */
+.report .kv { margin: 2px 0 6px; } .report > p.tap { margin: 6px 0; }
+.tips { margin-top: 8px; } .advice li { padding: 4px 0; line-height: 1.35; } .advice li button { min-height: 36px; padding: 0 12px; }
+.vslist li { min-height: 32px; } .vslist.act li { min-height: 42px; } .vslist.act button { min-height: 34px; }
+.howlist { gap: 2px; margin: 4px 0 6px; } .howrow { min-height: 25px; }
+.playreport > div { margin-bottom: 8px; }
+
+/* Emparejamientos: nombre arriba; defensor y marcaje en la misma línea */
+.mlist .mrow { padding: 5px 8px 6px; } .mlist .mrow .mtop { margin-bottom: 2px; }
+.mlist .mrow .mbot { flex-wrap: nowrap; } .mlist .mrow .mbot select { flex: 1 1 0; min-width: 0; min-height: 38px; padding-inline: 7px 18px; font-size: 0.85rem; } .mlist .mrow .mbot .segs { flex: none; } .mlist .mrow .mbot .segs button { padding: 0 6px; }
+
+/* Tarjetas de jugador sin cara: sin hueco */
+.oncourt.three .pc { height: auto; padding: 6px 4px; } .oncourt.three.noface .pc { min-height: 0; }
+.adjbox li { padding: 5px 0; } .lsum { padding: 8px 12px; } .lsum-row { padding: 2px 0; }
+
+/* Fichas con dato y valor: en la misma línea (antes, uno debajo del otro) */
+dl { grid-template-columns: minmax(6.2em, 34%) minmax(0, 1fr); gap: 5px 10px; align-items: baseline; } dt { margin-top: 0; }
+.gloss dl, dl.gloss { grid-template-columns: 1fr; gap: 1px; } .gloss dt { margin-top: 6px; }
+.attr { padding: 3px 0; }
+
+@media (max-width: 372px) { .slot.tight .tabs.small button { padding: 0 5px; font-size: 0.86rem; } .mlist .mrow .mbot select { font-size: 0.8rem; padding-inline: 5px 14px; } .mlist .mrow .mbot .segs button { padding: 0 5px; font-size: 0.74rem; } }

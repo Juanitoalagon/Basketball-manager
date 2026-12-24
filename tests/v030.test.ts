@@ -67,7 +67,7 @@ describe('v0.30', () => {
     expect(formCarry(2, 25)).toEqual({ keep: 1, pot: 1 });
     expect(formCarry(1, 25)).toEqual({ keep: 1, pot: 0 });
     expect(formCarry(-3, 25).keep).toBe(-1);
-    expect(formCarry(-2, 25).keep).toBe(0);
+    expect(formCarry(-2, 25).keep).toBe(-1); // v0.35: simétrico
     expect(formCarry(3, 33).pot).toBe(0);
   });
   it('ídolos: marketing y enfado al vender (no si ya era residual)', () => {

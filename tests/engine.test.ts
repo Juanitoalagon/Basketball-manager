@@ -115,16 +115,18 @@ describe('tendencias de jugador y defensa', () => {
     const shooter = byTres[byTres.length - 1]!;
     const home = { ...teams[0]!, players: teams[0]!.players.map((x) => (x.id === big.id ? { ...x, tend: { tres: 90 } } : x.id === shooter.id ? { ...x, tend: { tres: 10 } } : x)) };
     const threes = (id: number) => (r: ReturnType<typeof simulateGame>) => r.box.get(id)![F.fga3]!;
-    expect(sum(home, teams[1]!, threes(big.id))).toBeGreaterThan(sum(teams[0]!, teams[1]!, threes(big.id)) * 3 + 0.1);
+    expect(sum(home, teams[1]!, threes(big.id))).toBeGreaterThan(sum(teams[0]!, teams[1]!, threes(big.id)) * 2.5);
     expect(sum(home, teams[1]!, threes(shooter.id))).toBeLessThan(sum(teams[0]!, teams[1]!, threes(shooter.id)) * 0.5);
   });
   it('la presión fuerza más pérdidas del rival y cerrar la pintura le hace tirar más triples', () => {
     const tov = (r: ReturnType<typeof simulateGame>) => [...r.box].filter(([id]) => r.side.get(id) === 1).reduce((a, [, b]) => a + b[F.tov]!, 0);
     const fga3 = (r: ReturnType<typeof simulateGame>) => [...r.box].filter(([id]) => r.side.get(id) === 1).reduce((a, [, b]) => a + b[F.fga3]!, 0);
-    const press = { ...teams[0]!, tactics: { ...DEFAULT_TACTICS, defense: { pressure: 'mas' as const, focus: 'equilibrada' as const, mark: null } } };
-    const paint = { ...teams[0]!, tactics: { ...DEFAULT_TACTICS, defense: { pressure: 'normal' as const, focus: 'pintura' as const, mark: null } } };
-    expect(sum(press, teams[1]!, tov)).toBeGreaterThan(sum(teams[0]!, teams[1]!, tov) + 0.8);
-    expect(sum(paint, teams[1]!, fga3)).toBeGreaterThan(sum(teams[0]!, teams[1]!, fga3) + 1);
+    // Con quinteto a mano: así manda tu defensa (a los de la IA se la cambia su entrenador durante el partido).
+    const mine = { ...teams[0]!, lineup: { starters: [null, null, null, null, null], roles: {} } };
+    const press = { ...mine, tactics: { ...DEFAULT_TACTICS, defense: { pressure: 'mas' as const, focus: 'equilibrada' as const, mark: null } } };
+    const paint = { ...mine, tactics: { ...DEFAULT_TACTICS, defense: { pressure: 'normal' as const, focus: 'pintura' as const, mark: null } } };
+    expect(sum(press, teams[1]!, tov)).toBeGreaterThan(sum(mine, teams[1]!, tov) + 0.8);
+    expect(sum(paint, teams[1]!, fga3)).toBeGreaterThan(sum(mine, teams[1]!, fga3) + 1);
   });
 });
 

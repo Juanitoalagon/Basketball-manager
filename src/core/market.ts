@@ -10,6 +10,7 @@
 import { generatePlayer, POSITIONS } from './attributes';
 import { NBAE_TV, isPermanent, nbaeMembers } from './nbaeurope';
 import { makeName, pickNationality } from './names';
+import { addValue } from './squadfit';
 import { Rng, mixSeed } from './rng';
 import { dateOfDay } from './calendar';
 import { fansOnMove } from './fans';
@@ -917,7 +918,9 @@ export function offseason(db: Db, oldSeason: number, newSeason: number, userClub
       const budget = db.rows<{ budget: number }>('SELECT budget FROM club WHERE id = ?', [c.club_id])[0]!.budget;
       const ask = askSalary(econ);
       const cap = budget * (c.comp === NBA && better < 3 ? 1.2 : 1);
-      renew = econ.ovr >= median && (econ.age <= 33 || econ.ovr >= median + 5) && committed + ask <= cap;
+      // v0.36: no renueva a otro del mismo puesto si ya tiene tres iguales o mejores con contrato.
+      const same = db.rows<{ n: number }>('SELECT COUNT(*) AS n FROM player x JOIN player_attributes a ON a.player_id = x.id AND a.season = ? JOIN contract k ON k.player_id = x.id WHERE x.club_id = ? AND x.retired = 0 AND k.until >= ? AND a.ovr >= ? AND x.pos1 = (SELECT pos1 FROM player WHERE id = ?)', [newSeason, c.club_id, newSeason, econ.ovr, c.player_id])[0]!.n;
+      renew = econ.ovr >= median && (econ.age <= 33 || econ.ovr >= median + 5) && committed + ask <= cap && same < 3;
       if (renew) db.exec('UPDATE contract SET salary = ?, until = ? WHERE player_id = ?', [ask, newSeason + (better < 3 && econ.age <= 31 ? rng.int(1, 3) : rng.int(0, 2)), c.player_id]);
     }
     if (!renew) {
@@ -939,8 +942,8 @@ export function offseason(db: Db, oldSeason: number, newSeason: number, userClub
 
   // 4. La IA completa plantillas con agentes libres (mejor media que quepa en su presupuesto).
   const freeAgents = () =>
-    db.rows<{ id: number; name: string; ovr: number; birth_year: number; potential_est: number; morale: number; nationality: string }>(
-      `SELECT p.id, p.name, a.ovr, p.birth_year, p.potential_est, p.morale, p.nationality FROM player p JOIN player_attributes a ON a.player_id = p.id AND a.season = ?
+    db.rows<{ id: number; name: string; ovr: number; birth_year: number; potential_est: number; morale: number; nationality: string; pos1: string; pos2: string | null }>(
+      `SELECT p.id, p.name, a.ovr, p.birth_year, p.potential_est, p.morale, p.nationality, p.pos1, p.pos2 FROM player p JOIN player_attributes a ON a.player_id = p.id AND a.season = ?
        WHERE p.club_id IS NULL AND p.retired = 0 AND p.youth = 0 ORDER BY a.ovr DESC`,
       [newSeason],
     );
@@ -953,7 +956,12 @@ export function offseason(db: Db, oldSeason: number, newSeason: number, userClub
       const room = c.budget - payroll(db, c.id);
       const nac = db.rows<{ nationality: string }>('SELECT nationality FROM player WHERE club_id = ? AND retired = 0', [c.id]).filter((x) => x.nationality === 'ES').length;
       const needNac = c.country === 'ES' && nac < 4 + Math.max(0, n - 11);
-      const fa = pool.find((f) => askSalary({ ovr: f.ovr, age: newSeason - f.birth_year, potential_est: f.potential_est, morale: f.morale }) <= Math.max(room, MIN_SALARY) && !cupoAllowsIn(db, c.id, f.nationality) && (!needNac || f.nationality === 'ES'));
+      // v0.36: de los 40 mejores que puede pagar, el que más le aporta a la plantilla que le queda (squadfit.ts).
+      const squad = db.rows<{ pos1: string; pos2: string | null; ovr: number }>('SELECT p.pos1, p.pos2, a.ovr FROM player p JOIN player_attributes a ON a.player_id = p.id AND a.season = ? WHERE p.club_id = ? AND p.retired = 0', [newSeason, c.id]);
+      const can: typeof pool = [];
+      for (const f of pool) { if (can.length >= 40) break; if (askSalary({ ovr: f.ovr, age: newSeason - f.birth_year, potential_est: f.potential_est, morale: f.morale }) <= Math.max(room, MIN_SALARY) && !cupoAllowsIn(db, c.id, f.nationality) && (!needNac || f.nationality === 'ES')) can.push(f); }
+      const val = new Map(can.map((f) => [f.id, addValue(squad, f)]));
+      const fa = can.sort((a, b) => val.get(b.id)! - val.get(a.id)! || b.ovr - a.ovr)[0];
       if (!fa) break;
       pool.splice(pool.indexOf(fa), 1);
       const ask = askSalary({ ovr: fa.ovr, age: newSeason - fa.birth_year, potential_est: fa.potential_est, morale: fa.morale });

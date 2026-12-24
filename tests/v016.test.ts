@@ -1,4 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
+import { applyWorldScale } from '../src/core/worldscale';
 import sqlite3InitModule from '@sqlite.org/sqlite-wasm';
 import { wrapDb } from '../src/db/adapter';
 import { getSetting, migrate, type Db } from '../src/core/schema';
@@ -66,6 +67,7 @@ describe('v0.16: interfaz', () => {
   });
 
   it('Miguel González: algo más de tiro de tres que la media de su perfil', () => {
+    applyWorldScale(db); // v0.35: como al crear la partida en la app
     const r = db.rows<{ sht3: number; ovr: number }>("SELECT a.sht3, a.ovr FROM player p JOIN player_attributes a ON a.player_id = p.id AND a.season = 2026 WHERE p.name = 'Miguel González'")[0]!;
     // Por encima de la media de los aleros y ala-pívots de la ACB, sin ser de los mejores tiradores.
     const sf = db.rows<{ sht3: number }>("SELECT a.sht3 FROM player p JOIN player_attributes a ON a.player_id = p.id AND a.season = 2026 JOIN club c ON c.id = p.club_id WHERE c.competition_id = 1 AND p.pos1 IN ('SF', 'PF')").map((x) => x.sht3).sort((a, b) => a - b);

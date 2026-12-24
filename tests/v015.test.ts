@@ -64,12 +64,14 @@ describe('v0.15: acciones de ataque', () => {
   });
 
   it('cuatro abiertos y uno dentro: el pívot recibe más dentro y los demás tiran más de tres', () => {
-    const t = league[4]!;
-    const c = t.players.filter((p) => p.pos1 === 'C').sort((a, b) => a.attrs.sht3 - b.attrs.sht3)[0]!;
+    // v0.35: la media de cinco equipos (con uno solo, un pívot que apenas tira decidía la prueba).
     const run = (spacing: 'normal' | 'cuatro') => {
       let cIn = 0, all = 0, f3 = 0, fga = 0;
-      for (let g = 0; g < 80; g++) {
-        const r = simulateGame({ ...t, tactics: { shot: { rim: 'normal', paint: 'normal', mid: 'normal', three: 'normal' }, spacing } }, league[8]!, 4100 + g, { pbp: true });
+      for (let g = 0; g < 150; g++) {
+        const k = [0, 4, 6, 10, 12][g % 5]!;
+        const t = league[k]!;
+        const c = t.players.filter((p) => p.pos1 === 'C').sort((a, b) => a.attrs.sht3 - b.attrs.sht3)[0]!;
+        const r = simulateGame({ ...t, tactics: { shot: { rim: 'normal', paint: 'normal', mid: 'normal', three: 'normal' }, spacing } }, league[k + 1]!, 4100 + g, { pbp: true });
         for (const e of r.pbp!) if ((e[0] === EV.MADE || e[0] === EV.MISS) && r.side.get(e[4]!) === 0) {
           const k = (e[6]! % 100) % 10;
           all++;
@@ -87,11 +89,11 @@ describe('v0.15: acciones de ataque', () => {
 
 describe('v0.15: juego de dos', () => {
   it('el manejador y el interior acaparan el ataque y las ayudas dejan triples de esquina', () => {
-    const t = league[6]!;
     const run = (spacing: 'normal' | 'dos') => {
       let top2 = 0, all = 0, corner3 = 0, astC = 0;
-      for (let g = 0; g < 60; g++) {
-        const r = simulateGame({ ...t, tactics: { shot: { rim: 'normal', paint: 'normal', mid: 'normal', three: 'normal' }, spacing } }, league[10]!, 5200 + g, { pbp: true });
+      for (let g = 0; g < 150; g++) { // v0.35: cinco equipos
+        const t = league[[2, 4, 6, 8, 10][g % 5]!]!;
+        const r = simulateGame({ ...t, tactics: { shot: { rim: 'normal', paint: 'normal', mid: 'normal', three: 'normal' }, spacing } }, league[[3, 5, 7, 9, 11][g % 5]!]!, 5200 + g, { pbp: true });
         const by = new Map<number, number>();
         for (const e of r.pbp!) if ((e[0] === EV.MADE || e[0] === EV.MISS) && r.side.get(e[4]!) === 0) {
           all++;

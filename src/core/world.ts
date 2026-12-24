@@ -11,8 +11,9 @@
 import { tidyLight } from './tidy';
 import { ACADEMY_LABEL, academyCost, applyLocalFormation, assignAcademies, ncaaOffers, ncaaSchools, newYouth, saveNcaaOffers, sendToNcaa, YOUTH_LEAVE_AGE } from './academy';
 import { type StyleKey, STYLE_ATTRS, clubStyleAttrs } from './style';
-import type { Tactics } from './engine';
-import { ATTRS, type AttrKey, type Attrs, POSITIONS, generatePlayer, overall, type Pos } from './attributes';
+import type { OffSystem, Tactics } from './engine';
+import { addValue, styleBonus } from './squadfit';
+import { addSkill, ATTRS, type AttrKey, type Attrs, POSITIONS, generatePlayer, overall, type Pos } from './attributes';
 import { generateRoster } from './generate';
 import { CLUB_COLORS, COMP_INFO, CUPO_RULES, FOREIGN_CLUBS, type Cupo, cupoOf, makeName, pickNationality } from './names';
 import { Rng, mixSeed } from './rng';
@@ -319,8 +320,14 @@ export function aiSignFreeAgent(db: Db, clubId: number, season: number, until: n
   const ok = (f: ReturnType<typeof freeAgentsByOvr>[number]) =>
     askSalary({ ovr: f.ovr, age: season - f.birth_year, potential_est: f.potential_est, morale: f.morale }) * wait <= Math.max(room, MIN_SALARY) && !cupoAllowsIn(db, clubId, f.nationality) && (!onlyNac || cupoOf(f.nationality) === 'NAC');
   const fas = freeAgentsByOvr(db, season);
-  // Primero, alguien del puesto que falta.
-  const fa = (needs.length ? fas.find((f) => ok(f) && needs.includes(f.pos1)) : undefined) ?? fas.find(ok);
+  // v0.36: entre los que puede pagar, el que más le aporta a esta plantilla (antes, el de más media); si falta gente en un
+  // puesto, primero ese.
+  const squad = squadOf(db, clubId, season);
+  const sys = clubSystem(db, clubId);
+  const can = fas.filter(ok).slice(0, 40);
+  const list = needs.length && can.some((f) => needs.includes(f.pos1)) ? can.filter((f) => needs.includes(f.pos1)) : can;
+  const val = new Map(list.map((f) => [f.id, addValue(squad, f) + 0.3 * styleBonus(sys, f.pos1, attrsOf(db, f.id, season), f.ovr)]));
+  const fa = list.sort((a, b) => val.get(b.id)! - val.get(a.id)! || b.ovr - a.ovr)[0];
   if (!fa) return null;
   const ask = Math.round((askSalary({ ovr: fa.ovr, age: season - fa.birth_year, potential_est: fa.potential_est, morale: fa.morale }) * wait) / 5_000) * 5_000;
   const nums = new Set(db.rows<{ number: number }>('SELECT number FROM player WHERE club_id = ? AND number IS NOT NULL', [clubId]).map((x) => x.number));
@@ -356,6 +363,11 @@ export function aiInSeason(db: Db, season: number, seed: number) {
   if (left < 30) addFreeAgents(db, rng, 30 - left, season);
   tidyLight(db, season);
 }
+
+/** La plantilla de un club para squadfit.ts, su sistema de ataque y los atributos de un jugador. */
+export const squadOf = (db: Db, clubId: number, season: number) => db.rows<{ id: number; pos1: Pos; pos2: Pos | null; ovr: number }>('SELECT p.id, p.pos1, p.pos2, a.ovr FROM player p JOIN player_attributes a ON a.player_id = p.id AND a.season = ? WHERE p.club_id = ? AND p.retired = 0', [season, clubId]);
+export const clubSystem = (db: Db, clubId: number): OffSystem | undefined => { const r = db.rows<{ data: string }>('SELECT data FROM tactics WHERE club_id = ?', [clubId])[0]; return r ? (JSON.parse(r.data) as { offense?: OffSystem }).offense : undefined; };
+const attrsOf = (db: Db, id: number, season: number) => db.rows<Attrs>('SELECT * FROM player_attributes WHERE player_id = ? AND season = ?', [id, season])[0] ?? null;
 
 /** Puestos con menos de dos jugadores en plantilla (por posición principal; los lesionados cuentan). */
 export function positionNeeds(db: Db, clubId: number): Pos[] {
@@ -571,7 +583,8 @@ export function trainingBonus(a: Attrs, age: number, t: Training, facilities: nu
   const f = focusAttrs(t, tactics);
   const amount = t.focus === 'equilibrado' ? 0.4 * (base / 1.5) * k : base * k;
   // Redondeo al azar para que 0,4 puntos no se pierdan: 40 % de probabilidad de +1.
-  const add = (key: AttrKey, x: number) => { out[key] = Math.max(1, Math.min(99, out[key] + Math.floor(x) + (rng.next() < x - Math.floor(x) ? 1 : 0))); };
+  // v0.35: arriba cada punto cuesta más (addSkill).
+  const add = (key: AttrKey, x: number) => { out[key] = addSkill(out[key], x, rng); };
   for (const key of f.main) add(key, amount);
   if (f.rest > 0) for (const x of ATTRS) if (x.group !== 'men' && !f.main.includes(x.key)) add(x.key, amount * f.rest);
   return out;

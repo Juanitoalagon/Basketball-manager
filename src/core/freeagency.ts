@@ -15,11 +15,13 @@ import { MIN_SALARY, addNews, askSalary, econOf, eur, faWaitFactor, payroll } fr
 import { cupoAllowsIn } from './world';
 import { cupoOf, CUPO_RULES } from './names';
 import { Rng } from './rng';
+import { addValue } from './squadfit';
 
 interface P { id: number; name: string; ovr: number; age: number; pot: number; morale: number; nat: string; pos: string; salary: number; keep: boolean }
 interface C { id: number; name: string; comp: number | null; rep: number; budget: number; pay: number; es: boolean; ps: P[] }
 const LUXURY = 1.15;
 
+const man = (p: P) => ({ pos1: p.pos, ovr: p.ovr });
 export function freeAgencyRound(db: Db, season: number, userClub: number | null, rng: Rng, opt: { max: number; minOvr: number }): string[] {
   const u = getUniverse(db)!;
   const day = u.game_season === season ? u.game_day : 0;
@@ -75,7 +77,7 @@ export function freeAgencyRound(db: Db, season: number, userClub: number | null,
       const offer = Math.min(ask, Math.floor(room / 5_000) * 5_000);
       if (offer < Math.max(MIN_SALARY, ask * 0.6)) continue;
       // Elige por el nivel del club (la NBA, por encima), lo que le pagan y el sitio que tendría.
-      const score = c.rep + (c.comp === NBA ? 25 : 0) + 30 * (offer / ask) + Math.min(10, fa.ovr - eighth) + rng.next() * 6;
+      const score = c.rep + (c.comp === NBA ? 25 : 0) + 30 * (offer / ask) + Math.min(14, 1.6 * addValue(c.ps.filter((p) => !cuts.includes(p)).map(man), man(fa))) + rng.next() * 6;
       if (!best || score > best.score) best = { c, cuts, offer, score };
     }
     if (!best) continue;

@@ -6,7 +6,7 @@
  * reparte el jugador suben o bajan bloques enteros. Al final todo se mueve por igual hasta la media de salida: el
  * reparto decide cómo juega, no lo bueno que es.
  */
-import { ATTR_KEYS, type AttrKey, type Attrs, PROFILE, type Pos, overall } from './attributes';
+import { ATTR_KEYS, type AttrKey, type Attrs, PROFILE, type Pos, compress, overall } from './attributes';
 import type { BlockKey } from './profile';
 
 export type BuildKey = 'anotador' | 'tirador' | 'director' | 'penetrador' | 'tresd' | 'defensor' | 'completo' | 'generador' | 'protector' | 'abierto' | 'poste' | 'reboteador';
@@ -18,13 +18,13 @@ export const BUILDS: { key: BuildKey; label: string; hint: string; pos: Pos[]; k
   { key: 'tresd', label: '3&D', hint: 'Mete triples y defiende al mejor de fuera', pos: ['SG', 'SF', 'PF'], keys: ['sht3', 'perd', 'ant', 'pnr'] },
   { key: 'defensor', label: 'Perro de presa', hint: 'Presión, robos y bloqueos: cambia partidos sin balón', pos: ['PG', 'SG', 'SF'], keys: ['perd', 'stl', 'ant', 'pnr', 'agi'] },
   { key: 'completo', label: 'Todoterreno', hint: 'Un poco de todo en los dos lados', pos: ['PG', 'SG', 'SF', 'PF', 'C'], keys: ['iq', 'hlpd', 'fin', 'dreb', 'cons'] },
-  { key: 'generador', label: 'Alero generador', hint: 'Alto que sube el balón y reparte', pos: ['SF', 'PF', 'C'], keys: ['pas', 'vis', 'hdl', 'drive'] },
+  { key: 'generador', label: 'Alero generador', hint: 'Alto que sube el balón y reparte', pos: ['PG', 'SG', 'SF', 'PF', 'C'], keys: ['pas', 'vis', 'hdl', 'drive'] },
   { key: 'protector', label: 'Protector del aro', hint: 'Tapones, intimidación y defensa interior', pos: ['PF', 'C'], keys: ['blk', 'intim', 'intd', 'jmp'] },
   { key: 'abierto', label: 'Interior abierto', hint: 'Grande que abre el campo con su tiro', pos: ['PF', 'C'], keys: ['sht3', 'sht2', 'offb', 'ft'] },
   { key: 'poste', label: 'Poste bajo', hint: 'De espaldas al aro, fuerza y manos', pos: ['PF', 'C'], keys: ['post', 'fin', 'str', 'sht2'] },
   { key: 'reboteador', label: 'Reboteador', hint: 'Dueño de los dos aros', pos: ['PF', 'C'], keys: ['oreb', 'dreb', 'str', 'jmp'] },
 ];
-export const HEIGHTS: Record<Pos, [number, number, number]> = { PG: [178, 203, 188], SG: [183, 206, 195], SF: [193, 211, 201], PF: [198, 216, 206], C: [203, 224, 211] };
+export const HEIGHTS: Record<Pos, [number, number, number]> = { PG: [178, 211, 188], SG: [183, 213, 195], SF: [193, 211, 201], PF: [198, 216, 206], C: [203, 224, 211] };
 /** Puntos para repartir entre los seis bloques (quitar de uno da puntos para otro). */
 export const BUILD_POINTS = 12;
 export const BLOCK_ATTRS: Record<BlockKey, AttrKey[]> = {
@@ -68,7 +68,7 @@ export function buildAttrs(b: BuildSpec): Attrs {
   // Se mueve todo por igual hasta la media de salida.
   let lo = -40;
   let hi = 40;
-  const at = (d: number) => Object.fromEntries(ATTR_KEYS.map((k) => [k, Math.round(clampA(raw[k] + (k === 'exp' ? 0 : d)))])) as Attrs;
+  const at = (d: number) => Object.fromEntries(ATTR_KEYS.map((k) => [k, Math.round(clampA(compress(raw[k] + (k === 'exp' ? 0 : d))))])) as Attrs;
   for (let i = 0; i < 24; i++) { const m = (lo + hi) / 2; if (overall(at(m), b.pos, b.height) < b.target) lo = m; else hi = m; }
   return at(hi);
 }

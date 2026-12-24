@@ -2,8 +2,8 @@
  * Universo, calendario, simulación de jornadas, playoffs y paso de temporada.
  * Cada jornada se confirma en UNA transacción: si la app se cierra a mitad, la jornada se repite entera.
  */
+import { markNewScale } from './worldscale';
 import { pruneOld, tidyLight, uniqueNames } from './tidy';
-import { levelCurve, levelGoal, levelShift, previousCurve, saveLevel } from './level';
 import { deflateSync, strToU8 } from 'fflate';
 import { academyDev } from './academy';
 import { nbaeDecide, nbaeHandover, nbaeSetup } from './nbaeurope';
@@ -28,17 +28,20 @@ import { unitBonusOf } from './scouting';
 import { welcomeHome } from './legends';
 import { anniversary, clubRecordNews, crowdBoost, devFactor, evolveWorld, inductRetired, injuryFactor, injuryLength, recoveryBase, staffOf, updateFans } from './organization';
 import { type RosterPack, addLigaU, addRealYouth, applyPackAbroad, insertRealRoster } from './realpack';
+import { talentClass } from './talent';
+import { rankTop } from './worldscale';
+import { myPatch, patchFull } from './mypatch';
 import { NBA, NCAA, collegeExit, gleagueRefill, leaguesRefill, progressFast, scheduleFast } from './leagues';
 import { addFreeAgents, addNews, assignClauses, ensureEconomy, ensureFreeAgentPool, expireTemporary, offseason, rookieContract, settleWages, closeSeasonDeals } from './market';
 import { INTENSITY, aiFillNeeds, aiSignFreeAgent, isSpanishClub, positionNeeds, afterDay, fixRosterCupos, getTraining, scheduleEurope, setupWorld, trainingBonus, youthOffseason } from './world';
 import { Rng, mixSeed } from './rng';
-import { type Db, ENGINE_VERSION, GAME_TABLES, analyzeDb, myBoost, myId, bumpRevision, getSetting, setSetting, transaction } from './schema';
+import { type Db, ENGINE_VERSION, GAME_TABLES, analyzeDb, myBoost, myId, bumpRevision, getSetting, setSetting, transaction, type RatingKind, logRating } from './schema';
 import { dateOfDay, euroV3, nextKoDay, seasonCalendar } from './calendar';
 import { newUniverseEuroFormat } from './europe';
 import { revertAdviceOnce } from './scouting';
 import { assignLongevity } from './longevity';
 import { fibaWindow } from './passports';
-import { SUMMER_SHARE, effectiveIntensities, weeklyTraining } from './training';
+import { NO_TEAM_GAIN, SUMMER_SHARE, effectiveIntensities, weeklyTraining } from './training';
 
 export const FIRST_SEASON = 2026;
 export const COMP = { ACB: 1, FEB: 2 } as const;
@@ -193,6 +196,7 @@ export function createUniverse(db: Db, opts: { name: string; seed: number; id: s
     ensureFreeAgentPool(db);
     seasonSetup(db, season, null, new Rng(mixSeed(opts.seed, 4711)));
     db.exec("INSERT INTO settings(key, value) VALUES ('revision', '0') ON CONFLICT(key) DO UPDATE SET value = '0'");
+    markNewScale(db);
     setSetting(db, 'econ', '2');
     setSetting(db, 'youth', '2');
   });
@@ -280,7 +284,9 @@ export function matchTeams(db: Db, g: { home_id: number; away_id: number; compet
   // v0.27: partidos importantes (playoffs, eliminatorias, Copa): los mejores juegan más.
   const st = (g as { stage?: string }).stage;
   const big = st !== undefined && st !== 'regular' && st !== 'grupos';
-  return [{ ...(g.home_id === userClub ? h : aiGamePlan(h, a)), big }, { ...(g.away_id === userClub ? a : aiGamePlan(a, h)), big }];
+  // v0.36: el tuyo también, si has elegido la defensa «Según el rival».
+  const plan = (t: EngineTeam, o: EngineTeam) => (t.clubId === userClub && !t.tactics?.defAuto ? t : aiGamePlan(t, o));
+  return [{ ...plan(h, a), big }, { ...plan(a, h), big }];
 }
 /**
  * v0.24: riesgo de lesión de cada uno en 30 minutos de juego (el mismo que antes se tiraba después del partido):
@@ -468,6 +474,8 @@ export function advanceDay(db: Db, opts: { interventions?: Intervention[]; liveG
       const r = lt
         ? simulateGame(lt.home, lt.away, lt.seed, { pbp: true, interventions: opts.interventions })
         : simulateGame(...matchTeams(db, g, season, u.user_club_id), mixSeed(u.seed, g.seed), { pbp: isUser || (myClub !== null && (g.home_id === myClub || g.away_id === myClub)), interventions: isUser && g.id === liveId ? opts.interventions : undefined });
+      // v0.35 «Mi jugador»: lo que cambiaron las jugadas que jugaste tú.
+      if (myClub !== null && (g.home_id === myClub || g.away_id === myClub)) { const mp = myPatch(db, g.id); if (mp) patchFull(r, mp, g.home_id === mp.club ? 0 : 1); }
       saveGame(db, g, season, r);
       afterGame(db, g, r, u.user_club_id, mixSeed(u.seed, g.seed + 17));
       // v0.24: tus lesionados del partido, en el resumen del día.
@@ -884,7 +892,9 @@ export const PROMOTED = 2;
 
 /** v0.30: qué se queda en verano de la forma de la temporada (medias dinámicas) y cuánto sube el potencial. */
 export function formCarry(form: number, age: number): { keep: number; pot: number } {
-  return { keep: form > 0 ? Math.ceil(form / 2) : Math.trunc(form / 3) || 0, pot: form >= 2 && age <= 31 ? (form >= 3 ? 2 : 1) : 0 };
+  // v0.35: simétrico. Lo malo se recupera a medias, y desde los 30 menos: una mala temporada a esa edad ya se queda.
+  const keep = form > 0 ? Math.ceil(form / 2) : age >= 30 ? -Math.ceil(-form / 2) || 0 : Math.trunc(form / 2) || 0;
+  return { keep, pot: form >= 2 && age <= 31 ? (form >= 3 ? 2 : 1) : form <= -3 && age <= 25 ? -1 : 0 };
 }
 
 export function startNewSeason(db: Db): { season: number; retired: number; prospects: number; events: string[] } {
@@ -930,7 +940,6 @@ export function startNewSeason(db: Db): { season: number; retired: number; prosp
       [old],
     );
     const dynOld = JSON.parse(getSetting(db, `dyn.${old}`) ?? '{}') as Record<number, number>;
-    const evolved: { id: number; ovr: number; attrs: Attrs; pos: Pos; h: number; age: number; pot: number; est: number; club: number | null }[] = [];
     for (const r of players) {
       const age = season - Number(r.birth_year);
       let ovr = Number(r.ovr);
@@ -951,11 +960,14 @@ export function startNewSeason(db: Db): { season: number; retired: number; prosp
       // queda solo un tercio (−3 → −1; −2 y −1 se recuperan del todo): nadie se hunde por una mala temporada.
       const form = Number(dynOld[Number(r.id)] ?? 0);
       let potForm = 0;
+      const start = ovr;
+      const why: [RatingKind, number, string | null][] = [];
       if (form !== 0) {
         const fc = formCarry(form, age);
         const back = fc.keep - form; // pasos que se devuelven (signo contrario a la forma)
         for (let i = 0; i < Math.abs(back); i++) attrs = nudgeOverall(attrs, r.pos1 as Pos, Number(r.height_cm), back > 0 ? 1 : -1);
         ovr = overall(attrs, r.pos1 as Pos, Number(r.height_cm));
+        why.push(['asienta', ovr - start, form > 0 ? 'parte de la buena temporada se pierde' : 'recupera parte de la mala temporada']);
         potForm = fc.pot;
       }
       // v0.20: los juveniles de 18-19 juegan en el vinculado (como unos 20 minutos); la cantera buena forma mejor.
@@ -967,6 +979,7 @@ export function startNewSeason(db: Db): { season: number; retired: number; prosp
       const bloom = r.club_id !== null && rng.chance(bloomChance(age, mpg ?? 0, bloomZ.get(Number(r.id)) ?? 0, r.traits as string | null));
       if (bloom) potIn = Math.min(95, Math.max(potIn, ovr) + rng.int(3, 8));
       let next = developAttrs(rng, attrs, age, ovr, potIn, Number(r.longevity ?? 0), { mpg, work, bloom });
+      const grown = overall(next, r.pos1 as Pos, Number(r.height_cm));
       // Entrenamiento e instalaciones del club (o de la cantera).
       const ct = clubTraining.get(Number(r.club_id ?? r.youth ?? 0));
       // v0.19: en verano, el 40 % de lo que da el entrenamiento al año (el resto, semana a semana en la temporada).
@@ -981,7 +994,9 @@ export function startNewSeason(db: Db): { season: number; retired: number; prosp
         }
       }
       // El potencial es el techo: entrenar hace llegar antes, no pasarlo (margen de 1 punto).
-      next = capToPotential(attrs, next, r.pos1 as Pos, Number(r.height_cm), ovr, potIn);
+      next = capToPotential(attrs, next, r.pos1 as Pos, Number(r.height_cm), ovr, potIn, plan ? 1 : 0);
+      // v0.35: desde los 29, lo que da el grupo en verano compensa la edad pero no sube la media; con plan individual, sí.
+      if (age >= NO_TEAM_GAIN && !plan && !bloom) next = capToPotential(attrs, next, r.pos1 as Pos, Number(r.height_cm), ovr, ovr, 0);
       // v0.32: tope de subida en un verano (los universitarios saltaban de 66 a 82 en un año): +6 hasta los 20 años,
       // +5 a los 21-22, +4 a los 23-25 y +3 después. Las explosiones tardías (bloom) pueden llegar a +8.
       // v0.33: y arriba del todo cuesta más: +2 desde 86 y +1 desde 90 (había cada vez más jugadores de 90 o más: de 15 a
@@ -996,39 +1011,28 @@ export function startNewSeason(db: Db): { season: number; retired: number; prosp
         else if (nOvr >= 68) addNews(db, 'prensa', txt, null, Number(r.id), { type: 'player', id: Number(r.id) });
       }
       saveAttrs(db, Number(r.id), season, next, nOvr);
+      // v0.35: por qué ha cambiado su media este verano (se ve en su ficha).
+      if (!isYouth && nOvr !== start) {
+        const own = nOvr - ovr;
+        const nat = own > 0 ? Math.max(0, Math.min(own, grown - ovr)) : own;
+        if (bloom && own > 0) why.push(['explota', own, null]);
+        else if (own > 0) { why.push(['crece', nat, age >= 29 ? 'buen año' : null]); why.push([plan ? 'plan' : 'entreno', own - nat, null]); }
+        else why.push([age >= 28 ? 'edad' : 'crece', own, age >= 28 ? null : 'un verano flojo']);
+        for (const [k, d, t] of why) logRating(db, Number(r.id), season, 0, k, d, t);
+      }
       // v0.20: algunos se destapan tarde (7 %: +2 a +6 de potencial) y otros se estancan (6 %: −2 a −5), de 20 a 25 años.
       let potNow = potIn;
       if (age >= 20 && age <= 25) {
-        if (rng.chance(0.07)) potNow += rng.int(2, 6);
-        else if (rng.chance(0.065)) potNow -= rng.int(2, 5);
+        if (rng.chance(0.06)) potNow += rng.int(2, 6);
+        else if (rng.chance(0.08)) potNow -= rng.int(2, 5);
       }
-      const pot = age >= 27 ? nOvr : Math.min(99, Math.max(nOvr, potNow));
+      const pot = age >= NO_TEAM_GAIN ? nOvr : Math.min(99, Math.max(nOvr, potNow));
       const est = makePotential(rng, nOvr, age);
       const potEst = Math.max(nOvr, Math.round((est.potentialEst + pot) / 2));
       db.exec('UPDATE player SET potential = ?, potential_est = ? WHERE id = ?', [pot, potEst, r.id]);
-      if (!isYouth) evolved.push({ id: Number(r.id), ovr: nOvr, attrs: next, pos: r.pos1 as Pos, h: Number(r.height_cm), age, pot, est: potEst, club: r.club_id === null ? null : Number(r.club_id) });
     }
-    // v0.34: el nivel general no sube con los años (level.ts).
-    {
-      evolved.sort((a, b) => b.ovr - a.ovr || a.id - b.id);
-      const cur = levelCurve(evolved.map((x) => x.ovr));
-      const goal = levelGoal(previousCurve(db));
-      let mine = 0;
-      let nMine = 0;
-      evolved.forEach((x, i) => {
-        const s = levelShift(cur, goal, i + 1);
-        const n = Math.trunc(s) + (rng.chance(Math.abs(s) % 1) ? Math.sign(s) : 0);
-        if (x.club !== null && x.club === u.user_club_id) { mine += n; nMine++; }
-        if (!n) return;
-        let a = x.attrs;
-        for (let k = 0; k < Math.abs(n); k++) a = nudgeOverall(a, x.pos, x.h, n > 0 ? -1 : 1);
-        const o = overall(a, x.pos, x.h);
-        saveAttrs(db, x.id, season, a, o);
-        db.exec('UPDATE player SET potential = ?, potential_est = ? WHERE id = ?', [Math.max(o, x.pot - (x.age >= 27 ? 99 : n)), Math.max(o, x.est - n), x.id]);
-      });
-      if (nMine && mine / nMine >= 0.5) events.push('Revisión de medias del verano: para que el nivel general no suba sin parar, bajan un poco las medias de todos los jugadores del mundo a la vez, no solo las de tu equipo.');
-      saveLevel(db, goal.map((g, i) => Math.min(g, Math.max(g - 1, cur[i]! - Math.max(-1, Math.min(4, cur[i]! - g))))));
-    }
+    // Los motivos de hace más de tres temporadas ya no se enseñan.
+    db.exec('DELETE FROM rating_log WHERE season < ?', [season - 3]);
     // Salón de la fama y dorsales retirados de los que se acaban de retirar.
     inductRetired(db, old, retiredIds, u.user_club_id, events);
     // Universitarios que acaban: draft NBA y agentes libres.
@@ -1047,6 +1051,8 @@ export function startNewSeason(db: Db): { season: number; retired: number; prosp
     // v0.20: al cambiar de categoría cambia el tamaño natural del club.
     for (const x of [...ups, ...downs]) setBudgetAnchor(db, x.club_id, db.rows<{ b: number }>('SELECT budget AS b FROM club WHERE id = ?', [x.club_id])[0]!.b);
     leaguesRefill(db, season, rng);
+    talentClass(db, season, rng);
+    rankTop(db, season);
     gleagueRefill(db, season, rng);
     youthOffseason(db, season, u.user_club_id, rng, events);
     aiFillNeeds(db, season, u.user_club_id, rng, events);

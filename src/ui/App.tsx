@@ -6,7 +6,7 @@ import type { DayReport } from '../core/season';
 import { call, cancelLoad, setProgressListener } from '../db/client';
 import type { ImportReport, LoadProgress, LoadResult, Status } from '../db/protocol';
 import { type Nav, Loading, Tabs, setSticky, f0, notifyChange, seasonLabel, useChangeTick, useData, useSticky, Toast } from './kit';
-import { TopBar, useAdvance } from './shell';
+import { SubNav, TopBar, useAdvance, Fold } from './shell';
 import { ACCENTS, applyLook, clubAccent, lookGet, setLook } from './look';
 import { GameScreen, GamesScreen, HomeScreen, LeagueScreen, PlayerScreen, SquadScreen } from './screens';
 import { PrecontractView } from './loans';
@@ -141,7 +141,7 @@ function MarketScreen({ nav, myClub }: { nav: Nav; myClub: number }) {
   const [v, setV] = useSticky<'reco' | 'buscar' | 'pre'>('market.view', 'buscar');
   return (
     <div>
-      <Tabs<'reco' | 'buscar' | 'pre'> value={v} onChange={setV} options={[['reco', 'Recomendados'], ['buscar', 'Jugadores'], ['pre', 'Próxima temporada']]} />
+      <SubNav<'reco' | 'buscar' | 'pre'> value={v} onChange={setV} options={[['buscar', 'Jugadores', 'buscar'], ['reco', 'Para ti', 'reco'], ['pre', 'Próximo año', 'pre']]} />
       {v === 'reco' ? <SuggestionsView clubId={myClub} nav={nav} /> : v === 'buscar' ? <PlayersScreen nav={nav} myClub={myClub} /> : <PrecontractView clubId={myClub} nav={nav} />}
     </div>
   );
@@ -152,7 +152,7 @@ function CompScreen({ nav, myClub }: { nav: Nav; myClub: number }) {
   const [v, setV] = useSticky<'partidos' | 'liga' | 'selecciones'>('comp.view', 'liga');
   return (
     <div>
-      <Tabs<'partidos' | 'liga' | 'selecciones'> value={v} onChange={setV} options={[['liga', 'Clasificaciones'], ['partidos', 'Partidos'], ['selecciones', 'Selecciones']]} />
+      <SubNav<'partidos' | 'liga' | 'selecciones'> value={v} onChange={setV} options={[['liga', 'Tablas', 'liga'], ['partidos', 'Partidos', 'partidos'], ['selecciones', 'Selecciones', 'selecciones']]} />
       {v === 'liga' ? <LeagueScreen nav={nav} myClub={myClub} /> : v === 'selecciones' ? <NationalsScreen nav={nav} myClub={myClub} /> : <GamesScreen clubId={myClub} nav={nav} />}
     </div>
   );
@@ -163,7 +163,7 @@ function ClubScreen({ nav, myClub, data }: { nav: Nav; myClub: number; data: Rea
   const [v, setV] = useSticky<'finanzas' | 'cantera' | 'historia' | 'datos'>('club.view2', 'finanzas');
   return (
     <div>
-      <Tabs<typeof v> value={v} onChange={setV} options={[['finanzas', 'Finanzas'], ['cantera', 'Cantera'], ['historia', 'Historia'], ['datos', 'Partida y ajustes']]} />
+      <SubNav<typeof v> value={v} onChange={setV} options={[['finanzas', 'Finanzas', 'finanzas'], ['cantera', 'Cantera', 'cantera'], ['historia', 'Historia', 'historia'], ['datos', 'Ajustes', 'datos']]} />
       <RestoreName clubId={myClub} />
       {v === 'finanzas' ? <FinanceScreen clubId={myClub} nav={nav} /> : v === 'cantera' ? <YouthScreen clubId={myClub} nav={nav} /> : v === 'historia' ? <ClubHistory clubId={myClub} nav={nav} /> : data}
     </div>
@@ -442,7 +442,7 @@ function NewGame({ onDone, hasGame }: { onDone: (s: Status) => void; hasGame: bo
             <button className={from === 'actual' ? 'on' : ''} aria-pressed={from === 'actual'} onClick={() => setFrom('actual')}>Copia de tu mundo actual<small>Tus equipos y jugadores tal como están; tu club lo lleva la IA. Tu partida de mánager no se toca</small></button>
           </div>
         )}
-        {mode === 'jugador' ? <p className="muted">No juegas los partidos: se simulan con el mismo motor y ves tu línea, tu nota y lo que cambia. Tú decides todo lo demás.</p> : <><Tabs<'acb' | 'real' | 'gen'> value={kind} onChange={setKind} options={[['acb', 'Mundo real 2026-27'], ['gen', 'Universo inventado'], ['real', 'SuperManagerLab']]} />
+        {mode === 'jugador' ? <p className="muted">Creas a un chico de 16 o 17 años y decides sus jugadas clave en los partidos que quieras (los demás se simulan): tirar, entrar, pasar, cómo defender. También eliges en qué mejora, dónde juega, su agente y su vida.</p> : <><Tabs<'acb' | 'real' | 'gen'> value={kind} onChange={setKind} options={[['acb', 'Mundo real 2026-27'], ['gen', 'Universo inventado'], ['real', 'SuperManagerLab']]} />
         {kind === 'acb' ? (
           <>
             <p className="muted">
@@ -485,7 +485,7 @@ function NewGame({ onDone, hasGame }: { onDone: (s: Status) => void; hasGame: bo
           </>
         )}
         </>}
-        {hasGame && <p className="muted small">La partida en juego se guarda en su ranura: puedes volver a ella desde «Partida y ajustes».</p>}
+        {hasGame && <p className="muted small">La partida en juego se guarda en su ranura: puedes volver a ella desde Club › Ajustes.</p>}
         {err && <p className="error">{err}</p>}
         <div className="row">
           <button disabled={busy || !name.trim() || (mode === 'manager' && kind === 'real' && !preview)} onClick={() => void create()}>
@@ -659,21 +659,13 @@ function DataScreen({ st, setSt, onChanged }: { st: Status; setSt: (s: Status) =
   const u = st.universe;
   const pct = progress && progress.total ? Math.round((progress.done / progress.total) * 100) : 0;
   return (
-    <div>
-      <h2>Datos y copias</h2>
-      <ThemeSettings />
-      <HelpSettings />
-      <FaceSettings />
-      <PackExport />
-      <p className="muted">Versión {st.appVersion} · esquema {st.schemaVersion}</p>
+    <div className="settings">
       {error && <p className="error" role="alert">{error}</p>}
       <Toast text={msg} />
       {busy && <p className="muted" role="status">{busy}</p>}
 
-      <SaveSlots busy={!!busy} onSwitched={(s2) => { setSt(s2); onChanged(); }} onNew={() => setNewGame(true)} />
-
       <section>
-        <h3>Partida</h3>
+        <h3>Guardar y cargar</h3>
         {u && (
           <dl>
             <dt>Nombre</dt><dd>{u.name}</dd>
@@ -705,9 +697,15 @@ function DataScreen({ st, setSt, onChanged }: { st: Status; setSt: (s: Status) =
           </div>
         )}
       </section>
+      <SaveSlots busy={!!busy} onSwitched={(s2) => { setSt(s2); onChanged(); }} onNew={() => setNewGame(true)} />
 
-      <section>
-        <h3>Copias internas</h3>
+      <Fold title="Aspecto y ayuda" hint="Modo claro u oscuro, color, caras y textos">
+        <ThemeSettings />
+        <HelpSettings />
+        <FaceSettings />
+      </Fold>
+      <Fold title="Plantillas" hint="Exportar los equipos actuales a un fichero"><PackExport /></Fold>
+      <Fold title="Copias internas" hint="Se crean solas; vuelve atrás si algo va mal">
         <p className="muted small">Se crean solas antes de importar, de empezar temporada o de sustituir la partida (se guardan las 3 últimas). No protegen si se borran los datos de la app.</p>
         {st.snapshots.length === 0 ? <p className="muted">No hay copias internas.</p> : (
           <ul className="list">
@@ -722,10 +720,8 @@ function DataScreen({ st, setSt, onChanged }: { st: Status; setSt: (s: Status) =
         <div className="row">
           <button className="sec" disabled={!!busy || !u} onClick={() => run('Guardando copia…', async () => { setSt(await call<Status>('snapshotNow')); setMsg('Copia interna creada.'); })}>Crear copia interna ahora</button>
         </div>
-      </section>
-
-      <section>
-        <h3>Almacenamiento</h3>
+      </Fold>
+      <Fold title="Almacenamiento" hint="Espacio y permiso para no perder la partida">
         <dl>
           <dt>Almacenamiento persistente</dt>
           <dd className={persisted ? 'good' : 'warn'}>{persisted === null ? 'no disponible en este navegador' : persisted ? 'concedido: el navegador no borrará la partida por falta de espacio' : 'NO concedido todavía'}</dd>
@@ -739,10 +735,8 @@ function DataScreen({ st, setSt, onChanged }: { st: Status; setSt: (s: Status) =
             <button className="sec" disabled={!!busy} onClick={() => run('Pidiendo permiso…', async () => { await navigator.storage.persist(); })}>Pedir almacenamiento persistente</button>
           </>
         )}
-      </section>
-
-      <section>
-        <h3>Prueba de rendimiento</h3>
+      </Fold>
+      <Fold title="Prueba de rendimiento" hint="Cuánto tarda tu móvil en simular">
         <p className="muted small">Juega temporadas completas con el motor real en una base aparte (tu partida no se toca) y mide cuánto tarda tu dispositivo en simular y guardar cada jornada.</p>
         <div className="row">
           <label>Temporadas <input type="number" min={1} max={50} value={seasons} disabled={!!busy} onChange={(e) => setSeasons(Math.max(1, Math.min(50, Number(e.target.value) || 1)))} /></label>
@@ -770,10 +764,8 @@ function DataScreen({ st, setSt, onChanged }: { st: Status; setSt: (s: Status) =
             </table>
           </div>
         )}
-      </section>
-
-      <section>
-        <h3>Inspector de la base de datos</h3>
+      </Fold>
+      <Fold title="Inspector de la base de datos" hint="Las tablas de la partida, tal cual">
         <div className="row">
           <select value={table} disabled={!!busy} onChange={(e) => void ver(e.target.value)} aria-label="Tabla">
             {Object.keys(st.counts).map((t) => (<option key={t} value={t}>{t} ({num(st.counts[t] ?? 0)})</option>))}
@@ -788,18 +780,19 @@ function DataScreen({ st, setSt, onChanged }: { st: Status; setSt: (s: Status) =
             </table>
           </div>
         ))}
-      </section>
-
-      <section>
-        <h3>Empezar de nuevo</h3>
+      </Fold>
+      <Fold title="Empezar de nuevo" hint="Otra partida o borrar todo">
         <div className="row">
           <button className="sec" disabled={!!busy} onClick={() => setNewGame(true)}>Nueva partida</button>
           <button className="dangerBtn" disabled={!!busy} onClick={() => { if (confirm('Se borrarán TODAS las partidas guardadas y las copias internas de este dispositivo. ¿Seguro?')) void run('Borrando…', async () => { setSt(await call<Status>('reset')); setRows(null); setResult(null); }); }}>Borrar todo</button>
         </div>
-      </section>
+      </Fold>
+      <p className="muted small">Versión {st.appVersion} · esquema {st.schemaVersion}</p>
     </div>
   );
 }
+
+/** v0.35: apartado plegado de los ajustes. */
 
 /** v0.24: varias partidas en el dispositivo; se cambia de una a otra sin perder ninguna. */
 type SlotInfo = { id: string; name: string; club: string | null; season: number; day: number; phase: string; revision: number; bytes: number; active: boolean };
@@ -822,7 +815,7 @@ function SaveSlots({ busy, onSwitched, onNew }: { busy: boolean; onSwitched: (s:
           {slots.map((x) => (
             <li key={x.id} className={x.active ? 'on' : ''}>
               <div>
-                <b>{x.name}</b>{x.active && <span className="tag est"> En juego</span>}
+                <b>{x.name}</b>{x.active && <> <span className="tag est">En juego</span></>}
                 <div className="muted small">{x.club ?? 'sin club elegido'} · {seasonLabel(x.season)}{x.phase === 'fin' ? ' (terminada)' : `, día ${x.day}`} · {mb(x.bytes)}</div>
               </div>
               {!x.active && (

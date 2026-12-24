@@ -44,10 +44,12 @@
 - (Hecho en 0.24: ranuras de partidas, prima por objetivos y opción de salida, caras «Retrato», pabellón con aforo, palcos y gestión automática.)
 - (Hecho en 0.25: VA en estadísticas, paradas por parcial configurable, defensa rival visible y adaptación de la IA, «Flotar», cesiones a ligas europeas, NBA Europe con nombres reales y Madrid = Real Madrid, filtros en Próxima temporada, pasaportes más difíciles con arraigo, bolsa de libres que se repone, más asistencias de pívots y aleros pasadores.)
 - (Hecho en 0.33: agentes libres estrella, renovaciones, expectativas según el equipo, nota del partido, rating en pista, ataque según el quinteto, intercambios variados, cuentas a cinco años, aspecto «Despacho».)
+- (Hecho en 0.35: escala mundial de atributos con datos reales, media por forma de jugar, motivo de cada cambio, impacto y tiro sobre lo esperado, bases altos, relevo de estrellas, jugar las jugadas clave en «Mi jugador», menús y caras nuevas.)
+- Pendiente (0.35): bote, defensa en el uno contra uno y físico de los jugadores reales siguen siendo estimados (no hay fuente gratuita con permiso); números reales de ACB, Primera FEB y otras ligas nacionales por jugador para la escala.
 - (Hecho en 0.34: auditoría de datos, velocidad y pantallas; nivel general estable; parecidos históricos de la NBA para suelo y techo; ficha con bloques y notas; tendencias de tiro tras bote, contacto y pase arriesgado.)
 - (Hecho en 0.34: modo «Mi jugador».)
-- Ideas para la 0.35: liga júnior y EBA con equipos y clasificación propios (ahora los júniors son partido a partido); históricos de Europa en el suelo y el techo (falta una fuente con estadísticas completas); jugar los partidos de «Mi jugador» en directo.
-- Pendiente (0.34): los jugadores aún suben algo durante la temporada y el ajuste de verano lo corrige; algunos clubes extranjeros ricos gastan menos de la mitad de su presupuesto.
+- Ideas: liga júnior y EBA con equipos y clasificación propios (ahora los júniors son partido a partido); históricos de Europa en el suelo y el techo (falta una fuente con estadísticas completas).
+- Pendiente (0.34): algunos clubes extranjeros ricos gastan menos de la mitad de su presupuesto.
 - (Hecho en 0.32: draft con contratos dobles, premios por competición, 2x1 on fire, previsión del presupuesto, NCAA y G League reales, mensajes cortos.)
 - Pendiente (0.32): números reales del resto de universitarios (solo ~85 tienen); edades reales de la G League; reinvertir lo ganado en ventas en el presupuesto.
 - (Hecho en 0.31: Euroliga completa con Dubai y Hapoel reales, base de datos del 19-12-2026, reserva de instituto que pasa a la NCAA, cesiones con opción de compra.)
@@ -61,3 +63,5 @@
 - Negociación: sueldo escalonado, agentes con su carácter.
 - Pabellón: abonos y precios por competición.
 - Valoración defensiva individual completa (puntos encajados por posesión con él en pista).
+- (Hecho en 0.36: jugadas por pasos, atacar los puntos débiles, entrenadores rivales que calculan la defensa, finales con faltas y reloj, y fichajes de la IA según lo que falta en la plantilla.)
+- Siguiente (0.37): ver el partido con chapas, como en FutSim, dibujando los pasos de cada jugada. Cuando FutSim esté terminado y subido.

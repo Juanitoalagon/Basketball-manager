@@ -8,6 +8,8 @@ import { traitSalaryF } from './personality';
 import { leagueRoundPlayed } from './calendar';
 import { Rng, mixSeed } from './rng';
 import { fansOnMove } from './fans';
+import { imbalance, squadValue } from './squadfit';
+import type { Pos } from './attributes';
 import { type Db, bumpRevision, transaction, cashReason } from './schema';
 import { getUniverse, freeNumber } from './season';
 import { aiRefillNationals, canRefillNationals, cupoAllowsIn, cupoAllowsOut, cupoCounts } from './world';
@@ -432,6 +434,7 @@ export function aiMarketDay(db: Db, seed: number): string[] {
   }
   if (u.phase === 'fin' || u.game_day <= 2) ev.push(...aiTransfers(db, rng, 2));
   else if (u.game_day % 4 === 0) ev.push(...aiTransfers(db, rng, 1));
+  if (u.phase === 'fin' || u.game_day % 8 === 0) ev.push(...aiBalanceTrades(db, rng, u.phase === 'fin' ? 6 : 2));
   return ev;
 }
 
@@ -510,6 +513,59 @@ function aiTransfers(db: Db, rng: Rng, max: number): string[] {
     }
   }
   return ev;
+}
+
+/**
+ * v0.36: dos clubes de la IA de la misma liga arreglan sus plantillas con un cambio: a uno le sobra gente en un puesto
+ * (cuatro o más) y le falta en otro (menos de dos), y al otro le viene bien. Los dos tienen que ganar (squadfit.ts), con
+ * medias parecidas (3 puntos o menos), sitio en el presupuesto y cupos.
+ */
+export function aiBalanceTrades(db: Db, rng: Rng, max: number): string[] {
+  const u = getUniverse(db)!;
+  const out: string[] = [];
+  const rows = db.rows<{ id: number; club_id: number; comp: number; name: string; pos1: string; pos2: string | null; ovr: number; salary: number; nationality: string; birth_year: number }>(
+    `SELECT p.id, p.club_id, c.competition_id AS comp, p.name, p.pos1, p.pos2, a.ovr, COALESCE(k.salary, 0) AS salary, p.nationality, p.birth_year FROM player p JOIN club c ON c.id = p.club_id JOIN player_attributes a ON a.player_id = p.id AND a.season = ? LEFT JOIN contract k ON k.player_id = p.id
+     WHERE p.retired = 0 AND p.club_id IS NOT ? AND c.competition_id IS NOT NULL AND c.competition_id NOT IN (12, 13, 15) AND p.injury_games = 0 AND p.id NOT IN (SELECT player_id FROM loan) AND p.id NOT IN (SELECT player_id FROM precontract)`, [u.game_season, u.user_club_id]);
+  const clubs = new Map<number, typeof rows>();
+  for (const r of rows) (clubs.get(r.club_id) ?? clubs.set(r.club_id, []).get(r.club_id)!).push(r);
+  const room = new Map(db.rows<{ id: number; b: number }>('SELECT id, budget AS b FROM club').map((c) => [c.id, c.b]));
+  const pay = (id: number) => (clubs.get(id) ?? []).reduce((a, p) => a + p.salary, 0);
+  const moved = new Set<number>();
+  const needy = rng.shuffle([...clubs.keys()]).filter((id) => imbalance(clubs.get(id)!).short.length > 0);
+  for (const id of needy) {
+    if (out.length >= max) break;
+    const mine = clubs.get(id)!;
+    const { short } = imbalance(mine);
+    if (!short.length || moved.has(id)) continue;
+    let best: { give: (typeof rows)[number]; get: (typeof rows)[number]; other: number; v: number } | null = null;
+    const v0 = squadValue(mine);
+    for (const [oid, theirs] of clubs) {
+      if (oid === id || moved.has(oid) || theirs[0]!.comp !== mine[0]!.comp) continue;
+      const w0 = squadValue(theirs);
+      for (const get of theirs) {
+        if (!short.includes(get.pos1 as Pos) || theirs.filter((p) => p.pos1 === get.pos1).length < 3) continue;
+        for (const give of mine) {
+          if (Math.abs(give.ovr - get.ovr) > 3 || give.pos1 === get.pos1 || mine.filter((p) => p.pos1 === give.pos1).length < 3) continue;
+          const dv = squadValue([...mine.filter((p) => p !== give), get]) - v0, dw = squadValue([...theirs.filter((p) => p !== get), give]) - w0;
+          if (dv < 0.8 || dw < 0 || (best && dv + dw <= best.v)) continue;
+          const d = get.salary - give.salary;
+          if (d > 0 ? pay(id) + d > (room.get(id) ?? 0) : pay(oid) - d > (room.get(oid) ?? 0)) continue;
+          if (give.nationality !== get.nationality && (cupoAllowsOut(db, id, give.nationality) || cupoAllowsOut(db, oid, get.nationality) || cupoAllowsIn(db, id, get.nationality) || cupoAllowsIn(db, oid, give.nationality))) continue;
+          best = { give, get, other: oid, v: dv + dw };
+        }
+      }
+    }
+    if (!best) continue;
+    const { give, get, other } = best;
+    transaction(db, () => {
+      movePlayer(db, get.id, other, id, 0, 'cambio', false);
+      movePlayer(db, give.id, id, other, 0, 'cambio', false);
+      addNews(db, 'cambio', `Intercambio: ${get.name} se va a ${clubName(db, id)} y ${give.name}, a ${clubName(db, other)}. A los dos les sobraba gente en su puesto.`, id, get.id);
+    });
+    moved.add(id); moved.add(other);
+    out.push(`${clubName(db, id)} y ${clubName(db, other)} cambian a ${give.name} por ${get.name}.`);
+  }
+  return out;
 }
 
 /* ───────────── Intercambios ───────────── */

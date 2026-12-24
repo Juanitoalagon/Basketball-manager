@@ -7,7 +7,8 @@ import { STYLES, STYLE_ATTRS, STYLE_KEYS } from '../core/style';
 import { call } from '../db/client';
 import { Face } from './Face';
 import { ATTRS } from '../core/attributes';
-import { CupoSummary, CupoTag, Loading, type Nav, useData, Toast } from './kit';
+import { CupoSummary, CupoTag, Loading, type Nav, useData, Toast, shortName } from './kit';
+import { Fold } from './shell';
 import { eur } from './market';
 
 type Office = ReturnType<typeof Q.office>;
@@ -90,8 +91,7 @@ export function TrainingScreen({ clubId }: { clubId: number }) {
           ))}
         </div>
       </section>
-      <section>
-        <h3>Instalaciones y ojeadores</h3>
+      <Fold title="Instalaciones y ojeadores" hint={`Entrenamiento nivel ${data.club.facilities} · ojeadores nivel ${data.club.scouting}`}>
         <p className="muted small">Caja disponible: <b>{eur(data.club.cash)}</b></p>
         <dl>
           <dt>Instalaciones de entrenamiento</dt>
@@ -122,7 +122,7 @@ export function TrainingScreen({ clubId }: { clubId: number }) {
           </dd>
         </dl>
         <Result msg={msg} />
-      </section>
+      </Fold>
     </div>
   );
 }
@@ -155,8 +155,8 @@ export function IndividualTraining({ clubId, nav }: { clubId: number; nav: Nav }
     reload();
   };
   return (
-    <section>
-      <h3>Entrenamiento individual · {data.used}/{data.slots} plazas</h3>
+    <>
+    <Fold title="Entrenamiento individual" hint={`${data.used} de ${data.slots} plazas usadas${data.used ? ': ' + data.players.filter((p) => p.plan).map((p) => shortName(p.name)).join(', ') : ''}`}>
       <p className="muted small">Plan e intensidad de cada uno. Se nota cada semana y en verano (más en los jóvenes). En automático, entrena duro el que casi no juega y suave el que juega mucho o va muy cansado.</p>
       <Toast text={msg?.message} ok={msg?.ok ?? true} />
       {data.players.map((p) => (
@@ -182,8 +182,9 @@ export function IndividualTraining({ clubId, nav }: { clubId: number; nav: Nav }
           )}
         </div>
       ))}
-      <TrainingLog clubId={clubId} nav={nav} />
-    </section>
+    </Fold>
+    <TrainingLog clubId={clubId} nav={nav} />
+    </>
   );
 }
 
@@ -194,8 +195,7 @@ function TrainingLog({ clubId, nav }: { clubId: number; nav: Nav }) {
   if (!data) return null;
   const rows = data.filter((p) => p.points || p.trainOvr || p.formOvr);
   return (
-    <>
-      <h4 className="aw">Lo que llevan esta temporada</h4>
+    <Fold title="Lo que llevan esta temporada" hint={rows.length ? `${rows.length} jugadores han cambiado` : 'Aún sin cambios'}>
       {rows.length === 0 ? <p className="muted small">Aún nada: el entrenamiento se nota poco a poco (sobre todo en los jóvenes) y las medias por rendimiento se revisan cada 4 semanas.</p> : (
         <ul className="plain sumlist">
           {rows.map((p) => (
@@ -206,8 +206,8 @@ function TrainingLog({ clubId, nav }: { clubId: number; nav: Nav }) {
           ))}
         </ul>
       )}
-      <p className="muted small">Los de 30 o más casi no mejoran entrenando y nadie pasa de su potencial entrenando. La forma (lo que rinden en los partidos) puede subir o bajar la media hasta 3 puntos por temporada.</p>
-    </>
+      <p className="muted small">Con el grupo mejoran los que tienen 28 años o menos y juegan. Desde los 29 hace falta un plan individual (o rendir mejor de lo esperado). Nadie pasa de su potencial entrenando. La forma puede subir o bajar la media hasta 3 puntos por temporada.</p>
+    </Fold>
   );
 }
 

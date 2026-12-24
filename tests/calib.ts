@@ -13,7 +13,7 @@ import { Rng } from '../src/core/rng';
  */
 export const TARGETS: Record<string, [number, number]> = {
   pts: [86, 91],
-  poss: [74, 79],
+  poss: [72.5, 79], // la ACB juega unas 72-75
   fg2pct: [0.53, 0.565],
   fg3pct: [0.34, 0.37],
   ftpct: [0.74, 0.79],

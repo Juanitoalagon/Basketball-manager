@@ -12,9 +12,10 @@ import { STYLE_ATTRS, type StyleKey } from './style';
 import { NCAA_MSG, isNcaaClub } from './leagues';
 import { reviewPromises, trackUnhappiness, trackUnhappinessAI } from './promises';
 import { chemistryTraits, moraleDelta } from './personality';
-import { ATTRS, ATTR_KEYS, type AttrKey, type Attrs, POSITIONS, type Pos, overall, overallSel } from './attributes';
+import { addSkill, ATTRS, ATTR_KEYS, type AttrKey, type Attrs, POSITIONS, type Pos, overall, overallSel } from './attributes';
 import { type ArchetypeKey, archetypeKeys } from './archetype';
-import { DEFAULT_TACTICS, DEF_C, DEF_SYS, OFF_C, OFF_SYS, type DefSystem, type EnginePlayer, type EngineTeam, type OffSystem, type Pace, type Tactics, defFitOf, offFitOf } from './engine';
+import { bestDefense, rotationMen } from './gameplan';
+import { DEFAULT_TACTICS, DEF_SYS, OFF_SYS, type DefSystem, type EnginePlayer, type EngineTeam, type OffSystem, type Pace, type Tactics, defFits, isOffAuto, offFits, ratings } from './engine';
 import { type Db, bumpRevision, cashReason, getSetting, myId, setSetting, transaction } from './schema';
 import { COMP, getUniverse, standings } from './season';
 import { addNews, eur, payroll, wageGap, wageLimit, type MarketResult } from './market';
@@ -46,7 +47,7 @@ export function expectedRole(rank: number, age: number): RoleKey {
  * Minutos medios de cada jugador en los últimos 5 partidos de su club. v0.16: sin contar las palizas (20 puntos o
  * más), en las que descansan los titulares y juegan los menos habituales: nadie se enfada por esos minutos.
  */
-function recentMinutes(db: Db, clubId: number): Map<number, number> {
+function recentMinutes(db: Db, clubId: number, own = false): Map<number, number> {
   const last = (where: string, p: number[]) => db.rows<{ id: number }>(
     `SELECT id FROM game WHERE ${where} AND status = 'jugado' AND (competition_id <= 6 OR competition_id = 14) AND ABS(home_pts - away_pts) < 20 ORDER BY season DESC, day DESC LIMIT 5`, p).map((g) => g.id);
   // v0.34: con 5 partidos esta temporada no hace falta mirar las anteriores.
@@ -55,8 +56,15 @@ function recentMinutes(db: Db, clubId: number): Map<number, number> {
   if (games.length < 5) games = last('(home_id = ? OR away_id = ?)', [clubId, clubId]);
   const out = new Map<number, number>();
   if (!games.length) return out;
-  for (const r of db.rows<{ player_id: number; s: number }>(`SELECT player_id, SUM(sec) AS s FROM game_player_box WHERE club_id = ? AND game_id IN (${games.join(',')}) GROUP BY player_id`, [clubId])) {
-    out.set(r.player_id, r.s / 60 / games.length);
+  const sum = new Map(db.rows<{ player_id: number; s: number }>(`SELECT player_id, SUM(sec) AS s FROM game_player_box WHERE club_id = ? AND game_id IN (${games.join(',')}) GROUP BY player_id`, [clubId]).map((r) => [r.player_id, r.s]));
+  // v0.35: a quien llegó con la temporada empezada no se le cuentan los partidos de antes de llegar (salía «juega 6» jugando 26).
+  const days = db.rows<{ day: number; season: number }>(`SELECT day, season FROM game WHERE id IN (${games.join(',')})`);
+  const since = new Map(!own ? [] : db.rows<{ id: number; d: number; n: number; s: number }>('SELECT b.player_id AS id, MIN(g.day) AS d, COUNT(*) AS n, SUM(b.sec) AS s FROM game_player_box b JOIN game g ON g.id = b.game_id WHERE b.club_id = ? AND g.season = ? GROUP BY b.player_id', [clubId, s]).map((r) => [r.id, r]));
+  for (const id of new Set([...sum.keys(), ...since.keys()])) {
+    const f = since.get(id);
+    const n = f && f.d > 12 ? days.filter((g) => g.season === s && g.day >= f.d).length : games.length;
+    if (n) out.set(id, (sum.get(id) ?? 0) / 60 / n);
+    else if (f) out.set(id, f.s / 60 / f.n);
   }
   return out;
 }
@@ -72,7 +80,7 @@ export function updateMorale(db: Db, clubId: number, won: boolean, intensityMora
      LEFT JOIN contract c ON c.player_id = p.id WHERE p.club_id = ? AND p.retired = 0 ORDER BY a.ovr DESC`,
     [u.game_season, clubId],
   );
-  const mins = recentMinutes(db, clubId);
+  const mins = recentMinutes(db, clubId, clubId === userClub);
   const chem = db.rows<{ chemistry: number }>('SELECT chemistry FROM club WHERE id = ?', [clubId])[0]?.chemistry ?? 50;
   // Promesas del club del usuario (minutos prometidos al fichar o renovar).
   const injured = new Set(db.rows<{ id: number }>('SELECT id FROM player WHERE club_id = ? AND injury_games > 0', [clubId]).map((x) => x.id));
@@ -172,11 +180,12 @@ function bestFive(ps: EnginePlayer[]): EnginePlayer[] {
   }
   return out;
 }
-/** Encaje de una plantilla con cada sistema, ya centrado (positivo = le va bien). */
+/** Encaje de una plantilla con cada sistema, respecto a su nivel (positivo = le va bien). */
 export function systemFits(ps: EnginePlayer[]) {
   const five = bestFive(ps);
-  const off = (Object.keys(OFF_SYS) as OffSystem[]).map((k) => ({ key: k, fit: k === 'equilibrado' ? 0 : offFitOf(five, k) - OFF_C[k] }));
-  const def = (Object.keys(DEF_SYS) as DefSystem[]).map((k) => ({ key: k, fit: defFitOf(five, k) - DEF_C[k] }));
+  const o = offFits(five), d = defFits(five);
+  const off = (Object.keys(OFF_SYS) as OffSystem[]).map((k) => ({ key: k, fit: o[k] }));
+  const def = (Object.keys(DEF_SYS) as DefSystem[]).map((k) => ({ key: k, fit: d[k] }));
   return { off, def };
 }
 /** La IA elige el sistema que mejor encaja con su plantilla (con un poco de personalidad del entrenador). */
@@ -186,40 +195,35 @@ export function aiTactics(players: EnginePlayer[], rng: Rng): Tactics {
   // equipos buenos elegían siempre sistemas extremos como el blitz o la transición).
   const top = players.slice(0, 8);
   const level = top.reduce((a, p) => a + overall(p.attrs, p.pos1, p.height_cm), 0) / Math.max(1, top.length);
-  const lift = level - 61;
   const pick = <T extends string>(xs: { key: T; fit: number }[]) => xs.map((x) => ({ ...x, s: x.fit + rng.next() * 3 })).sort((a, b) => b.s - a.s)[0]!.key;
-  const offense = pick(f.off.map((x) => (x.key === 'equilibrado' ? { ...x, fit: 1 } : { ...x, fit: x.fit - lift })));
-  const system = pick(f.def.map((x) => (x.key === 'individual' ? { ...x, fit: x.fit + 1 - lift } : { ...x, fit: x.fit - lift })));
+  // Un sistema propio, solo si de verdad le va (3 puntos o más); correr siempre, algo más.
+  const offense = pick(f.off.map((x) => (x.key === 'equilibrado' ? { ...x, fit: 3.5 } : x.key === 'transicion' ? { ...x, fit: x.fit - 2 } : x)));
+  const system = pick(f.def.map((x) => (x.key === 'individual' ? { ...x, fit: x.fit + 1 } : x)));
   // El ritmo, también respecto a su nivel.
   const speed = top.reduce((a, p) => a + (p.attrs.spd + p.attrs.sta) / 2, 0) / Math.max(1, top.length);
   const rel = speed - level;
-  const pace: Pace = offense === 'transicion' || rel > 6 ? 'rapido' : offense === 'poste' || rel < -9 ? 'lento' : 'normal';
+  const pace: Pace = (offense === 'transicion' && rel > -4) || rel > 6 ? 'rapido' : offense === 'poste' || rel < -9 ? 'lento' : 'normal';
   return { ...DEFAULT_TACTICS, offense, pace, defense: { ...DEFAULT_TACTICS.defense!, system } };
 }
 
 /**
- * v0.20: plan de partido de la IA según el rival (antes jugaba igual contra todos):
- *  - defensa: cierra la pintura si el rival vive dentro (finalización y poste de sus 8 mejores, 6 puntos más que su
- *    tiro de tres) o sale a los tiradores si es al revés;
- *  - si el rival tiene una estrella clara (70 o más de media y 6 más que su segundo), le niega el balón;
- *  - si el rival es claramente mejor (5 puntos de media o más en sus 8 mejores), baja el ritmo.
+ * v0.36: plan de partido según el rival (lo hace la IA siempre y tu ayudante si eliges la defensa «Según el rival»). Calcula los
+ * puntos por 100 posesiones que le haría el rival con cada sistema, prioridad y marcaje especial (gameplan.ts) y se queda con
+ * lo mejor; deja su sistema de siempre salvo que otro gane al menos medio punto. Si el rival es claramente mejor (5 o más de
+ * media en sus 8 mejores), baja el ritmo para que haya menos posesiones; si es claramente peor, no.
  */
 export function aiGamePlan(self: EngineTeam, opp: EngineTeam): EngineTeam {
-  const top = (t: EngineTeam) => [...t.players].map((p) => ({ p, o: overall(p.attrs, p.pos1, p.height_cm) })).sort((a, b) => b.o - a.o).slice(0, 8);
-  const o = top(opp);
-  const m = top(self);
-  if (!o.length || !m.length) return self;
-  const avg = (xs: { p: EnginePlayer }[], f: (p: EnginePlayer) => number) => xs.reduce((s, x) => s + f(x.p), 0) / xs.length;
-  const three = avg(o, (p) => p.attrs.sht3);
-  const inside = avg(o, (p) => (p.attrs.fin + p.attrs.post) / 2);
+  if (!self.players.length || !opp.players.length) return self;
   const base = self.tactics ?? DEFAULT_TACTICS;
   const def = { ...DEFAULT_TACTICS.defense!, ...base.defense };
-  const focus = inside - three > 6 ? 'pintura' : three - inside > 6 ? 'perimetro' : def.focus;
-  const star = o[0]!;
-  const special = star.o >= 70 && star.o - (o[1]?.o ?? 0) >= 6 && !def.special ? { id: star.p.id, mode: 'negar' as const } : def.special ?? null;
-  const gap = o.reduce((s, x) => s + x.o, 0) / o.length - m.reduce((s, x) => s + x.o, 0) / m.length;
-  const pace = gap >= 5 ? 'lento' : base.pace;
-  return { ...self, tactics: { ...base, pace, defense: { ...def, focus, special } } };
+  const val = (p: EnginePlayer) => overall(p.attrs, p.pos1, p.height_cm);
+  const men = (t: EngineTeam) => rotationMen(t.players, val, (p) => ratings(p.attrs, p.height_cm, 0, p.wingspan_cm));
+  const o = men(opp), m = men(self);
+  const cur = { system: def.system ?? 'individual', focus: def.focus, pressure: def.pressure, special: def.special ?? null };
+  const { plan } = bestDefense(o, m, cur, isOffAuto(opp.tactics) || !opp.lineup ? null : opp.tactics?.offense ?? null, { base: cur.system, loyal: 0.5, keepPressure: true });
+  const top = (xs: typeof o) => { const v = xs.slice(0, 8).map((x) => val(x.p)); return v.reduce((a, b) => a + b, 0) / v.length; };
+  const pace = !self.lineup && top(o) - top(m) >= 5 ? 'lento' : base.pace;
+  return { ...self, tactics: { ...base, pace, defense: { ...def, ...plan } } };
 }
 
 /* ───────────── Objetivos de la directiva ───────────── */
@@ -312,6 +316,13 @@ const POS_KEYS: Record<Pos, AttrKey[]> = {
  * Puntos = 14 (≤ 19 años), 12 (20-21), 8 (22-24), 5 (25-28) o 2 (29+), × intensidad × instalaciones (v0.29: el doble).
  * Un solo atributo recibe los puntos × 0,7 (concentrado); un grupo, repartidos.
  */
+/** v0.35: cuánto se nota un plan individual desde los 29 años, según lo que se entrene. */
+export function planAge(key: AttrKey, age: number): number {
+  if (age < 29) return 1;
+  const phys = key === 'spd' || key === 'agi' || key === 'jmp' || key === 'str' || key === 'sta';
+  const craft = ['sht2', 'sht3', 'ft', 'offb', 'pas', 'vis', 'iq', 'hlpd', 'ant', 'cons', 'post'].includes(key);
+  return (phys ? 0.4 : craft ? 2 : 1.4) * (age <= 31 ? 1 : age <= 34 ? 0.75 : 0.45);
+}
 export function individualBonus(a: Attrs, plan: string, age: number, k: number, rng: Rng): Attrs {
   const keys = planAttrs(plan);
   if (!keys.length) return a;
@@ -319,7 +330,8 @@ export function individualBonus(a: Attrs, plan: string, age: number, k: number, 
   const pts = (age <= 19 ? 14 : age <= 21 ? 12 : age <= 24 ? 8 : age <= 28 ? 5 : 2) * k * (keys.length === 1 ? 0.7 : 1);
   const out = { ...a };
   const each = pts / keys.length;
-  for (const key of keys) out[key] = Math.min(99, out[key] + Math.floor(each) + (rng.next() < each - Math.floor(each) ? 1 : 0));
+  // v0.35: de veterano se sigue mejorando en lo que es oficio (tiro, pase, lectura, defensa); en lo físico, casi nada.
+  for (const key of keys) out[key] = addSkill(out[key], each * planAge(key, age), rng);
   return out;
 }
 export function setIndividualPlan(db: Db, playerId: number, clubId: number, plan: string | null): MarketResult {

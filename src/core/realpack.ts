@@ -12,14 +12,13 @@
  * v0.11: la media del paquete ya está en la escala del juego (antes se restaban 2 puntos).
  */
 import { tidyLight, uniqueNames } from './tidy';
-import { LEVEL_BASE, levelCurve, saveLevel, worldLevels } from './level';
 import { assignLongevity } from './longevity';
 import { assignTraits } from './personality';
 import { REAL_YOUTH } from '../data/youth2026';
 import { LIGAU, LIGAU_KNOWN, LIGAU_SOURCE } from '../data/ligau2026';
 import { assignAcademies } from './academy';
 import { nbaeFixups } from './nbaeurope';
-import { ATTRS, ATTR_KEYS, PROFILE, type AttrKey, type Attrs, type NewPlayer, type Pos, generatePlayer, makePotential, nudgeOverall, overall, overallFit } from './attributes';
+import { addSkill, ATTRS, ATTR_KEYS, PROFILE, type AttrKey, type Attrs, type NewPlayer, type Pos, generatePlayer, makePotential, nudgeOverall, overall, overallFit } from './attributes';
 import { cupoOf } from './names';
 import { Rng, mixSeed } from './rng';
 import { type Db, getSetting, setSetting } from './schema';
@@ -27,6 +26,7 @@ import { insertPlayer, freeNumber } from './season';
 import { NCAA, ensureNcaaClubs, fundGLeague } from './leagues';
 import { applyImportV031 } from './import1219';
 import { applyRostersV032 } from './import1219b';
+import { applyWorldScale, refit } from './worldscale';
 import { ACB_ROSTERS, ACB_ROW_SOURCES, ACB_SOURCE, NCAA_ES_OVR, NCAA_REAL_SOURCE, NCAA_REAL_V027, REAL_MOVES_V026, REAL_MOVES_V027, REAL_MOVES_V029, RATING_REVIEW_V030, FREE_AGENTS_V030, USER_TWEAKS, USER_TWEAKS_V016, USER_TWEAKS_V023, type RealProf, type RealRow } from '../data/acb2026';
 import { askSalary, setBudgetAnchor } from './market';
 import { freeAgencyRound } from './freeagency';
@@ -116,7 +116,7 @@ const clamp = (x: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, x
 export function applyProfile(a: Attrs, pos: Pos, pr: RealProf): void {
   const e = EXPECT[pos];
   const w = clamp(pr.w, 0, 1);
-  const bump = (keys: (keyof Attrs)[], d: number) => { for (const k of keys) a[k] = clamp(Math.round(a[k] + d * w), 1, 99); };
+  const bump = (keys: (keyof Attrs)[], d: number) => { for (const k of keys) a[k] = addSkill(a[k], d * w); };
   if (pr.t3 === null || pr.t3 === undefined) bump(['sht3'], -10);
   else bump(['sht3'], clamp((pr.t3 - 0.34) * 110, -12, 12));
   if (pr.ft !== null && pr.ft !== undefined) bump(['ft'], clamp((pr.ft - 0.75) * 80, -14, 12));
@@ -346,6 +346,40 @@ export function addLigaU(db: Db): void {
 }
 
 export function applyDataFixes(db: Db): void {
+  applyDataFixesV034(db);
+  applyWorldScale(db); // v0.35: escala mundial de atributos, con todos ya en la partida
+  addSimmons(db);
+}
+/**
+ * v0.35: Ben Simmons, agente libre en cualquier temporada y sano (decisión del usuario). En la realidad firmó un año con
+ * Sacramento en septiembre de 2026 y está de baja todo el curso por el tendón de Aquiles.
+ * No tiene estadísticas de 2026-27: sus atributos son una estimación del juego a partir de cómo juega (pase, bote, defensa,
+ * rebote y físico; casi sin tiro). La altura de 2,08 como base es la real.
+ */
+export function addSimmons(db: Db): void {
+  if (getSetting(db, 'datafix.v035simmons')) return;
+  const u = db.rows<{ s: number }>('SELECT game_season AS s FROM universe')[0];
+  if (!u) return;
+  setSetting(db, 'datafix.v035simmons', '1');
+  const name = 'Ben Simmons';
+  if (!db.rows("SELECT 1 FROM player WHERE origin = 'real' LIMIT 1").length || db.rows('SELECT 1 FROM player WHERE name = ?', [name]).length) return;
+  const later = Math.max(0, u.s - 2026);
+  const target = 71 - later;
+  insertRealRoster(db, new Rng(0x2508), null, [[25, name, 'PG', 208, 'AU', 30 + later, '', target, 'PF', '', null]], u.s, new Set(), SIMMONS_SOURCE);
+  const id = db.rows<{ id: number }>('SELECT id FROM player WHERE name = ?', [name])[0]!.id;
+  const row = db.rows<Record<string, number>>('SELECT * FROM player_attributes WHERE player_id = ? AND season = ?', [id, u.s])[0]!;
+  const base = { ...(Object.fromEntries(ATTR_KEYS.map((k) => [k, row[k]!])) as Attrs), ...SIMMONS };
+  const a = refit(base, 'PG', 208, target, new Set(['sht3', 'ft', 'sht2']));
+  const o = overall(a, 'PG', 208);
+  db.exec(`UPDATE player_attributes SET ${ATTR_KEYS.map((k) => `${k} = ?`).join(', ')}, ovr = ? WHERE player_id = ? AND season = ?`, [...ATTR_KEYS.map((k) => a[k]), o, id, u.s]);
+  db.exec("UPDATE player SET hand = 'L', weight_kg = 108, potential = ?, potential_est = ? WHERE id = ?", [o, o, id]);
+}
+const SIMMONS_SOURCE = 'ESPN, Wikipedia y CBS Sports (12-2026): 2,08 m, 108 kg, nacido el 20-7-1996. En la realidad está en Sacramento, de baja toda la 2026-27 (tendón de Aquiles); en el juego sale libre y sano';
+const SIMMONS: Partial<Attrs> = {
+  drive: 74, fin: 76, sht2: 45, sht3: 20, ft: 40, hdl: 80, vis: 84, pas: 84, cre: 56, post: 64, offb: 56, oreb: 64, perd: 80, intd: 72, hlpd: 78, ant: 76, stl: 78, blk: 62,
+  dreb: 74, pnr: 74, intim: 68, str: 78, spd: 72, agi: 70, jmp: 68, sta: 58, exp: 78, iq: 72, lead: 54, cons: 52, clutch: 44, disc: 60,
+};
+function applyDataFixesV034(db: Db): void {
   applyUserTweaks(db);
   nbaeFixups(db);
   recomputeOvrV018(db);
@@ -433,8 +467,6 @@ export function fixWingspansV031(db: Db): void {
 export function fixDataV034(db: Db, season: number): void {
   tidyLight(db, season);
   uniqueNames(db, season);
-  // El nivel de esta partida: desde aquí las medias ya no suben cada verano.
-  saveLevel(db, levelCurve(worldLevels(db, season)).map((x, i) => Math.max(LEVEL_BASE[i]!, x)));
   // Dubai, Hapoel Tel Aviv y otros sin liga en el juego: su presupuesto no se ajustó al darles su plantilla real y
   // acumulaban deudas de más de 20 M€.
   for (const c of db.rows<{ id: number; budget: number; pay: number }>(

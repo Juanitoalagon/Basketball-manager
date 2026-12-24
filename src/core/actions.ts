@@ -148,7 +148,10 @@ export function actionProfile(acts: ActionKey[], fit: Record<ActionKey, number>)
 }
 
 /** Texto de la acción para la narración, a partir del código guardado en el evento. */
-export function actionPhrase(code: number): string {
+export function actionPhrase(code: number, three?: boolean): string {
   const k = ACTION_KEYS[code - 1];
+  // «Falla de tres al poste» no se dice: si acabó tirando de tres, sobra.
+  if (three && (k === 'poste' || k === 'codo' || k === 'cortes' || k === 'continuacion' || k === 'penetrar')) return '';
+  if (three === false && k === 'esquina') return '';
   return k ? ACTIONS[k].says : '';
 }

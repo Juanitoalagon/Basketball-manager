@@ -37,7 +37,7 @@ export function bloomScores(db: Db, season: number): Map<number, number> {
 
 export function bloomChance(age: number, mpg: number, z: number, traits: string | null): number {
   if (age < 25 || age > 30) return 0;
-  let p = 0.02 + 0.05 * Math.max(0, Math.min(2.5, z)) + (mpg >= 24 ? 0.03 : mpg >= 16 ? 0.01 : 0);
+  let p = 0.012 + 0.035 * Math.max(0, Math.min(2.5, z)) + (mpg >= 24 ? 0.018 : mpg >= 16 ? 0.006 : 0); // v0.35: unas 60 al año (antes, más de 100)
   if (hasTrait(traits, 'profesional')) p += 0.02;
   if (hasTrait(traits, 'ambicioso')) p += 0.01;
   return age >= 29 ? p / 2 : p;

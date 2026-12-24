@@ -9,6 +9,7 @@ import { ATTR_KEYS, type Attrs, naturalPenalty, overallAt, type Pos, POSITIONS }
 import { BOX_FIELDS, DEFAULT_TACTICS, type Tactics, ratings, shotTendencies } from './engine';
 import { COMP, type StandingRow, getUniverse, impactOf, loadTeam, matchTeams, standings } from './season';
 import { type Db, getSetting } from './schema';
+import { sameScale } from './worldscale';
 import { askSalary, marketValue } from './market';
 import { COMP_INFO } from './names';
 import { FAST_COMPS, gleagueAffiliates } from './leagues';
@@ -25,6 +26,8 @@ import { expInClub, pirContexts } from './context';
 import { type Grade, type GradeLine, avgGrade, gameGrade } from './grade';
 import { unitBonusOf } from './scouting';
 import { tiesOf } from './legends';
+import { impacts, shotOver } from './metrics';
+import { ZONES } from './court';
 
 /** Fase de una competición; 'all' suma todas (útil en Copa y Europa). */
 export type Stage = 'regular' | 'playoffs' | 'copa' | 'grupos' | 'eliminatoria' | 'all';
@@ -95,6 +98,13 @@ export interface PlayerLine extends Line {
   onNet: number | null;
   /** v0.33: posesiones con él en pista (para sumar competiciones). */
   onPoss: number;
+  /** v0.35: impacto por 100 posesiones frente a un jugador medio de su liga (metrics.ts), y sus posesiones. */
+  oimp: number | null;
+  dimp: number | null;
+  imp: number | null;
+  impPoss: number;
+  /** v0.35: puntos por 100 tiros por encima de lo que mete la liga desde sus mismas zonas. */
+  sov: number | null;
 }
 
 /** Líneas de temporada de todos los jugadores de una competición, con estadísticas avanzadas. */
@@ -123,6 +133,21 @@ export function playerLines(db: Db, season: number, comp: number, stage: Stage, 
     const t = teams.get(club);
     if (t) for (const [id, v] of winShares(ls, t, league)) ws.set(id, v);
   }
+  const imps = impacts(new Map([...byTeam].filter(([c]) => teams.has(c)).map(([c, ls]) => [c, { t: teams.get(c)!, ls }])), league);
+  const zonesOf = new Map<number, { zone: number; fga: number; fgm: number }[]>();
+  const zoneL = new Map<number, { fga: number; fgm: number }>();
+  for (const z of db.rows<{ player_id: number; zone: number; fga: number; fgm: number }>('SELECT player_id, zone, fga, fgm FROM shot_zone_stats WHERE season = ? AND competition_id = ?', [season, comp])) {
+    (zonesOf.get(z.player_id) ?? zonesOf.set(z.player_id, []).get(z.player_id)!).push(z);
+    const l = zoneL.get(z.zone) ?? { fga: 0, fgm: 0 };
+    l.fga += z.fga; l.fgm += z.fgm;
+    zoneL.set(z.zone, l);
+  }
+  // Las ligas de simulación rápida no guardan zonas: se comparan los tiros de dos y de tres.
+  const flat = zoneL.size ? null : new Map([[2, { fga: 0, fgm: 0 }], [3, { fga: 0, fgm: 0 }]]);
+  if (flat) for (const { l } of base) { flat.get(2)!.fga += l.fga2; flat.get(2)!.fgm += l.fgm2; flat.get(3)!.fga += l.fga3; flat.get(3)!.fgm += l.fgm3; }
+  const sovOf = (l: Line & { id: number }) => (flat
+    ? shotOver([{ zone: 2, fga: l.fga2, fgm: l.fgm2 }, { zone: 3, fga: l.fga3, fgm: l.fgm3 }], flat, (z) => z)
+    : shotOver(zonesOf.get(l.id) ?? [], zoneL, (z) => (ZONES[z]?.pts ?? 2)));
   return base
     .filter((b) => clubId === undefined || b.club === clubId)
     .map(({ r, l, club }) => {
@@ -146,6 +171,8 @@ export function playerLines(db: Db, season: number, comp: number, stage: Stage, 
         ...w,
         ws40: l.sec > 0 ? (w.ws * 2400) / l.sec : 0,
         va: t ? winsAdded(w.ws, l.sec, t.gp, t.sec) : 0,
+        ...(() => { const i = imps.get(`${l.id}|${club}`); return { oimp: i?.oimp ?? null, dimp: i?.dimp ?? null, imp: i?.imp ?? null, impPoss: i?.poss ?? 0 }; })(),
+        sov: sovOf(l),
         ...(() => {
           const o = onoff.get(`${l.id}|${club}`);
           if (!o || o.poss < 20) return { onOrtg: null, onDrtg: null, onNet: null, onPoss: 0 };
@@ -334,10 +361,24 @@ export function home(db: Db) {
   }
   return {
     universe: u, club, position: pos, table, next, last, nextDay, result, euro, sponsorPending, duel, rivalPos,
+    rival: rival ? db.rows<{ id: number; short: string; colors: string | null }>('SELECT id, short, colors FROM club WHERE id = ?', [rival])[0] ?? null : null,
+    star: hotPlayer(db, clubId, u.game_season),
     round: leagueRoundPlayed(db, u.game_season),
     nextDate: next ? dateOfDay(u.game_season, next.day) : null,
     today: u.game_day ? dateOfDay(u.game_season, u.game_day) : null,
   };
+}
+
+/** v0.35: el jugador de tu equipo que mejor está (nota de sus últimos partidos), para la portada. */
+function hotPlayer(db: Db, clubId: number, season: number) {
+  const gs = db.rows<{ id: number }>("SELECT id FROM game WHERE season = ? AND status = 'jugado' AND (home_id = ? OR away_id = ?) ORDER BY day DESC, id DESC LIMIT 5", [season, clubId, clubId]).map((x) => x.id);
+  if (gs.length < 2) return null;
+  const r = db.rows<{ id: number; name: string; nat: string; by: number; pos: string; origin: string; ovr: number; n: number; pts: number; reb: number; ast: number; val: number }>(
+    `SELECT p.id, p.name, p.nationality AS nat, p.birth_year AS by, p.pos1 AS pos, p.origin, a.ovr, COUNT(*) AS n, AVG(b.pts) AS pts, AVG(b.orb + b.drb) AS reb, AVG(b.ast) AS ast,
+       AVG(b.pts + b.orb + b.drb + b.ast + b.stl + b.blk + b.fd - (b.fga2 + b.fga3 - b.fgm2 - b.fgm3) - (b.fta - b.ftm) - b.tov - b.blka - b.pf) AS val
+     FROM game_player_box b JOIN player p ON p.id = b.player_id JOIN player_attributes a ON a.player_id = p.id AND a.season = ?
+     WHERE b.game_id IN (${gs.join(',')}) AND b.club_id = ? AND p.club_id = ? GROUP BY p.id HAVING COUNT(*) >= 2 ORDER BY val DESC LIMIT 1`, [season, clubId, clubId])[0];
+  return r ? { ...r, age: season - r.by } : null;
 }
 
 export interface GameListRow {
@@ -380,6 +421,13 @@ function mergeLines(ls: PL[]): PL {
   out.ts = ts(line); out.efg = efg(line); out.pir = pir(line); out.tovPct = tovPct(line);
   out.ws40 = (out.ws * 2400) / sec;
   Object.assign(out, mergeOnCourt(ls));
+  const wi = ls.filter((l) => l.imp !== null);
+  const pi = wi.reduce((a, l) => a + l.impPoss, 0);
+  for (const k of ['oimp', 'dimp', 'imp'] as const) out[k] = pi ? wi.reduce((a, l) => a + l[k]! * l.impPoss, 0) / pi : null;
+  out.impPoss = pi;
+  const ws2 = ls.filter((l) => l.sov !== null);
+  const na = ws2.reduce((a, l) => a + l.fga2 + l.fga3, 0);
+  out.sov = na ? ws2.reduce((a, l) => a + l.sov! * (l.fga2 + l.fga3), 0) / na : null;
   return out;
 }
 
@@ -492,7 +540,7 @@ export function playerDetail(db: Db, id: number) {
     ovr: current.ovr,
     prevOvr: previous?.ovr ?? null,
     attrs,
-    prevAttrs: previous ? toAttrs(previous) : null,
+    prevAttrs: previous && sameScale(db, Number(previous.season), u.game_season) ? toAttrs(previous) : null,
     posOvr,
     career,
     moves,
@@ -1014,7 +1062,29 @@ export function playerEvolution(db: Db, id: number) {
      FROM player_season_stats s JOIN club c ON c.id = s.club_id WHERE s.player_id = ? AND s.source = 'sim' GROUP BY s.season ORDER BY s.season DESC`,
     [id],
   ).map((r) => ({ season: Number(r.season), clubs: String(r.clubs), line: toLine(r as Record<string, number>) }));
-  return { attrs, stats };
+  // v0.35: la temporada en la que cambió la escala no se compara con la anterior (la media sí).
+  return { attrs: attrs.map((a, i) => ({ ...a, cut: i > 0 && !sameScale(db, attrs[i - 1]!.season, a.season) })), stats };
+}
+
+/** v0.35: por qué ha cambiado su media en las dos últimas temporadas. */
+export function ratingWhy(db: Db, id: number) {
+  return db.rows<{ season: number; kind: string; detail: string | null; delta: number; n: number; day: number }>(
+    'SELECT season, kind, detail, SUM(delta) AS delta, COUNT(*) AS n, MAX(day) AS day FROM rating_log WHERE player_id = ? GROUP BY season, kind, detail HAVING SUM(delta) <> 0 ORDER BY season DESC, MAX(day) DESC, ABS(SUM(delta)) DESC LIMIT 14', [id]);
+}
+/** v0.35: impacto y tiro sobre lo esperado, con su puesto entre los que juegan de verdad en su liga (15 minutos o más). */
+export function playerImpact(db: Db, id: number) {
+  const s = getUniverse(db)!.game_season;
+  const c = db.rows<{ c: number; season: number }>("SELECT competition_id AS c, season FROM player_season_stats WHERE player_id = ? AND season IN (?, ?) AND source = 'sim' GROUP BY season, competition_id ORDER BY season DESC, SUM(sec) DESC LIMIT 1", [id, s, s - 1])[0];
+  if (!c) return null;
+  const all = playerLines(db, c.season, c.c, 'all');
+  const me = all.filter((l) => l.id === id).sort((a, b) => b.sec - a.sec)[0];
+  if (!me || me.imp === null) return null;
+  const pool = all.filter((l) => l.id !== id && l.imp !== null && l.sec / Math.max(1, l.gp) >= 900 && l.gp >= Math.max(3, me.gp * 0.4));
+  const pct = (k: 'imp' | 'oimp' | 'dimp' | 'sov' | 'va') => { const v = me[k]; const xs = pool.map((l) => l[k]).filter((x): x is number => x !== null); return v === null || xs.length < 8 ? null : Math.round((100 * xs.filter((x) => x < v).length) / xs.length); };
+  return {
+    comp: db.rows<{ n: string }>('SELECT name AS n FROM competition WHERE id = ?', [c.c])[0]?.n ?? '', season: c.season, n: pool.length, few: me.impPoss < 400,
+    rows: ([['imp', 'Impacto total'], ['oimp', 'En ataque'], ['dimp', 'En defensa'], ['sov', 'Tiro sobre lo esperado'], ['va', 'Victorias aportadas']] as const).map(([k, label]) => ({ key: k, label, v: me[k], pct: pct(k) })),
+  };
 }
 
 /** Bandeja de entrada del club: mensajes con su enlace y cuántos quedan sin leer. */

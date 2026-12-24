@@ -14,7 +14,7 @@ import { portraitSvg, type Tone } from './portrait';
 
 export type FaceStyle = 'retrato' | 'avataaars' | 'personas' | 'facesjs' | 'dorsal';
 export const FACE_STYLES: [FaceStyle, string, string][] = [
-  ['retrato', 'Retrato', 'Dibujo plano y sobrio, propio del juego (por defecto)'],
+  ['retrato', 'Retrato', 'Dibujo con proporciones reales, propio del juego (por defecto)'],
   ['dorsal', 'Sin cara', 'Solo la camiseta del club, sin dibujar caras'],
   ['avataaars', 'Ilustración', 'Avataaars de Pablo Stanley (libre uso)'],
   ['personas', 'Plano moderno', 'Personas de Draftbit (CC BY 4.0)'],
@@ -180,6 +180,9 @@ export function parseColors(c: string | null | undefined): [string, string, stri
   return ['#3b4252', '#ffffff', '#9aa5b1'];
 }
 
+/** Los degradados y recortes del dibujo necesitan un nombre distinto en cada copia (la misma cara puede salir varias veces). */
+let drawN = 0;
+const fresh = (svg: string, id: number) => svg.replaceAll(`p${id}_`, `p${id}_${++drawN}_`);
 export function Face({ id, nationality, age, colors, size = 48, title, styleOverride }: { id: number; nationality: string; age: number; colors?: string | null; size?: number; title?: string; styleOverride?: FaceStyle }) {
   const tc = parseColors(colors);
   const ref = useRef<HTMLSpanElement>(null);
@@ -193,7 +196,7 @@ export function Face({ id, nationality, age, colors, size = 48, title, styleOver
       const key = `${st}|${id}|${ageKey}|${tc.join()}`;
       const hit = svgCache.get(key);
       if (hit) {
-        el.innerHTML = hit;
+        el.innerHTML = fresh(hit, id);
         return;
       }
       el.innerHTML = '';
@@ -204,7 +207,7 @@ export function Face({ id, nationality, age, colors, size = 48, title, styleOver
         const svg = st === 'retrato' ? portraitSvg(id, tone, age, tc, true) : jerseySvg(tc);
         if (svgCache.size > 800) svgCache.clear();
         svgCache.set(key, svg);
-        el.innerHTML = svg;
+        el.innerHTML = fresh(svg, id);
         return;
       }
       if (st === 'facesjs') {

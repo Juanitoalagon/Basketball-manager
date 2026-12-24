@@ -7,7 +7,11 @@ import type { AttrKey, Attrs } from '../core/attributes';
 import { ATTRS } from '../core/attributes';
 import type { BlockKey, ProfileView } from '../core/profile';
 import type { HistView, Similar } from '../core/similar';
-import { Loading, Tag, useData, useSticky } from './kit';
+import type { playerImpact, ratingWhy } from '../core/queries';
+import { Loading, Tag, seasonLabel, useData, useSticky } from './kit';
+
+type PlayerImpact = ReturnType<typeof playerImpact>;
+type Why = ReturnType<typeof ratingWhy>;
 
 const LABEL = Object.fromEntries(ATTRS.map((a) => [a.key, a.label])) as Record<AttrKey, string>;
 const cls = (v: number) => (v >= 80 ? 'a4' : v >= 65 ? 'a3' : v >= 50 ? 'a2' : v >= 35 ? 'a1' : 'a0');
@@ -42,17 +46,19 @@ export function ProfileBlocks({ id, attrs, prev, extra }: { id: number; attrs: A
   const [all, setAll] = useSticky<boolean>('profile.all', false);
   const [open, setOpen] = useState<BlockKey | null>(null);
   if (!data) return <Loading error={error} />;
-  const row = (key: string, label: string, v: number, d: number, pct: number | null, title?: string) => (
+  const row = (key: string, label: string, v: number, d: number, pct: number | null, title?: string, rank?: number) => (
     <div key={key} className="attr pct" title={title}>
       <span className="an">{label}</span>
       <span className="ab"><span className={cls(v)} style={{ width: `${v}%` }} /></span>
       <span className="av">{v}{d ? <small className={d > 0 ? 'good' : 'bad'}> {d > 0 ? '+' : ''}{d}</small> : null}</span>
-      <small className="muted ap">{pct === null ? '' : `${pct} %`}</small>
+      {/* v0.36: en la misma línea: su puesto en el mundo si está entre los 50 mejores; si no, a cuántos supera. */}
+      {rank !== undefined ? <small className="ap wr" title={rank === 1 ? 'El mejor del mundo' : `${rank}.º del mundo`}>{rank}.º</small> : <small className="muted ap">{pct === null ? '' : `${pct} %`}</small>}
     </div>
   );
   return (
     <section>
       <p className="pfit">{data.text}</p>
+      <p className="small muted">Forma de jugar que mejor le sienta: <b>{data.role}</b>.{data.real ? ' Triple, libres, rebote, pase, robos, tapones y anotación parten de sus estadísticas reales de 2026-27.' : ''}</p>
       <div className="pblocks">
         {data.blocks.map((b) => {
           const on = all || open === b.key;
@@ -65,7 +71,7 @@ export function ProfileBlocks({ id, attrs, prev, extra }: { id: number; attrs: A
               </button>
               {on && (
                 <div className="pbd">
-                  {IN[b.key].map((k) => row(k, LABEL[k], attrs[k], prev ? attrs[k] - prev[k] : 0, data.pct[k], data.strong.includes(k) ? 'Punto fuerte' : data.weak.includes(k) ? 'Punto flojo' : undefined))}
+                  {IN[b.key].map((k) => row(k, LABEL[k], attrs[k], prev ? attrs[k] - prev[k] : 0, data.pct[k], data.strong.includes(k) ? 'Punto fuerte' : data.weak.includes(k) ? 'Punto flojo' : undefined, data.world[k]))}
                   {extra.filter((x) => x.block === b.key).map((x) => row(x.label, x.label, x.value, 0, null, x.title))}
                 </div>
               )}
@@ -74,12 +80,47 @@ export function ProfileBlocks({ id, attrs, prev, extra }: { id: number; attrs: A
         })}
       </div>
       <button className="link" onClick={() => { setAll(!all); setOpen(null); }}>{all ? 'Cerrar todos' : 'Abrir todos'}</button>
-      <p className="muted small">Escala 1-99. El % es a cuántos supera entre {data.versus}. El número en verde o rojo es lo que ha cambiado desde la temporada pasada.</p>
+      <p className="muted small">Escala 1-99 mundial: el 99 es el mejor de los {data.total.toLocaleString('es-ES')} profesionales de la partida en ese aspecto, y desde 90 quedan solo los mejores. Un número con º es su puesto en el mundo. El % es a cuántos supera entre {data.versus}. El número en verde o rojo es lo que ha cambiado desde la temporada pasada.</p>
     </section>
   );
 }
 
 const n1 = (x: number) => x.toFixed(1).replace('.', ',');
+const sg = (x: number) => `${x > 0 ? '+' : x < 0 ? '−' : ''}${n1(Math.abs(x))}`;
+/** v0.35: lo que aporta de verdad, comparado con los que juegan en su liga. */
+export function ImpactCard({ id }: { id: number }) {
+  const { data } = useData<PlayerImpact>('playerImpact', { id }, [id]);
+  if (!data) return null;
+  const tone = (p: number) => (p >= 80 ? 'a4' : p >= 60 ? 'a3' : p >= 40 ? 'a2' : p >= 20 ? 'a1' : 'a0');
+  return (
+    <section className="impact">
+      <h3>Lo que aporta</h3>
+      {data.rows.map((r) => (
+        <div key={r.key} className={`imp-r ${r.key}`}><span>{r.label}</span><span className="ab">{r.pct !== null && <span className={tone(r.pct)} style={{ width: `${Math.max(3, r.pct)}%` }} />}</span><b>{r.v === null ? '—' : sg(r.v)}</b><small className="muted">{r.pct === null ? 'pocos tiros' : `${r.pct} %`}</small></div>
+      ))}
+      <p className="muted small">{data.few ? 'Aún ha jugado poco: tómalo con cuidado. ' : ''}El impacto son puntos por 100 posesiones frente a un jugador medio de {data.comp} ({seasonLabel(data.season)}); el tiro, puntos por 100 tiros por encima de lo que mete la liga desde sus mismas zonas. El % es a cuántos supera de los {data.n} que juegan 15 minutos o más.</p>
+    </section>
+  );
+}
+const WHY: Record<string, [string, string]> = {
+  forma: ['Por cómo ha jugado', 'Por cómo ha jugado'], entreno: ['Entrenando con el grupo', 'Entrenando con el grupo'], plan: ['Plan individual', 'Plan individual'], crece: ['Ha madurado', 'Verano flojo'], edad: ['La edad', 'La edad'], asienta: ['Al acabar la temporada', 'Al acabar la temporada'], explota: ['Explosión tardía', 'Explosión tardía'],
+};
+/** v0.35: los motivos de cada cambio de su media. */
+export function WhyCard({ id }: { id: number }) {
+  const { data } = useData<Why>('ratingWhy', { id }, [id]);
+  if (!data) return null;
+  const seasons = [...new Set(data.map((r) => r.season))];
+  return (
+    <section>
+      <h3>Por qué cambia su media</h3>
+      {!data.length && <p className="muted">Sin cambios anotados todavía. Desde la versión 0.35, aquí sale cada subida o bajada con su motivo.</p>}
+      {seasons.map((s) => { const xs = data.filter((r) => r.season === s); const t = xs.reduce((a, r) => a + r.delta, 0); return (
+        <div key={s} className="why"><h4>{seasonLabel(s)} <span className={t > 0 ? 'good' : t < 0 ? 'bad' : 'muted'}>{t > 0 ? '+' : t < 0 ? '−' : ''}{Math.abs(t)}</span></h4>
+          <ul className="plain">{xs.map((r, i) => <li key={i}><b className={r.delta > 0 ? 'good' : 'bad'}>{r.delta > 0 ? '+' : '−'}{Math.abs(r.delta)}</b><span>{(WHY[r.kind] ?? [r.kind, r.kind])[r.delta > 0 ? 0 : 1]}{r.detail ? <small className="muted">{r.detail}</small> : null}</span></li>)}</ul></div>); })}
+      <p className="muted small">Entrenar con el grupo sube la media hasta los 28 años, si juega. Desde los 29 se mejora con un plan individual o jugando mejor de lo esperado.</p>
+    </section>
+  );
+}
 /** v0.34: a qué jugadores históricos de la NBA se parece, ahora y en su suelo y su techo. */
 export function HistCard({ id }: { id: number }) {
   const { data } = useData<Similar | null>('similar', { id }, [id]);
