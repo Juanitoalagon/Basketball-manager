@@ -5,7 +5,7 @@ import { ATTR_KEYS } from './attributes';
  * Regla: nunca se edita una migración ya publicada; se añade otra al final.
  */
 
-export const APP_VERSION = '0.36.0';
+export const APP_VERSION = '0.37.0';
 export const FORMAT_VERSION = 1;
 /** Hasta la fase 3 no hay motor real: los partidos de prueba son sintéticos. */
 export const ENGINE_VERSION = '0.1';
@@ -563,6 +563,24 @@ MIGRATIONS.push({
       player_id INTEGER NOT NULL, season INTEGER NOT NULL, day INTEGER NOT NULL, kind TEXT NOT NULL, delta INTEGER NOT NULL, detail TEXT
     );
     CREATE INDEX rating_log_player ON rating_log(player_id, season);
+  `,
+});
+MIGRATIONS.push({
+  version: 25,
+  name: 'cambiar de equipo borra el enfado',
+  // v0.37: quien pidió salir y cambia de club (o queda libre) empieza de cero. Antes, si llegaba con un precontrato, por
+  // fin de contrato o en algún otro caso, seguía «pidiendo salir» en su equipo nuevo. Con un disparador vale para todos
+  // los caminos. Y se arreglan los que ya estaban así: los que no pidieron salir de su club actual después de llegar.
+  sql: `
+    CREATE TRIGGER IF NOT EXISTS player_move_t AFTER UPDATE OF club_id ON player WHEN NEW.club_id IS NOT OLD.club_id
+    BEGIN
+      UPDATE player SET wants_out = 0, unhappy = 0, listed = 0, accept_min = NULL, accept_left = 0, morale = MAX(morale, 65),
+        mood_note = CASE WHEN NEW.club_id IS NULL THEN 'Sin equipo' ELSE 'Recién llegado' END WHERE id = NEW.id;
+    END;
+    UPDATE player SET wants_out = 0, unhappy = 0, listed = 0, morale = MAX(morale, 65) WHERE club_id IS NULL AND (wants_out > 0 OR listed > 0 OR unhappy > 0);
+    UPDATE player SET wants_out = 0, unhappy = 0, listed = 0, morale = MAX(morale, 65) WHERE wants_out > 0 AND NOT EXISTS (
+      SELECT 1 FROM news n WHERE n.player_id = player.id AND n.club_id = player.club_id AND (n.text LIKE '%ide salir%' OR n.text LIKE '%ide el traspaso%')
+        AND NOT EXISTS (SELECT 1 FROM transfer t WHERE t.player_id = player.id AND t.to_club = player.club_id AND t.kind <> 'renovacion' AND (t.season > n.season OR (t.season = n.season AND t.day > n.day))));
   `,
 });
 /** v0.35: apunta un cambio de media con su motivo. */

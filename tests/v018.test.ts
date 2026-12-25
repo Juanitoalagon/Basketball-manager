@@ -26,11 +26,11 @@ describe('v0.18', () => {
     const r = db.rows<Record<string, number | string>>("SELECT p.pos1, p.height_cm, a.* FROM player p JOIN player_attributes a ON a.player_id = p.id AND a.season = 2026 WHERE p.pos1 = 'PG' AND p.pos2 IS NULL LIMIT 1")[0]!;
     const attrs = Object.fromEntries(ATTR_KEYS.map((k) => [k, Number(r[k])])) as Attrs;
     const h = Number(r.height_cm);
-    expect(overallAt(attrs, { pos1: 'PG', pos2: null, height_cm: h }, 'SG')).toBe(overallAt(attrs, { pos1: 'PG', pos2: 'SG', height_cm: h }, 'SG'));
+    expect(overallAt(attrs, { height_cm: h }, 'SG')).toBe(overall(attrs, 'SG', h));
   });
   it('la mayoría de los pívots rinden más de pívot que de ala-pívot', () => {
     const rows = db.rows<Record<string, number | string>>("SELECT p.height_cm, a.* FROM player p JOIN player_attributes a ON a.player_id = p.id AND a.season = 2026 JOIN club c ON c.id = p.club_id WHERE p.pos1 = 'C' AND c.competition_id IN (1, 2)");
-    const better = rows.filter((r) => { const a = Object.fromEntries(ATTR_KEYS.map((k) => [k, Number(r[k])])) as Attrs; return overall(a, 'PF' as Pos, Number(r.height_cm), true, false) > overall(a, 'C', Number(r.height_cm)); }).length;
+    const better = rows.filter((r) => { const a = Object.fromEntries(ATTR_KEYS.map((k) => [k, Number(r[k])])) as Attrs; return overall(a, 'PF' as Pos, Number(r.height_cm)) > overall(a, 'C', Number(r.height_cm)); }).length;
     expect(better / rows.length).toBeLessThan(0.45); // antes, el 100 %
   });
   it('intercambios: no te dan a una figura por un jugador peor', () => {

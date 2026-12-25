@@ -88,7 +88,7 @@ export function playerProfile(db: Db, id: number): ProfileView | null {
   for (const k of ATTR_KEYS) if (k !== 'exp' && sums[k]! < 100 && a[k] >= 80) world[k] = sums[k]! + 1;
   const real = (db.rows<{ o: string; name: string }>('SELECT origin AS o, name FROM player WHERE id = ?', [id])[0]);
   return {
-    world, total: sums.n!, role: ROLE_LABEL[bestRole(a, me.pos1).role], real: !!real && real.o === 'real' && season <= 2028 && realSkills().has(real.name),
+    world, total: sums.n!, role: ROLE_LABEL[bestRole(a, me.pos1, me.height_cm).role], real: !!real && real.o === 'real' && season <= 2028 && realSkills().has(real.name),
     versus, n: pool.length, pct, strong, weak, text,
     blocks: BLOCKS.map((b) => { const score = blockScore(a, b.key); return { key: b.key, label: b.label, hint: b.hint, score, grade: gradeOf(score), pct: better((x) => blockScore(x, b.key)) }; }),
   };

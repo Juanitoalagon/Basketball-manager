@@ -1,4 +1,5 @@
 /** Consultas de lectura para las pantallas. Devuelven objetos simples listos para pintar. */
+import { newsRows } from './newsview';
 import { knownTraits } from './personality';
 import { playerNational } from './nationals';
 import { playerAppeal } from './marketing';
@@ -384,10 +385,10 @@ function hotPlayer(db: Db, clubId: number, season: number) {
 export interface GameListRow {
   id: number; season: number; day: number; stage: string; competition_id: number; home_id: number; away_id: number;
   home: string; away: string; home_short: string; away_short: string; home_pts: number | null; away_pts: number | null;
-  ot: number; status: string; series_id: number | null; round: number | null;
+  ot: number; status: string; series_id: number | null; round: number | null; home_colors?: string | null; away_colors?: string | null;
 }
 const GAME_LIST_SQL = `SELECT g.id, g.season, g.day, g.stage, g.competition_id, g.home_id, g.away_id, h.name AS home, a.name AS away,
-  h.short AS home_short, a.short AS away_short, g.home_pts, g.away_pts, g.ot, g.status, g.series_id, g.round, g.date AS gdate
+  h.short AS home_short, a.short AS away_short, h.colors AS home_colors, a.colors AS away_colors, g.home_pts, g.away_pts, g.ot, g.status, g.series_id, g.round, g.date AS gdate
   FROM game g JOIN club h ON h.id = g.home_id JOIN club a ON a.id = g.away_id`;
 
 export function clubSchedule(db: Db, clubId: number, season: number): (GameListRow & { date: string | null })[] {
@@ -490,7 +491,7 @@ export function playerDetail(db: Db, id: number) {
   const current = attrRows[attrRows.length - 1] ?? ({ ...Object.fromEntries(ATTR_KEYS.map((k) => [k, 40])), ovr: 0 } as Record<string, number>);
   const previous = attrRows.length > 1 ? attrRows[attrRows.length - 2]! : null;
   const attrs = toAttrs(current);
-  const posOvr = POSITIONS.map((pos) => ({ pos, ovr: Math.max(1, overallAt(attrs, { pos1: p.pos1 as Pos, pos2: (p.pos2 as Pos | null) ?? null, height_cm: Number(p.height_cm) }, pos)) }));
+  const posOvr = POSITIONS.map((pos) => ({ pos, ovr: Math.max(1, overallAt(attrs, { height_cm: Number(p.height_cm) }, pos)) }));
 
   // Temporadas: una fila por temporada, competición, fase y club.
   const seasonsRows = db.rows<{ season: number; competition_id: number; stage: Stage; club_id: number }>(
@@ -646,7 +647,8 @@ export function gameDetail(db: Db, id: number) {
   const pbp = pbpRow ? (JSON.parse(strFromU8(inflateSync(new Uint8Array(pbpRow.data)))) as number[][]) : null;
   const names: Record<number, string> = {};
   if (pbp) {
-    const ids = [...new Set(pbp.flatMap((e) => [e[4]!, e[5]!]).filter((x) => x > 0))];
+    for (const p of players) names[p.id] = p.name;
+    const ids = [...new Set(pbp.flatMap((e) => [e[4]!, e[5]!]).filter((x) => x > 0 && !names[x]))];
     if (ids.length) for (const r of db.rows<{ id: number; name: string }>(`SELECT id, name FROM player WHERE id IN (${ids.join(',')})`)) names[r.id] = r.name;
   }
   let series: Record<string, unknown> | null = null;
@@ -818,7 +820,7 @@ export function preview(db: Db, gameId?: number) {
     const pairs: { r: (typeof avail)[number]; k: number; v: number }[] = [];
     for (const r of avail) {
       const attrs = Object.fromEntries(ATTR_KEYS.map((k) => [k, Number(r[k])])) as Attrs;
-      POSITIONS.forEach((pos, k) => pairs.push({ r, k, v: overallAt(attrs, { pos1: r.pos1, pos2: r.pos2, height_cm: r.height_cm }, pos) - naturalPenalty({ pos1: r.pos1, pos2: r.pos2 }, pos) }));
+      POSITIONS.forEach((pos, k) => pairs.push({ r, k, v: overallAt(attrs, r, pos) - naturalPenalty({ pos1: r.pos1, pos2: r.pos2 }, pos) }));
     }
     for (const x of pairs.sort((a, b) => b.v - a.v)) if (!five[x.k] && !used.has(x.r.id)) { five[x.k] = { id: x.r.id, name: x.r.name, pos: POSITIONS[x.k]!, ovr: x.r.ovr }; used.add(x.r.id); }
     const leader = (f: (l: PlayerLine) => number) => {
@@ -1088,13 +1090,15 @@ export function playerImpact(db: Db, id: number) {
 }
 
 /** Bandeja de entrada del club: mensajes con su enlace y cuántos quedan sin leer. */
-export function inbox(db: Db, clubId: number, limit = 80) {
+export function inbox(db: Db, clubId: number, limit = 100) {
   const rows = db.rows<{ id: number; season: number; day: number; kind: string; text: string; read: number; action: string | null; player_id: number | null }>(
     'SELECT id, season, day, kind, text, read, action, player_id FROM news WHERE club_id = ? ORDER BY id DESC LIMIT ?',
     [clubId, limit],
-  ).map((r) => ({ ...r, action: r.action ? (JSON.parse(r.action) as { type: string; id?: number }) : null, date: dateOfDay(r.season, r.day) }));
+  ).map((r) => ({ ...r, action: r.action ? (JSON.parse(r.action) as { type: string; id?: number }) : null }));
+  // v0.37: en corto, con su categoría y lo del mismo día junto (newsview.ts).
+  const short = newsRows(rows).map((r) => ({ ...r, date: dateOfDay(r.season, r.day) }));
   const unread = db.rows<{ n: number }>('SELECT COUNT(*) AS n FROM news WHERE club_id = ? AND read = 0', [clubId])[0]!.n;
-  return { rows, unread };
+  return { rows: short, unread };
 }
 
 export { SUMS };

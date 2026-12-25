@@ -64,4 +64,6 @@
 - Pabellón: abonos y precios por competición.
 - Valoración defensiva individual completa (puntos encajados por posesión con él en pista).
 - (Hecho en 0.36: jugadas por pasos, atacar los puntos débiles, entrenadores rivales que calculan la defensa, finales con faltas y reloj, y fichajes de la IA según lo que falta en la plantilla.)
-- Siguiente (0.37): ver el partido con chapas, como en FutSim, dibujando los pasos de cada jugada. Cuando FutSim esté terminado y subido.
+- (Hecho en 0.37: jugadas con sitios y decisiones encadenadas, vista de la jugada en la pista, consejos de ataque en directo, cargar el rebote y salida pactada.)
+- (Hecho en 0.37 para «Mi jugador»: eliges lado, el que está cerca ayuda o no, y decides.) Falta poder hacerlo como entrenador en el último ataque de un partido.
+- Siguiente: ver el partido con chapas, como en FutSim, dibujando los pasos de cada jugada. Cuando FutSim esté terminado y subido.

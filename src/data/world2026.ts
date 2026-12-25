@@ -614,7 +614,7 @@ export const WORLD_ROSTERS: Record<string, RealRow[]> = {
     [0, "Kris Dunn", "SG", 195, "US", 32, "", 76, null, "rhn", {"p": 10.1, "r": 6.0, "a": 5.6, "s": 2.59, "b": 0.72, "t3": 0.302, "ft": 0.87, "w": 1}],
     [0, "Gradey Dick", "SG", 195, "US", 23, "", 73, null, "rhn", {"p": 16.2, "r": 6.7, "a": 1.7, "s": 1.19, "b": 0.24, "t3": 0.48, "ft": 0.75, "w": 0.97}],
     [0, "Kobe Sanders", "SG", 195, "US", 24, "", 71, null, "rhn", {"p": 12.8, "r": 4.3, "a": 3.7, "s": 1.35, "b": 0.19, "t3": 0.348, "ft": 1.0, "w": 1}],
-    [0, "Baba Miller", "SF", 200, "US", 22, "", 72, null, "rhn", {"p": 16.2, "r": 7.8, "a": 3.7, "s": 1.38, "b": 2.77, "t3": 0.375, "ft": 0.808, "w": 0.5}],
+    [0, "Baba Miller", "SF", 200, "ES", 22, "", 72, null, "rh", {"p": 16.2, "r": 7.8, "a": 3.7, "s": 1.38, "b": 2.77, "t3": 0.375, "ft": 0.808, "w": 0.5}],
     [0, "Yanic Konan Niederhäuser", "C", 211, "CH", 23, "", 64, null, "rhn", {"p": 9.3, "r": 8.1, "a": 1.2, "s": 1.16, "b": 2.32, "t3": 0.0, "ft": 0.667, "w": 0.25}],
     [0, "Nick Martinelli", "SF", 200, "US", 22, "", 67, null, "rhn", null],
     [0, "Jalen Pickett", "SG", 195, "US", 27, "", 65, null, "rhn", null],
@@ -845,7 +845,7 @@ export const WORLD_ROSTERS: Record<string, RealRow[]> = {
     [0, "Jared McCain", "SG", 195, "US", 22, "", 76, null, "rhn", {"p": 18.1, "r": 4.3, "a": 2.1, "s": 1.03, "b": 0.26, "t3": 0.304, "ft": 0.756, "w": 1}],
     [0, "Jalen Williams", "SF", 200, "US", 25, "", 85, null, "rhn", {"p": 15.6, "r": 5.3, "a": 3.7, "s": 1.48, "b": 0.79, "t3": 0.333, "ft": 0.8, "w": 0.38}],
     [0, "Chet Holmgren", "PF", 216, "US", 24, "", 86, "C", "rhn", {"p": 14.4, "r": 11.2, "a": 1.6, "s": 0.84, "b": 3.6, "t3": 0.333, "ft": 1.0, "w": 0.36}],
-    [0, "Aday Mara", "C", 212, "US", 21, "", 77, null, "rhn", {"p": 16.1, "r": 11.4, "a": 3.1, "s": 0.16, "b": 2.73, "t3": 1.0, "ft": 0.577, "w": 1}],
+    [0, "Aday Mara", "C", 212, "ES", 21, "", 77, null, "rh", {"p": 16.1, "r": 11.4, "a": 3.1, "s": 0.16, "b": 2.73, "t3": 1.0, "ft": 0.577, "w": 1}],
     [0, "Alex Caruso", "SG", 196, "US", 32, "", 77, null, "rhn", {"p": 15.1, "r": 6.1, "a": 4.7, "s": 2.46, "b": 1.23, "t3": 0.473, "ft": 0.875, "w": 1}],
     [0, "Kenrich Williams", "PF", 205, "US", 32, "", 74, null, "rhn", {"p": 14.2, "r": 6.8, "a": 2.5, "s": 1.33, "b": 0.5, "t3": 0.421, "ft": 0.706, "w": 1}],
     [0, "Bennett Stirtz", "PG", 188, "US", 23, "", 74, null, "rhn", {"p": 14.8, "r": 2.9, "a": 2.9, "s": 1.46, "b": 0.37, "t3": 0.459, "ft": 0.875, "w": 1}],
@@ -1325,11 +1325,18 @@ export const FREE_AGENTS: RealRow[] = [
   [0, "Vincent Poirier", "C", 213, "FR", 33, "", 71, null, "r", null],
   [0, "Alex Len", "C", 213, "UA", 33, "", 68, null, "r", null],
   [0, "Mindaugas Kuzminskas", "SF", 206, "LT", 37, "", 62, "PF", "r", null],
+  // v0.14: los gemelos Díaz Graham acabaron la NCAA en 2026 y juegan en la G League (que el juego no simula).
+  [0, "Jorge Díaz Graham", "PF", 211, "ES", 23, "JFL", 56, "C", "r", null],
+  [0, "Guillermo Díaz Graham", "C", 213, "ES", 23, "JFL", 56, "PF", "r", null],
 ];
 /** v0.12: fuente propia de algunos agentes libres (exjugadores de la ACB comprobados uno a uno el 3-12-2026). */
 export const FREE_ROW_SOURCES: Record<string, string> = {
   'Vincent Poirier': 'Prensa: Eurohoops (deja el Efes, 22-6-2026) y Noticias de Álava (sigue sin equipo, 9-8-2026), sin fichaje conocido a 3-12-2026; altura y edad de Flashscore',
   'Alex Len': 'Prensa: Eurohoops (Baskonia y Len rescinden su contrato, 23-9-2026) y Gasteiz Hoy (2,13 m, 33 años), sin fichaje conocido a 3-12-2026',
   'Mindaugas Kuzminskas': 'Wikipedia (agente libre; último club, AEK Atenas), consultada el 3-12-2026; altura y edad de Flashscore',
+  'Jorge Díaz Graham': 'Texas Legends (elegido n.º 1 del draft internacional de la G League, 3-7-2026; 6-11, Oregon State) y FIBA (nacido el 29-6-2003). Juega en la G League con los Texas Legends, una liga que el juego no simula: aquí aparece sin equipo. Cupo de formado en España estimado. Consultado el 4-12-2026',
+  'Guillermo Díaz Graham': 'Texas Legends (elegido n.º 3 del draft internacional de la G League, 3-7-2026; 7-0, San Francisco). Gemelo de Jorge (nacido el 29-6-2003). Juega en la G League con los Texas Legends, una liga que el juego no simula: aquí aparece sin equipo. Cupo de formado en España estimado. Consultado el 4-12-2026',
+  'Aday Mara': 'basketball-reference.com (plantilla, 2-12-2026); nacionalidad española según la prensa (zonadebasquet.com, 19-10-2026)',
+  'Baba Miller': 'basketball-reference.com (plantilla, 2-12-2026); nacionalidad española según la prensa (zonadebasquet.com, 19-10-2026)',
 };
 export const FREE_AGENTS_SOURCE = 'Prensa (Eurohoops 28-7-2026; Soccerway; prensamercosur 24-7-2026): libres en verano y sin equipo en las ligas del juego a 2-12-2026';

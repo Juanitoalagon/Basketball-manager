@@ -7,6 +7,7 @@
  * Sueldo pedido y valor de mercado dependen de media, edad, potencial y moral (fórmulas en FORMULAS.md).
  * Las decisiones de la IA son deterministas a partir de la semilla del universo.
  */
+import { bondNow, bondSalaryF, hostOf } from './bond';
 import { generatePlayer, POSITIONS } from './attributes';
 import { NBAE_TV, isPermanent, nbaeMembers } from './nbaeurope';
 import { makeName, pickNationality } from './names';
@@ -23,7 +24,7 @@ import { GLEAGUE, NBA, NCAA, NCAA_MSG, isNcaaClub } from './leagues';
 import { outlookOf } from './outlook';
 import { freeAgencyRound, poachRound } from './freeagency';
 import { type PromiseTerms, makePromise, trustsPromises } from './promises';
-import { renewLimits, clubComp, clubDecision, currentNeed, currentSellerWants, defaultClause, patience, playerDecision, playerStepDown, preferredYears, requiredSalary, windowState } from './transfers';
+import { renewLimits, clubComp, clubDecision, currentNeed, currentSellerWants, defaultClause, patience, playerDecision, playerStepDown, preferredYears, requiredSalary, windowState, given, haggleOn } from './transfers';
 
 export const ROSTER_MAX = 16;
 export const ROSTER_MIN = 10;
@@ -520,19 +521,55 @@ export function moveCash(db: Db, clubId: number, amount: number): MarketResult {
   return { ok: true, message: amount > 0 ? `Pasas ${eur(amount)} de la caja a salarios para esta temporada.` : `Devuelves ${eur(-amount)} a la caja.` };
 }
 
-/** Rescindir: se paga la mitad de lo que queda de contrato y el jugador queda libre. */
+/**
+ * v0.37: salida pactada (buyout). Quien quiere irse perdona parte de lo que le queda: si ha pedido salir, pide el 50 % de lo
+ * que costaría rescindir; muy descontento (moral < 35), el 65 %; en la lista de transferibles, el 75 %; descontento
+ * (moral < 45), el 80 %. Si en el mercado le pagarían casi lo mismo, un 10 % menos. Quien está a gusto no perdona nada.
+ */
+export interface Buyout { full: number; ask: number; why: string | null }
+export function buyoutInfo(db: Db, playerId: number): Buyout {
+  const full = releaseCost(db, playerId);
+  const p = db.rows<{ w: number; l: number; m: number }>('SELECT wants_out AS w, listed AS l, morale AS m FROM player WHERE id = ?', [playerId])[0];
+  if (!p || !full) return { full, ask: full, why: null };
+  const [f, why] = p.w ? [0.5, 'quiere irse'] : p.m < 35 ? [0.65, 'está muy descontento'] : p.l ? [0.75, 'está en la lista de transferibles'] : p.m < 45 ? [0.8, 'está descontento'] : [1, null];
+  if (!why) return { full, ask: full, why: null };
+  const e = econOf(db, playerId);
+  const market = e.salary && e.ask >= 0.85 * e.salary ? 0.9 : 1;
+  return { full, ask: Math.max(5_000, round(full * (f as number) * market * (1 - given(db, playerId, BUYOUT_PARTY)), 5_000)), why: why as string };
+}
+const BUYOUT_PARTY = -999_999; // la negociación de la salida va aparte de la del contrato
+/** Proponerle una cantidad por irse. Si no le llega pero está cerca, baja algo (dos veces como mucho); si le ofende, no habla más. */
+export function agreeBuyout(db: Db, playerId: number, amount: number): MarketResult {
+  const e = econOf(db, playerId);
+  if (e.club_id === null || e.club_id !== e.userClub) return { ok: false, message: 'No es jugador tuyo.' };
+  if (loaned(db, playerId)) return { ...LOAN_MSG };
+  const b = buyoutInfo(db, playerId);
+  if (!b.why) return { ok: false, message: `${e.name} está a gusto: solo se va si le pagas la rescisión entera (${eur(b.full)}).`, counter: b.full };
+  amount = Math.max(0, Math.round(amount / 5_000) * 5_000);
+  const mood = patience(db, playerId, BUYOUT_PARTY);
+  if (mood <= 0 && amount < b.ask) return { ok: false, message: `${e.name} ya no negocia más: ${eur(b.ask)} o nada.`, counter: b.ask };
+  if (amount < b.ask) {
+    const short = (b.ask - amount) / b.ask;
+    haggleOn(db, playerId, BUYOUT_PARTY, short, 0.12);
+    const now = buyoutInfo(db, playerId).ask;
+    return { ok: false, counter: now, message: short > 0.3 ? `${e.name} se ofende: por menos de ${eur(now)} no se va.` : `${e.name} no acepta, pero se iría por ${eur(now)}.` };
+  }
+  return releasePlayer(db, playerId, Math.min(amount, b.full));
+}
+
+/** Rescindir: se paga la mitad de lo que queda de contrato y el jugador queda libre (o lo pactado, en `agreed`). */
 export function releaseCost(db: Db, playerId: number): number {
   const e = econOf(db, playerId);
   return e.salary ? round(0.5 * e.salary * Math.max(1, e.yearsLeft + 1), 5_000) : 0;
 }
-export function releasePlayer(db: Db, playerId: number): MarketResult {
+export function releasePlayer(db: Db, playerId: number, agreed?: number): MarketResult {
   if (loaned(db, playerId)) return { ...LOAN_MSG };
   const e = econOf(db, playerId);
   if (e.club_id === null) return { ok: false, message: 'No tiene contrato.' };
   if (rosterSize(db, e.club_id) <= ROSTER_MIN) return { ok: false, message: `No puedes quedarte con menos de ${ROSTER_MIN} jugadores.` };
   const cupoOut = cupoAllowsOut(db, e.club_id, e.nationality);
   if (cupoOut) return { ok: false, message: cupoOut };
-  const cost = releaseCost(db, playerId);
+  const cost = agreed ?? releaseCost(db, playerId);
   const from = e.club_id;
   transaction(db, () => {
     fansOnMove(db, playerId, from, null);
@@ -546,7 +583,7 @@ export function releasePlayer(db: Db, playerId: number): MarketResult {
     addNews(db, 'rescision', `${clubName(db, from)} rescinde el contrato de ${e.name} (indemnización: ${eur(cost)}).`, from, playerId);
     bumpRevision(db);
   });
-  return { ok: true, message: `Contrato rescindido. Indemnización pagada: ${eur(cost)}.` };
+  return { ok: true, message: agreed === undefined ? `Contrato rescindido. Indemnización pagada: ${eur(cost)}.` : `Salida pactada: ${e.name} se va libre por ${eur(cost)}.` };
 }
 
 /** Renovar: solo en el último año de contrato. Si está descontento, pide más. */
@@ -592,17 +629,22 @@ export function retiringNow(db: Db, playerId: number): boolean {
 
 export function preInfo(db: Db, playerId: number) {
   const e = econOf(db, playerId);
-  if (!e.userClub || e.club_id === null || e.club_id === e.userClub || e.retired || e.youth) return null;
+  if (!e.userClub || e.club_id === null || e.retired || e.youth) return null;
+  // v0.37: a un cedido en tu club que acaba contrato también se le puede fichar para la temporada que viene.
+  const lo = db.rows<{ owner_id: number; club_id: number }>('SELECT owner_id, club_id FROM loan WHERE player_id = ?', [playerId])[0];
+  const guest = !!lo && lo.club_id === e.userClub && lo.owner_id !== e.userClub;
+  if (e.club_id === e.userClub && !guest) return null;
   const ncaa = isNcaaClub(db, e.club_id);
   if (!ncaa && (e.until === null || e.until > e.season)) return null;
-  if (db.rows('SELECT 1 FROM loan WHERE player_id = ?', [playerId]).length) return null;
+  if (lo && !guest) return null;
   if (retiringNow(db, playerId)) return { ok: false, label: 'Se retira', detail: 'Ha anunciado que se retira al final de la temporada.', ask: 0, years: 1, ncaa: false, now: false, mine: false };
   const has = db.rows<{ club_id: number }>('SELECT club_id FROM precontract WHERE player_id = ?', [playerId])[0]?.club_id ?? null;
   const o = outlookOf(db, playerId, e.userClub, e.season);
   const years = preferredYears(e.econ.age + 1);
   const ask = o.ok ? requiredSalary(db, playerId, e.userClub, years, null, false, null, o.kind === 'europa' ? undefined : o.factor) : 0;
+  const bond = bondNow(db, playerId, e.userClub, e.season, false);
   return {
-    ok: o.ok && has === null, label: o.label, detail: has === null ? o.detail : has === e.userClub ? 'Ya tienes un acuerdo con él para la temporada que viene.' : 'Ya tiene un acuerdo con otro club para la temporada que viene.',
+    ok: o.ok && has === null, label: bond ? bond.label : o.label, detail: has === null ? (bond ? `Ha jugado ${Math.round(bond.mpg)} minutos por partido contigo${bond.h >= 0.3 ? ': pide menos por seguir' : ''}.` : o.detail) : has === e.userClub ? 'Ya tienes un acuerdo con él para la temporada que viene.' : 'Ya tiene un acuerdo con otro club para la temporada que viene.',
     ask, years, ncaa, now: ncaa && e.phase === 'regular' && e.day === 0, mine: has === e.userClub,
   };
 }
@@ -611,7 +653,8 @@ export function marketInfo(db: Db, playerId: number) {
   const e = econOf(db, playerId);
   return {
     club_id: e.club_id, youth: e.youth, hs: e.retired === 2, nationality: e.nationality, salary: e.salary, until: e.until, ask: e.ask, value: e.value, yearsLeft: e.yearsLeft,
-    releaseCost: e.club_id ? releaseCost(db, playerId) : 0, morale: e.econ.morale, injury_games: e.injury_games,
+    releaseCost: e.club_id ? releaseCost(db, playerId) : 0, buyout: e.club_id && e.club_id === e.userClub ? buyoutInfo(db, playerId) : null,
+    listed: Number(db.rows<{ l: number }>('SELECT listed AS l FROM player WHERE id = ?', [playerId])[0]?.l ?? 0) > 0, morale: e.econ.morale, injury_games: e.injury_games,
     canRenew: e.club_id !== null && !retiringNow(db, playerId), marketOpen: blockedWindow(e.phase) === null, phase: e.phase,
     window: windowState(db),
     loan: db.rows<{ owner_id: number; club_id: number; owner: string; club: string; share: number; option_fee: number | null }>(
@@ -923,6 +966,25 @@ export function offseason(db: Db, oldSeason: number, newSeason: number, userClub
       renew = econ.ovr >= median && (econ.age <= 33 || econ.ovr >= median + 5) && committed + ask <= cap && same < 3;
       if (renew) db.exec('UPDATE contract SET salary = ?, until = ? WHERE player_id = ?', [ask, newSeason + (better < 3 && econ.age <= 31 ? rng.int(1, 3) : rng.int(0, 2)), c.player_id]);
     }
+    // v0.37: si ha estado cedido y a gusto, y ese club le quiere (entre sus 10 mejores) y le puede pagar, se queda allí.
+    const host = hostOf(db, c.player_id, oldSeason);
+    if (host && host.club !== userClub && host.club !== c.club_id && host.h >= 0.3 && (!renew || rng.chance(0.25 + 0.5 * host.h))) {
+      const hc = db.rows<{ name: string; budget: number }>('SELECT name, budget FROM club WHERE id = ?', [host.club])[0];
+      const above = db.rows<{ n: number }>('SELECT COUNT(*) AS n FROM player x JOIN player_attributes a ON a.player_id = x.id AND a.season = ? WHERE x.club_id = ? AND x.retired = 0 AND a.ovr > ?', [newSeason, host.club, econ.ovr])[0]!.n;
+      const committed = Number(db.rows<{ s: number | null }>('SELECT SUM(salary) AS s FROM contract WHERE club_id = ? AND until >= ?', [host.club, newSeason])[0]!.s ?? 0);
+      const pay = round(askSalary(econ) * bondSalaryF(host), 5_000);
+      if (hc && above < 10 && committed + pay <= hc.budget && rosterSize(db, host.club) < ROSTER_MAX && !cupoAllowsIn(db, host.club, db.rows<{ n: string }>('SELECT nationality AS n FROM player WHERE id = ?', [c.player_id])[0]!.n)) {
+        const until = newSeason + rng.int(1, 2);
+        db.exec('DELETE FROM lineup WHERE player_id = ?', [c.player_id]);
+        db.exec('UPDATE player SET club_id = ?, number = NULL WHERE id = ?', [host.club, c.player_id]);
+        const nums = new Set(db.rows<{ number: number }>('SELECT number FROM player WHERE club_id = ? AND number IS NOT NULL', [host.club]).map((x) => x.number));
+        db.exec('UPDATE player SET number = ? WHERE id = ?', [freeNumber(rng, nums), c.player_id]);
+        db.exec('INSERT OR REPLACE INTO contract (player_id, club_id, salary, until) VALUES (?,?,?,?)', [c.player_id, host.club, pay, until]);
+        db.exec('INSERT INTO transfer (season, day, player_id, from_club, to_club, fee, salary, until, kind) VALUES (?,?,?,?,?,?,?,?,?)', [newSeason, 0, c.player_id, c.club_id, host.club, 0, pay, until, 'libre']);
+        if (c.club_id === userClub) events.push(`${p.name} acaba contrato contigo y se queda en ${hc.name}, donde estaba cedido y a gusto.`);
+        continue;
+      }
+    }
     if (!renew) {
       db.exec('DELETE FROM contract WHERE player_id = ?', [c.player_id]);
       db.exec('DELETE FROM lineup WHERE player_id = ?', [c.player_id]);
@@ -997,7 +1059,8 @@ export function signPrecontract(db: Db, clubId: number, playerId: number, salary
   const e = econOf(db, playerId);
   if (e.retired || e.youth) return { ok: false, message: 'No se puede.' };
   if (e.club_id === null) return { ok: false, message: 'Es agente libre: fíchalo directamente.' };
-  if (e.club_id === clubId) return { ok: false, message: 'Ya es tu jugador: renuévale.' };
+  const guest = e.club_id === clubId && db.rows('SELECT 1 FROM loan WHERE player_id = ? AND club_id = ? AND owner_id <> ?', [playerId, clubId, clubId]).length > 0;
+  if (e.club_id === clubId && !guest) return { ok: false, message: 'Ya es tu jugador: renuévale.' };
   const ncaa = isNcaaClub(db, e.club_id);
   if (!ncaa && (e.until === null || e.until > e.season)) return { ok: false, message: `${e.name} tiene contrato más allá de esta temporada.` };
   if (retiringNow(db, playerId)) return { ok: false, message: `${e.name} ha anunciado que se retira al final de la temporada.` };

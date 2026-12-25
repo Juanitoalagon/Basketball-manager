@@ -737,6 +737,7 @@ const ops: Record<string, (a: any) => unknown> = {
   restoreClubName: ({ clubId }: { clubId: number }) => transaction(db, () => { const n = ORG.restoreClubName(db, clubId); bumpRevision(db); return n; }),
   sell: ({ id, toClub }: { id: number; toClub: number }) => M.sellPlayer(db, id, toClub),
   release: ({ id }: { id: number }) => M.releasePlayer(db, id),
+  buyout: ({ id, amount }: { id: number; amount: number }) => M.agreeBuyout(db, id, amount),
   renew: ({ id, salary, years, clause, promise, extras }: { id: number; salary: number; years: number; clause?: number | null; promise?: PromiseTerms | null; extras?: TR.Extras | null }) => deal(id, extras, () => M.renewPlayer(db, id, salary, years, clause ?? null, promise ?? null)),
   scoutRival: ({ gameId }: { gameId: number }) => SC.scoutRival(db, gameId),
   applyAdvice: ({ clubId, advice }: { clubId?: number; advice: SC.Advice }) => SC.applyAdvice(db, clubId ?? getUniverse(db)!.user_club_id!, advice),

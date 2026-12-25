@@ -4,6 +4,7 @@
  *
  * Todo es determinista a partir de la semilla del universo y del día.
  */
+import { awaySalaryF, bondNow, bondSalaryF, bondStepF, hostOf } from './bond';
 import { traitSalaryF } from './personality';
 import { leagueRoundPlayed } from './calendar';
 import { Rng, mixSeed } from './rng';
@@ -98,7 +99,10 @@ export function mpgThisSeason(db: Db, playerId: number): number | null {
 /** Lo que pide de más por bajar de categoría para ir a un club (1 = nada). */
 export function playerStepDown(db: Db, playerId: number, clubId: number, promise: PromiseTerms | null = null): number {
   const e = econOf(db, playerId);
-  if (e.club_id === clubId) return 1;
+  // v0.37: si está (o ha estado) cedido en ese club y a gusto, bajar de nivel le importa menos.
+  const bond = bondNow(db, playerId, clubId, e.season, e.club_id === null);
+  if (e.club_id === clubId && !bond) return 1;
+  if (bond) return bondStepF(bond, stepDownFactor(null, clubLevel(db, clubId) ?? 60, e.econ.ovr, null, promise?.kind ?? null));
   if (e.club_id !== null && (clubComp(db, e.club_id) === NBA || isNcaaClub(db, e.club_id))) return 1;
   const f = stepDownFactor(clubLevel(db, e.club_id), clubLevel(db, clubId) ?? 60, e.econ.ovr, mpgThisSeason(db, playerId), promise?.kind ?? null);
   // v0.28: quien ha pedido el traspaso quiere irse: bajar de nivel le importa la mitad.
@@ -130,9 +134,21 @@ function haggle(m: Mood, short: number, maxGive: number) {
   m.mood = Math.max(0, m.mood - (short > 0.3 ? 40 : short > 0.12 ? 22 : 14));
   if (short <= 0.3) m.give = Math.min(maxGive, m.give + 0.35 * short + 0.02);
 }
+/** v0.37: el mismo regateo, para la salida pactada. */
+export function haggleOn(db: Db, playerId: number, party: number, short: number, maxGive: number): void {
+  const m = moodKey(db, playerId, party);
+  haggle(m, short, maxGive);
+  setMood(db, playerId, party, m);
+}
 /** Paciencia del jugador (party = club que negocia) o del club vendedor (party = −club que compra). */
 export function patience(db: Db, playerId: number, party: number): number {
   return moodKey(db, playerId, party).mood;
+}
+
+/** Cómo le va al jugador cedido en otro club (null si no está cedido o es el mismo club). */
+function hostBond(db: Db, playerId: number, owner: number, season: number) {
+  const b = hostOf(db, playerId, season);
+  return b && b.club !== owner ? b : null;
 }
 
 export interface Terms { salary: number; years: number; clause: number | null; promise?: PromiseTerms | null; /** v0.14: multiplicador propio (precontratos NBA/NCAA, ver outlook.ts) en lugar del de la NBA. */ factor?: number }
@@ -163,7 +179,9 @@ export function requiredSalary(db: Db, playerId: number, clubId: number, years: 
   const tieF = tieSalaryF(tie);
   // v0.20: carácter (leal pide menos al renovar; mercenario, más siempre).
   const traitF = traitSalaryF(e.traits, renewal);
-  return round((ask * moodF * clauseF * nbaF * promiseF * stepF * tieF * traitF) / (att * fit), 5_000);
+  // v0.37: un cedido a gusto pide menos por quedarse en el club donde juega, y algo más por volver con el dueño.
+  const bondF = renewal ? awaySalaryF(hostBond(db, playerId, clubId, e.season)) : bondSalaryF(bondNow(db, playerId, clubId, e.season, e.club_id === null));
+  return round((bondF * ask * moodF * clauseF * nbaF * promiseF * stepF * tieF * traitF) / (att * fit), 5_000);
 }
 
 /**

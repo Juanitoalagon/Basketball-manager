@@ -126,26 +126,57 @@ const OVR_ALT: Record<Pos, Partial<Record<RoleKey, Partial<Record<AttrKey, numbe
   },
 };
 type Formula = { role: RoleKey; keys: AttrKey[]; w: number[]; prof: number[]; sum: number };
-const formula = (pos: Pos, role: RoleKey, w: Partial<Record<AttrKey, number>>): Formula => {
+const formula = (pos: Pos, role: RoleKey, w: Partial<Record<AttrKey, number>>, like: Pos = pos): Formula => {
   const keys = ATTR_KEYS.filter((k) => w[k]);
-  return { role, keys, w: keys.map((k) => w[k]!), prof: keys.map((k) => PROFILE[pos][k] ?? 0), sum: keys.reduce((a, k) => a + w[k]!, 0) };
+  return { role, keys, w: keys.map((k) => w[k]!), prof: keys.map((k) => PROFILE[like][k] ?? 0), sum: keys.reduce((a, k) => a + w[k]!, 0) };
 };
-const FORMULAS = Object.fromEntries(POSITIONS.map((pos) => [pos, [formula(pos, 'manual', OVR_W[pos]), ...Object.entries(OVR_ALT[pos]).map(([r, w]) => formula(pos, r as RoleKey, w!))]])) as Record<Pos, Formula[]>;
+// v0.37: el ala-pívot de «Juego interior» se mide con el perfil de un pívot (si no, casi todo pívot valía más de cuatro).
+const FORMULAS = Object.fromEntries(POSITIONS.map((pos) => [pos, [formula(pos, 'manual', OVR_W[pos]), ...Object.entries(OVR_ALT[pos]).map(([r, w]) => formula(pos, r as RoleKey, w!, r === 'interior' ? 'C' : pos))]])) as Record<Pos, Formula[]>;
 function scoreOf(a: Attrs, f: Formula): number {
   let s = 0;
   for (let i = 0; i < f.keys.length; i++) s += f.w[i]! * (expand(a[f.keys[i]!]) - f.prof[i]!);
   return s / f.sum;
 }
-/** La fórmula que mejor le va (la que da su media) y lo que saca con ella, sin contar la altura. */
-export function bestRole(a: Attrs, pos: Pos): { role: RoleKey; score: number; weights: Partial<Record<AttrKey, number>> } {
-  let best = 0;
-  let score = -Infinity;
-  FORMULAS[pos].forEach((f, i) => { const v = scoreOf(a, f) - (i ? ALT_COST : 0); if (v > score) { score = v; best = i; } });
-  const f = FORMULAS[pos][best]!;
-  return { role: f.role, score, weights: Object.fromEntries(f.keys.map((k, i) => [k, f.w[i]!])) };
-}
-
 export const HEIGHT_MEAN: Record<Pos, number> = { PG: 188, SG: 195, SF: 201, PF: 206, C: 211 };
+/**
+ * v0.37: lo que suma o resta la altura en un puesto (la misma regla para todos, sea o no su puesto). Por debajo de lo normal,
+ * −0,35 por cm (y el doble desde 3 cm en los otros papeles de alero, ala-pívot y pívot: un base de 1,85 no es un alero de
+ * defensa y triple). Por encima: de pívot suma siempre; de ala-pívot, hasta 3 cm y después resta; en los demás, hasta 6 cm y
+ * desde 8 resta (los que organizan el juego, hasta 14 y desde 20: Magic Johnson, Dončić, Simmons).
+ */
+function heightTerm(pos: Pos, h: number, role: RoleKey): number {
+  const dh = h - HEIGHT_MEAN[pos];
+  if (dh <= 0) return dh * 0.35 - (role !== 'manual' && (pos === 'SF' || pos === 'PF' || pos === 'C') ? 0.35 * Math.max(0, -dh - 3) : 0);
+  if (pos === 'C') return dh * 0.35;
+  if (pos === 'PF') return dh <= 3 ? dh * 0.35 : 1.05 - 0.8 * (dh - 3);
+  const maker = role === 'generador' || role === 'director';
+  return Math.min(dh, maker ? 14 : 6) * 0.35 - (maker ? 0.5 * Math.max(0, dh - 20) : 0.6 * Math.max(0, dh - 8));
+}
+const manualAt = (a: Attrs, pos: Pos, h: number): number => scoreOf(a, FORMULAS[pos][0]!) + heightTerm(pos, h, 'manual');
+/** Hasta cuántos puntos por debajo de su mejor puesto (de manual) cuentan del todo los otros papeles, y desde cuántos nada. */
+const ROLE_FULL = 5;
+const ROLE_NONE = 12;
+function rate(a: Attrs, pos: Pos, h: number): { v: number; f: Formula } {
+  const man = manualAt(a, pos, h);
+  let alt = -Infinity;
+  let f = FORMULAS[pos][0]!;
+  for (let i = 1; i < FORMULAS[pos].length; i++) {
+    const x = FORMULAS[pos][i]!;
+    const v = scoreOf(a, x) - ALT_COST + heightTerm(pos, h, x.role);
+    if (v > alt) { alt = v; if (v > man) f = x; }
+  }
+  if (alt <= man) return { v: man, f };
+  // Los otros papeles solo cuentan donde de verdad puede jugar: un pívot que reparte no es por eso un base.
+  let top = man;
+  for (const q of POSITIONS) if (q !== pos) top = Math.max(top, manualAt(a, q, h));
+  const k = Math.max(0, Math.min(1, (ROLE_NONE - (top - man)) / (ROLE_NONE - ROLE_FULL)));
+  return k > 0 ? { v: man + (alt - man) * k, f } : { v: man, f: FORMULAS[pos][0]! };
+}
+/** La fórmula que mejor le va en un puesto (la que da su media) y lo que saca con ella. */
+export function bestRole(a: Attrs, pos: Pos, heightCm: number = HEIGHT_MEAN[pos]): { role: RoleKey; score: number; weights: Partial<Record<AttrKey, number>> } {
+  const { v, f } = rate(a, pos, heightCm);
+  return { role: f.role, score: v, weights: Object.fromEntries(f.keys.map((k, i) => [k, f.w[i]!])) };
+}
 
 const clamp = (x: number, lo = 1, hi = 99) => Math.max(lo, Math.min(hi, Math.round(x)));
 function gauss(rng: Rng): number {
@@ -175,24 +206,15 @@ export function overallFit(a: Attrs, pos: Pos, heightCm: number): number {
 }
 
 /** v0.35: la media con la fórmula de siempre de su puesto (sin los otros papeles). */
-export const overallManual = (a: Attrs, pos: Pos, heightCm: number): number => clamp(scoreOf(a, FORMULAS[pos][0]!) + (heightCm - HEIGHT_MEAN[pos]) * 0.35);
+export const overallManual = (a: Attrs, pos: Pos, heightCm: number): number => clamp(manualAt(a, pos, heightCm));
 
 /**
- * v0.18: la media en cada puesto sale solo de los atributos (no de los puestos que le pongas). Ala-pívot pide más
- * tiro exterior, defensa exterior y movilidad; ser mucho más alto que lo normal del puesto no suma (salvo de pívot);
- * pívot +2 para que los pívots no salgan mejores de ala-pívot que en su puesto.
+ * v0.37: la media en cada puesto es fija: sale solo de los atributos y la altura, y no cambia al ponerle otro puesto
+ * principal o secundario. Es la de manual de ese puesto o, si puede jugar ahí, la de otro papel (generador alto, juego
+ * interior…). En la 0.35 y la 0.36 los otros papeles solo contaban en su puesto principal: al cambiárselo, cambiaba todo.
  */
-export function overall(a: Attrs, pos: Pos, heightCm: number, natural = true, roles = true): number {
-  let best = -Infinity;
-  // v0.35: las otras formas de jugar solo cuentan en su propio puesto (`roles`): si no, casi todo pívot valía más de ala-pívot.
-  const fs = roles ? FORMULAS[pos] : FORMULAS[pos].slice(0, 1);
-  for (let i = 0; i < fs.length; i++) best = Math.max(best, scoreOf(a, fs[i]!) - (i ? ALT_COST : 0));
-  // v0.19: en un puesto que no es el suyo (salvo de pívot), ser más alto que lo normal ayuda hasta 4 cm (+1,4); de 4 a
-  // 7 cm, igual; desde 7 cm resta 0,5 por cm (un alero de 2,02 no es un base, ni un pívot de 2,20 un alero). En su
-  // puesto, como antes. De ala-pívot, desde 3 cm resta 0,8 por cm.
-  const dh = heightCm - HEIGHT_MEAN[pos];
-  const heightBonus = pos === 'C' || dh <= 0 ? dh * 0.35 : pos === 'PF' ? (dh <= 3 ? dh * 0.35 : 1.05 - 0.8 * (dh - 3)) : natural ? dh * 0.35 : Math.min(dh, 4) * 0.35 - (dh > 7 ? 0.5 * (dh - 7) : 0);
-  return clamp(best + heightBonus);
+export function overall(a: Attrs, pos: Pos, heightCm: number): number {
+  return clamp(rate(a, pos, heightCm).v);
 }
 
 /**
@@ -207,13 +229,9 @@ export function naturalPenalty(p: { pos1: Pos; pos2: Pos | null }, slot: Pos): n
   return d === 1 ? 12 : d === 2 ? 24 : 36;
 }
 
-/** v0.18: la media en un puesto es la de sus atributos en ese puesto (ponerle un puesto secundario no la cambia). */
-/** v0.19: la que usan el motor y la rotación para elegir (como en 0.18: la altura suma igual en cualquier puesto). */
-export function overallSel(a: Attrs, p: { pos1: Pos; height_cm: number }, slot: Pos): number {
-  return overall(a, slot, p.height_cm, true, slot === p.pos1);
-}
-export function overallAt(a: Attrs, p: { pos1: Pos; pos2: Pos | null; height_cm: number }, slot: Pos): number {
-  return overall(a, slot, p.height_cm, slot === p.pos1, slot === p.pos1);
+/** La media de un jugador en un puesto (la misma que usan el motor, la rotación y las pantallas). */
+export function overallAt(a: Attrs, p: { height_cm: number }, slot: Pos): number {
+  return overall(a, slot, p.height_cm);
 }
 
 export interface NewPlayer {
@@ -385,7 +403,7 @@ export function capToPotential(prev: Attrs, next: Attrs, pos: Pos, height: numbe
 export function nudgeOverall(a: Attrs, pos: Pos, height: number, dir: 1 | -1, first: readonly AttrKey[] = []): Attrs {
   const start = overall(a, pos, height);
   // v0.35: primero lo que de verdad ha hecho mejor o peor (`first`); si no basta, lo que más pesa en su puesto.
-  const w = Object.entries(bestRole(a, pos).weights).sort((x, y) => (y[1] ?? 0) - (x[1] ?? 0)).map(([k]) => k as AttrKey);
+  const w = Object.entries(bestRole(a, pos, height).weights).sort((x, y) => (y[1] ?? 0) - (x[1] ?? 0)).map(([k]) => k as AttrKey);
   const keys = first.length ? [...first, ...first, ...first, ...w.filter((k) => !first.includes(k))] : w;
   const out = { ...a };
   for (let step = 0; step < 40; step++) {

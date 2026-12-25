@@ -10,6 +10,7 @@ import { leagueRoundPlayed } from './calendar';
 import { eur, moneyPlan, wageGap } from './market';
 import { ncaaOffers, YOUTH_LEAVE_AGE } from './academy';
 import { euroChoiceInfo } from './europe';
+import { bondOf } from './bond';
 
 export interface PendingItem { key: string; icon: string; text: string; when: string; urgent: boolean; go: { type: 'player'; id: number } | { type: 'tab'; tab: string } }
 
@@ -33,6 +34,11 @@ export function pending(db: Db, clubId: number): PendingItem[] {
   if (exp.length) out.push({ key: 'ct', icon: '📝', text: `${exp.length} ${exp.length === 1 ? 'contrato acaba' : 'contratos acaban'} esta temporada: ${exp.slice(0, 3).map((x) => x.name.split(' ').slice(-1)[0]).join(', ')}${exp.length > 3 ? '…' : ''}`, when: 'renueva o se irán en verano', urgent: u.phase === 'fin' || u.phase === 'playoffs', go: { type: 'tab', tab: 'squad' } });
   for (const p of db.rows<{ id: number; name: string; wants_out: number; morale: number }>('SELECT id, name, wants_out, morale FROM player WHERE club_id = ? AND retired = 0 AND (wants_out = 1 OR morale < 35) ORDER BY morale', [clubId])) {
     out.push({ key: `mo${p.id}`, icon: p.wants_out ? '😠' : '😟', text: p.wants_out ? `${p.name} ha pedido salir` : `${p.name} está muy descontento (moral ${p.morale})`, when: 'habla con él en su ficha', urgent: !!p.wants_out, go: { type: 'player', id: p.id } });
+  }
+  // v0.37: cedidos en tu club que acaban contrato y están a gusto: se les puede fichar ya para la temporada que viene.
+  for (const p of db.rows<{ id: number; name: string }>('SELECT p.id, p.name FROM loan l JOIN player p ON p.id = l.player_id JOIN contract k ON k.player_id = p.id WHERE l.club_id = ? AND l.owner_id <> ? AND k.until <= ? AND p.id NOT IN (SELECT player_id FROM precontract)', [clubId, clubId, s])) {
+    const b = bondOf(db, p.id, clubId, s);
+    if (b && b.h >= 0.3) out.push({ key: `ln${p.id}`, icon: '↔', text: `${p.name} (cedido) acaba contrato y ${b.h >= 0.6 ? 'quiere quedarse' : 'se quedaría'}`, when: 'fíchalo en su ficha para el año que viene', urgent: u.phase === 'fin', go: { type: 'player', id: p.id } });
   }
   // v0.33: dinero para sueldos, esta temporada y la que viene.
   const gap = wageGap(db, clubId);

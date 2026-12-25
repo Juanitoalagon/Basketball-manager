@@ -12,7 +12,7 @@ import { STYLE_ATTRS, type StyleKey } from './style';
 import { NCAA_MSG, isNcaaClub } from './leagues';
 import { reviewPromises, trackUnhappiness, trackUnhappinessAI } from './promises';
 import { chemistryTraits, moraleDelta } from './personality';
-import { addSkill, ATTRS, ATTR_KEYS, type AttrKey, type Attrs, POSITIONS, type Pos, overall, overallSel } from './attributes';
+import { addSkill, ATTRS, ATTR_KEYS, type AttrKey, type Attrs, POSITIONS, type Pos, overall, overallAt } from './attributes';
 import { type ArchetypeKey, archetypeKeys } from './archetype';
 import { bestDefense, rotationMen } from './gameplan';
 import { DEFAULT_TACTICS, DEF_SYS, OFF_SYS, type DefSystem, type EnginePlayer, type EngineTeam, type OffSystem, type Pace, type Tactics, defFits, isOffAuto, offFits, ratings } from './engine';
@@ -175,7 +175,7 @@ export function updateChemistry(db: Db, season: number) {
 function bestFive(ps: EnginePlayer[]): EnginePlayer[] {
   const out: EnginePlayer[] = [];
   for (const pos of POSITIONS) {
-    const b = ps.filter((p) => !out.includes(p)).sort((a, c) => overallSel(c.attrs, c, pos) - overallSel(a.attrs, a, pos))[0];
+    const b = ps.filter((p) => !out.includes(p)).sort((a, c) => overallAt(c.attrs, c, pos) - overallAt(a.attrs, a, pos))[0];
     if (b) out.push(b);
   }
   return out;

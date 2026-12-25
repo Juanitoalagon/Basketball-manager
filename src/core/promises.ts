@@ -113,7 +113,9 @@ export function handleRequest(db: Db, playerId: number, action: 'vender' | 'prom
     let r: MarketResult;
     if (action === 'vender') {
       db.exec('UPDATE player SET listed = 1 WHERE id = ?', [playerId]);
-      r = { ok: true, message: `${p.name} está en la lista de transferibles: le llegarán más ofertas (y algo más baratas).` };
+      // v0.37: también se puede poner en venta a quien no lo ha pedido; no le hace gracia.
+      if (!p.wants_out) db.exec('UPDATE player SET morale = MAX(0, morale - 6), mood_note = ? WHERE id = ?', ['No le gusta que lo hayas puesto en venta', playerId]);
+      r = { ok: true, message: `${p.name} está en la lista de transferibles: le llegarán más ofertas (algo más baratas) y pactar su salida cuesta menos.${p.wants_out ? '' : ' No le ha gustado (−6 de moral).'}` };
     } else if (action === 'quitar') {
       db.exec('UPDATE player SET listed = 0 WHERE id = ?', [playerId]);
       r = { ok: true, message: `${p.name} sale de la lista de transferibles.` };

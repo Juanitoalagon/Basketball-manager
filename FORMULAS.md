@@ -1184,3 +1184,52 @@ Los llevan el entrenador rival y tu ayudante (si está activo y no has dado tú 
 - Un fichaje vale lo que sube ese número, más lo que encaje con el juego del entrenador. Se mira entre los 40 mejores que puede pagar.
 - No se renueva a otro del mismo puesto si ya hay tres iguales o mejores con contrato.
 - Dos clubes de la IA de la misma liga pueden cambiar jugadores de media parecida (3 puntos o menos) si a los dos les viene bien.
+
+## Versión 0.37
+
+### Medias fijas por puesto (attributes.ts)
+
+- La media en un puesto sale solo de los atributos y de la altura: no depende del puesto principal ni del secundario. En la 0.35 y la 0.36 los otros papeles (generador alto, juego interior…) y una parte de la altura solo contaban en el puesto principal, y al cambiarlo se movían todas.
+- `media(puesto) = manual + (otro papel − manual) · k`, si el otro papel (con sus 3 puntos de coste) sale mejor. `k` = 1 si en la fórmula de manual ese puesto está a 5 puntos o menos de su mejor puesto, y baja hasta 0 a los 12: así un pívot que reparte no sale por eso de base.
+- Altura, igual para todos: por debajo de lo normal del puesto, −0,35 por cm (el doble desde 3 cm en los otros papeles de alero, ala-pívot y pívot). Por encima: pívot, +0,35 por cm siempre; ala-pívot, hasta 3 cm y después −0,8 por cm; los demás, hasta 6 cm y desde 8 −0,6 por cm (los que organizan el juego, hasta 14 y desde 20).
+- El papel «Juego interior» de ala-pívot se mide con el perfil de un pívot (si no, casi todo pívot valía más de cuatro).
+- En una partida ya empezada nadie cambia de media en su puesto: se le ajustan los atributos lo justo (una vez, `keepRatingsV037`).
+
+### Jugadas: decide el que está cerca (engine.ts, spots.ts)
+
+- Los cinco que atacan tienen sitio (`placeFive`): el del balón arriba (o en el poste), el que bloquea en el poste alto, los que no tiran (menos de 50 de triple) junto al aro (uno; ninguno con cinco abiertos y hasta dos con dos grandes) y los demás en esquinas y alas, los mejores tiradores primero en las esquinas.
+- Cuando alguien entra, le toca decidir a uno de los defensores que tiene cerca: peso = cercanía (junto al aro 1,5-1,8; esquina contraria 1,3; ala de ese lado 1,1; esquina de ese lado 0,7; cabecera 0,5) · exp((protección del aro + ayuda − 130) / 60) · exp((62 − triple del que deja) / 30).
+- Ayuda o se queda: logit = base de la acción + 0,9 · ventaja del que entra + (ayuda − 62) / 30 + (62 − triple del que deja) / 24 + órdenes de la defensa. Si no ayuda, el que entra acaba solo contra el suyo; si ayuda, el suyo se queda solo.
+- Rotación y pase de más: tapa uno que no esté ya fuera de sitio y el pase va mejor al de al lado (`passNear`).
+- El que recibe solo puede atacar al que llega tarde (0,36 + (66 − triple) / 60 + (entrada − 68) / 90, entre 0,02 y 0,6, con 56 o más de encaje de penetrar) y se repite la pregunta con los que tenga cerca: hasta dos veces más si queda tiempo de posesión.
+- Porcentaje que se enseña: para el que se queda solo, lo que mete ese jugador de tres con ese hueco; en el tiro final, la probabilidad con la que se sortea (sin contar faltas ni tapones).
+- El relato guarda además los sitios y las parejas (códigos 40-42, plays.ts `META`); `playframes.ts` lo convierte en viñetas para la pista.
+
+### «Mi jugador»: decidir en la pista (mycourt.ts)
+
+- Bloqueo y continuación, uno contra uno, triple en la esquina y última jugada van en dos pasos. Primero eliges lado (o tirar): a cada lado se ve quién puede ayudar, con su porcentaje, y a quién dejaría solo. Por tu mano buena entras mejor (±0,16 de logit).
+- Quién ayuda: los mismos pesos que en los partidos (`helpNear`), por 1,3 si espera junto al aro de ese lado y por 0,28 si tiene que cruzar la zona.
+- Ayuda o se queda: logit = 0,6 si le has ganado el paso (−0,7 si no) + (ayuda − 62) / 30 + (62 − triple del que deja) / 24.
+- Segundo paso: acabar (peor si ayudan, sobre todo un buen protector del aro), sacarla al que han dejado solo, buscar a otro que sigue tapado o frenar y tirar. El pase vale la probabilidad de que llegue por la de que ese compañero la meta.
+- Los compañeros y los rivales de la pista son los que han jugado ese partido, y la canasta y la asistencia cuentan en las estadísticas.
+
+### Cargar el rebote en ataque (engine.ts, `Tactics.boards`)
+
+- Ventaja en el tablero = media de rebote ofensivo de los cinco − media de rebote defensivo de los cinco rivales − 2.
+- Cargar: +0,16 + 0,016 · ventaja (entre −12 y 12) de logit al rebote ofensivo; si lo coge el rival, +0,13 de opción de contraataque y +0,2 de acierto en esas contras. Volver: −0,06 de logit y casi sin contras del rival.
+- Según el rival (por defecto, también la IA): se carga con más de 4 de ventaja y se vuelve con menos de −8; en los cuatro últimos minutos cuenta el marcador (perdiendo se carga antes) y los rivales que salen a la contra restan 1,5 cada uno.
+- Medido en 1.000 partidos por tramo: con mucha desventaja en el rebote, cargar cuesta alrededor de 1 punto por partido; igualados, sale casi a la par; con ventaja, da alrededor de 1 punto.
+
+### Consejos de ataque en directo (liveadvice.ts)
+
+- Desde las 10 jugadas: atacar al que ya sufre (4 jugadas o más y 1,2 puntos por jugada), al que lleva 4 faltas (3 en la primera parte) o al fundido (menos del 50 %); dejar de atacar al elegido si no da (6 jugadas y 0,85 o menos); más al aro si el triple no entra y el de dos sí, o más triples al revés; más poste, más ritmo, cargar el rebote o dejar de hacerlo, soltar un sistema puesto a mano que no funciona (12 ataques y 0,85 o menos) y jugar para quien mete y tira poco. Arriba, el que más puntos puede dar.
+
+### Contratos y vestuario
+
+- Cedido a gusto (bond.ts): 0,6 · (minutos − 12) / 12 + 0,4 · (moral − 50) / 25, entre 0 y 1 y con 6 partidos o más. Para quedarse en el club donde juega pide hasta un 20 % menos y le importa hasta un 80 % menos bajar de nivel; a su club le pide hasta un 12 % más. Si acaba contrato, se le puede fichar para la temporada siguiente mientras está cedido; en verano, si nadie le ha renovado, suele firmar con ese club (IA) si está entre sus diez mejores y le puede pagar.
+- Cambiar de club o quedar libre borra la petición de salida, la lista de transferibles y el enfado, y deja la moral en 65 como mínimo (disparador `player_move_t`, vale para cualquier camino).
+- Salida pactada: sobre lo que cuesta rescindir, 50 % si ha pedido salir, 65 % con moral por debajo de 35, 75 % en la lista de transferibles y 80 % con moral por debajo de 45; un 10 % menos si en el mercado cobraría casi lo mismo. Regateando baja hasta otro 12 %. Poner en venta a quien no lo ha pedido le cuesta 6 de moral.
+
+### Bandeja (newsview.ts)
+
+- Solo presentación: cada mensaje guardado se enseña en corto y con su categoría (Selecciones, Entreno, Pasaporte, Afición, Finanzas…), y lo del mismo día de Forma, Premio, Renovación, altas y cesiones que acaban va en una línea. «más» enseña el mensaje entero.

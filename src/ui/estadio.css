@@ -99,7 +99,9 @@ main > div > div > .subnav { margin-top: 12px; border-radius: var(--r) var(--r) 
 .mt-opts button b { font-size: 1.08rem; } .mt-opts button small { grid-column: 1; color: var(--muted); font-size: 0.87rem; font-weight: 400; line-height: 1.3; }
 .mt-opts button .pr { grid-row: 1 / 3; grid-column: 2; text-align: right; } .mt-opts .pr strong { display: block; font: 700 1.6rem/1 var(--cond); } .mt-opts .pr small { white-space: nowrap; }
 .mt-opts button:active { background: var(--me); }
-.mt-res { padding: 26px 0 18px; } .mt-res strong { display: block; font: 700 2.4rem/1.05 var(--cond); } .mt-res.ok strong { color: var(--good); } .mt-res.ko strong { color: var(--bad); }
+.mt-res, .mt-res.ok, .mt-res.ko { padding: 18px 0 16px; border: 0; background: none; } .mt-res strong { display: block; font: 700 2.4rem/1.05 var(--cond); } .mt-res.ok strong { color: var(--good); } .mt-res.ko strong { color: var(--bad); }
+.mt-res.long strong { font-size: 1.75rem; }
+.mt-opts.court button b { grid-column: 1; } .mt-opts.court button .pr { grid-row: 1; } .mt-opts.court button > small { grid-column: 1 / -1; } .mt-opts.court .pr strong { font-size: 1.35rem; }
 .mt-res p { margin: 6px 0 0; color: var(--muted); }
 .mt-b > button.next { width: 100%; min-height: 52px; font-size: 1.08rem; }
 .mt-end { text-align: center; padding: 10px 0 4px; } .mt-end strong { font: 700 3.2rem/1 var(--cond); display: block; } .mt-end span { font-size: 1.05rem; font-weight: 600; }

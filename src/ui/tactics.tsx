@@ -4,7 +4,7 @@ import { ATTRS, type AttrKey, type Attrs } from '../core/attributes';
  * Lo de equipo se ajusta en Equipo › Tácticas; lo de cada jugador, en su ficha › Tendencias.
  */
 import { useEffect, useState } from 'react';
-import { DEFAULT_DEFENSE, DEFAULT_TACTICS, DEF_SYS, OFF_KEYS, OFF_SYS, type OffMix, isOffAuto, SPACINGS, type Spacing, type DefFocus, type DefSystem, type Defense, type Level, type OffSystem, type Pace, TEND_INFO, TEND_KEYS, type Tactics, type TendKey } from '../core/engine';
+import { BOARDS, type Boards, DEFAULT_DEFENSE, DEFAULT_TACTICS, DEF_SYS, OFF_KEYS, OFF_SYS, type OffMix, isOffAuto, SPACINGS, type Spacing, type DefFocus, type DefSystem, type Defense, type Level, type OffSystem, type Pace, TEND_INFO, TEND_KEYS, type Tactics, type TendKey } from '../core/engine';
 import { call } from '../db/client';
 import { Loading, type Nav, Tabs, useData, Toast, usePersist, useSticky } from './kit';
 import { Fold } from './shell';
@@ -70,6 +70,20 @@ export function offWhy(w: OffMix['why'], name: (id: number) => string, short = f
   }
 }
 /** v0.33: elegir entre «según el quinteto» y un sistema fijo. */
+/** v0.37: cuántos van al rebote en ataque. En directo dice además qué se está haciendo y con qué ventaja. */
+export function BoardsPicker({ value, onPick, disabled, now }: { value: Boards; onPick: (v: Boards) => void; disabled?: boolean; now?: { edge: number; now: -1 | 0 | 1 } }) {
+  const doing = now ? (now.now > 0 ? 'cargáis el rebote' : now.now < 0 ? 'volvéis a defender' : 'van los de siempre') : '';
+  const edge = now ? (now.edge >= 4 ? 'reboteáis mejor que ellos' : now.edge <= -4 ? 'ellos rebotean mejor' : 'parejos en el rebote') : '';
+  return (
+    <>
+      <button className={`autoatk ${value === 'auto' ? 'on' : ''}`} aria-pressed={value === 'auto'} disabled={disabled} onClick={() => onPick('auto')}>{BOARDS.auto.label}<small>{now ? `Ahora, con estos cinco: ${doing} (${edge})` : BOARDS.auto.hint}</small></button>
+      <div className="segs three">
+        {(['volver', 'normal', 'cargar'] as const).map((k) => <button key={k} className={value === k ? 'on' : ''} aria-pressed={value === k} disabled={disabled} onClick={() => onPick(k)}>{BOARDS[k].label}</button>)}
+      </div>
+      <p className="muted small">{value === 'auto' ? 'Cargar da más segundas opciones, sobre todo si reboteáis mejor que ellos; a cambio os corren más.' : `${BOARDS[value].hint}.`}{now && value !== 'auto' ? ` Con estos cinco, ${edge}.` : ''}</p>
+    </>
+  );
+}
 export function OffensePicker({ auto, value, onAuto, onPick, fits }: { auto: boolean; value: OffSystem; onAuto: () => void; onPick: (v: OffSystem) => void; fits?: { key: OffSystem; fit: number }[] }) {
   return (
     <>
@@ -175,6 +189,10 @@ export function TacticsEditor({ clubId, nav }: { clubId: number; nav: Nav }) {
           {typeof t.attack === 'number' && <button className="on" onClick={() => up({ attack: 'auto' })}>A por {atk.data?.find((x) => x.id === t.attack)?.name ?? 'un rival'} ✕</button>}
         </div>
         <p className="muted small">{t.attack === 'libre' ? 'Nadie busca al defensor flojo ni el lado débil del rival a propósito.' : typeof t.attack === 'number' ? 'Solo en el próximo partido: su par sube a bloquear para que tenga que defender, y quien lo tenga delante se la juega más.' : 'Buscan al defensor flojo del rival y el tiro que peor defiende. Cuanto más listos sean los que están en pista, mejor lo ven. En la previa y en directo puedes elegir a uno concreto.'}</p>
+      </section>
+      <section>
+        <h3>Rebote en ataque</h3>
+        <BoardsPicker value={t.boards ?? 'auto'} onPick={(v) => up({ boards: v })} />
       </section>
       <section>
         <h3>Espaciado</h3>

@@ -9,7 +9,7 @@
  *    0,7 · defensa exterior + 0,3 · agilidad, o interior, 0,6 · defensa interior + 0,4 · tapón), la defensa que menos
  *    puntos les deja según gameplan.ts, para quién jugar, espaciado, sistema de ataque y ritmo.
  */
-import { type AttackPlan, type EngineTeam, type Level, isOffAuto, DEF_SYS, type DefFocus, type DefSystem, OFF_SYS, type OffSystem, type Pace, SPACINGS, type Spacing, type Tactics, VS, fitBonus, offFits, ratings } from './engine';
+import { type AttackPlan, type Boards, type EngineTeam, type Level, isOffAuto, DEF_SYS, type DefFocus, type DefSystem, OFF_SYS, type OffSystem, type Pace, SPACINGS, type Spacing, type Tactics, VS, fitBonus, offFits, ratings } from './engine';
 import { type CoachMan, type DefPlan, bestDefense, planText, rotationMen } from './gameplan';
 import { POSITIONS, overall, overallAt } from './attributes';
 import { type Db, bumpRevision, getSetting, setSetting, transaction } from './schema';
@@ -30,7 +30,10 @@ export type Advice =
   | { kind: 'attack'; target: number }
   | { kind: 'defense'; plan: DefPlan }
   | { kind: 'pressure'; pressure: Level }
-  | { kind: 'shot'; shot: 'rim' | 'paint' | 'mid' | 'three'; level: Level };
+  | { kind: 'shot'; shot: 'rim' | 'paint' | 'mid' | 'three'; level: Level }
+  /** v0.37: rebote en ataque, y dejar que el sistema de ataque cambie según el quinteto. */
+  | { kind: 'boards'; boards: Boards }
+  | { kind: 'offauto' };
 
 /** Lo que tiene una rotación, pesado por minutos: para compararla con las demás de la liga. */
 const TEAM_KEYS = ['aro', 'fuera', 'balon', 'rebote', 'tiro', 'dentro', 'robo'] as const;
@@ -181,7 +184,12 @@ export function scoutRival(db: Db, gameId: number) {
   if (low('aro')) hurt.push({ text: `Protegen mal el aro (${pos('aro')}): id hacia dentro.`, ...shotTip('rim') });
   if (low('fuera')) hurt.push({ text: `Defienden mal lejos del aro (${pos('fuera')}): los exteriores tendrán sitio para atacar y tirar.` });
   if (low('balon')) hurt.push({ text: `Cuidan mal el balón (${pos('balon')}): presionadles.`, ...(myPlan.pressure !== 'mas' ? { advice: { kind: 'pressure' as const, pressure: 'mas' as const } } : {}) });
-  if (low('rebote')) hurt.push({ text: `Sufren en su rebote (${pos('rebote')}): cargad al ataque.` });
+  // v0.37: cargar el rebote: si ellos rebotean mal y vosotros bien, con botón (si no lo decide ya el ayudante).
+  const myBoards = myT.boards ?? 'auto';
+  if (low('rebote')) {
+    const strong = us.rank.rebote <= us.n / 2;
+    hurt.push({ text: `Sufren en su rebote (${pos('rebote')})${strong ? ' y vosotros reboteáis bien' : ''}: cargad el rebote ofensivo.${myBoards === 'auto' ? ' Tu ayudante ya lo manda cuando compensa con los que estén en pista.' : ''}`, ...(myBoards === 'auto' || myBoards === 'cargar' ? {} : { advice: { kind: 'boards' as const, boards: 'cargar' as const } }) });
+  }
   if (low('tiro')) hurt.push({ text: `Tienen poco tiro de fuera (${pos('tiro')}): se les puede dejar tirar.` });
   const risk: Tip[] = [];
   const mineWeak = weakDefenders(myMen)[0];
@@ -216,7 +224,7 @@ function saveTactics(db: Db, clubId: number, t: Tactics) {
 const ADVICE_PATHS: Record<Advice['kind'], string[]> = {
   matchup: ['defense.matchups', 'defense.special'], focus: ['defense.focus'], system: ['defense.system'],
   playfor: ['focus'], spacing: ['spacing'], offense: ['offense'], pace: ['pace'],
-  attack: ['attack'], defense: ['defense.system', 'defense.focus', 'defense.special'], pressure: ['defense.pressure'], shot: ['shot'],
+  attack: ['attack'], defense: ['defense.system', 'defense.focus', 'defense.special'], pressure: ['defense.pressure'], shot: ['shot'], boards: ['boards'], offauto: ['offAuto'],
 };
 type OnceEntry = { path: string; old: unknown; now: unknown };
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -261,7 +269,9 @@ export function applyAdvice(db: Db, clubId: number, a: Advice): Tactics {
     else if (a.kind === 'spacing') out.spacing = a.spacing;
     else if (a.kind === 'offense') { out.offense = a.offense; out.offAuto = false; }
     else if (a.kind === 'pace') out.pace = a.pace;
-    else if (a.kind === 'attack') out.attack = a.target;
+    else if (a.kind === 'attack') out.attack = a.target || 'auto';
+    else if (a.kind === 'boards') out.boards = a.boards;
+    else if (a.kind === 'offauto') out.offAuto = true;
     else if (a.kind === 'shot') out.shot = { ...out.shot, [a.shot]: a.level };
     // v0.18.1: lo que aplicas desde el informe del ayudante vale solo para el próximo partido (luego vuelve lo de antes).
     const once = adviceOnce(db, clubId);

@@ -30,8 +30,8 @@ describe('v0.19', () => {
   it('un alero de 2,02 no tiene media de base, ni un pívot de 2,20 de alero', () => {
     const r = db.rows<Record<string, number | string>>("SELECT p.height_cm, a.* FROM player p JOIN player_attributes a ON a.player_id = p.id AND a.season = 2026 WHERE p.name = 'Edy Tavares'")[0]!;
     const a = Object.fromEntries(ATTR_KEYS.map((k) => [k, Number(r[k])])) as Attrs;
-    expect(overall(a, 'C', Number(r.height_cm)) - overall(a, 'SF', Number(r.height_cm), false)).toBeGreaterThan(12);
-    expect(overall(a, 'PG', Number(r.height_cm), false)).toBeLessThan(overall(a, 'SF', Number(r.height_cm), false));
+    expect(overall(a, 'C', Number(r.height_cm)) - overall(a, 'SF', Number(r.height_cm))).toBeGreaterThan(12);
+    expect(overall(a, 'PG', Number(r.height_cm))).toBeLessThan(overall(a, 'SF', Number(r.height_cm)));
   });
   it('lo aplicado desde el informe del ayudante vale solo para un partido', () => {
     const before = tactics(db, zar).defense?.focus ?? null;

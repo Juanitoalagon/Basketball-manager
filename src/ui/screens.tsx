@@ -1,5 +1,7 @@
 /** Pantallas del juego: inicio, plantilla, ficha de jugador, partidos, hoja de partido y liga. */
 import React, { useEffect, useMemo, useState } from 'react';
+import { teamInk } from './ink';
+import { PlayCourt, hasPlay } from './playcourt';
 import { CareerView, type CareerRow } from './career';
 import { UnitsView } from './units';
 import { DraftView } from './draft';
@@ -37,7 +39,7 @@ import { LoansView } from './loans';
 import { TacticsEditor, TendencyEditor } from './tactics';
 import { PreviewView } from './preview';
 import { type Advance, Crest, SubNav, Fold } from './shell';
-import { GRADE_HELP, GradeTag, RTG_COLS, Back, type Col, CupoSummary, CupoTag, Linked, Loading, type Nav, Table, Tabs, Tag, clock, posSort, shortName, surnameOf, useSticky, useChangeTick, plain, f0, f1, f2, mins, pc, pcRaw, seasonLabel, signed, useData, useEntities, Toast } from './kit';
+import { GRADE_HELP, GradeTag, RTG_COLS, Back, type Col, CupoSummary, CupoTag, Linked, Loading, type Nav, Table, Tabs, Tag, clock, posSort, shortName, surnameOf, usePersist, useSticky, useChangeTick, plain, f0, f1, f2, mins, pc, pcRaw, seasonLabel, signed, useData, useEntities, Toast } from './kit';
 
 type HomeData = NonNullable<ReturnType<typeof Q.home>> & { club: NonNullable<ReturnType<typeof Q.home>>['club'] };
 type GameRow = Q.GameListRow;
@@ -333,7 +335,8 @@ function SquadTable({ clubId, nav, onBack, tabs }: { clubId: number; nav: Nav; o
   const [filter, setFilter] = useSticky<string>('squad.filter', 'all');
   const fv: 'all' | 'liga' | 'po' | number = filter === 'all' || filter === 'liga' || filter === 'po' ? filter : Number(filter);
   const { data, error } = useData<SquadData>('squad', { clubId, filter: fv }, [clubId, filter]);
-  const [group, setGroup] = useSticky<Group>('squad.group2', 'cards');
+  // v0.37: se abre en Básicas y recuerda la que elijas.
+  const [group, setGroup] = usePersist<Group>('squad.view', 'basic');
   if (!data) return <Loading error={error} />;
   const L = (r: SquadRow) => r.line;
   const pg = (k: keyof Line) => (r: SquadRow) => (L(r) ? per(L(r)!, k) : null);
@@ -406,7 +409,7 @@ function SquadTable({ clubId, nav, onBack, tabs }: { clubId: number; nav: Nav; o
         {spanish && <CupoSummary cupo={data.cupo} />}
       </section>
       {tabs}
-      <Tabs<Group> small value={group} onChange={setGroup} options={[['cards', 'Fichas'], ['basic', 'Básicas'], ['shoot', 'Tiro'], ['adv', 'Avanzadas'], ['bio', 'Datos']]} />
+      <Tabs<Group> small value={group} onChange={setGroup} options={[['basic', 'Básicas'], ['shoot', 'Tiro'], ['adv', 'Avanzadas'], ['bio', 'Datos'], ['cards', 'Fichas']]} />
       {group !== 'bio' && group !== 'cards' && (
         <label className="row tight small">
           Estadísticas de{' '}
@@ -637,7 +640,7 @@ export function PlayerScreen({ id, nav, myClub, onChanged, viewer = false }: { i
               <span key={x.pos} className={x.pos === p.pos1 ? 'on' : ''}>{x.pos} {x.ovr}</span>
             ))}
           </div>
-          <p className="muted small">La media resume al jugador para su posición; los partidos los deciden los atributos concretos.</p>
+          <p className="muted small">La media de cada puesto es fija: no cambia si le pones otro puesto principal. Los partidos los deciden los atributos concretos.</p>
           {data.mine && <PositionEditor id={id} pos1={p.pos1 as Pos} pos2={(p.pos2 as Pos | null) ?? null} posOvr={data.posOvr} onDone={() => { reload(); onChanged(); }} />}
           </section>
           <section><h3>Acciones en ataque</h3><ActionsEditor id={id} /></section>
@@ -952,6 +955,7 @@ export function GameScreen({ id, nav }: { id: number; nav: Nav }) {
   const [side, setSide] = useState<0 | 1>(0);
   const [subs, setSubs] = useState(false);
   const [how, setHow] = useState(true);
+  const [seen, setSeen] = useState<number | null>(null); // la jugada que se está viendo en la pista
   if (!data) return <><Back onBack={nav.back} /><Loading error={error} /></>;
   const g = data.game;
   const clubs = [g.home_id, g.away_id];
@@ -1059,8 +1063,10 @@ export function GameScreen({ id, nav }: { id: number; nav: Nav }) {
                     <li key={i} className={`${e[3] === 0 ? 'h' : 'a'} ${scoring ? 'sc' : ''}`}>
                       <span className="t">{clock(e[2]!)}</span>
                       <span className="who">{e[3] === 0 ? g.home_short : g.away_short}</span>
-                      <span className="tx">{pbpText(e, data.names)}{how && <PlaySteps e={e} names={data.names} />}</span>
+                      <span className="tx">{pbpText(e, data.names)}{how && <PlaySteps e={e} names={data.names} />}
+                        {hasPlay(e) && <button className="seeplay" aria-expanded={seen === i} onClick={() => setSeen(seen === i ? null : i)}>{seen === i ? 'Cerrar la pista' : 'Ver la jugada'}</button>}</span>
                       {scoring && <span className="s">{score}</span>}
+                      {seen === i && <PlayCourt e={e} name={(id) => surnameOf(data.names[id] ?? '')} num={(id) => String(data.players.find((p) => p.id === id)?.number ?? '')} colors={(() => { const c = teamInk(g.home_colors ?? null, g.away_colors ?? null); return e[3] === 0 ? c : [c[1], c[0]]; })()} />}
                     </li>
                   );
                 })}

@@ -310,7 +310,7 @@ export function MarketBanner({ nav }: { nav: Nav }) {
 /* ───────────────────────────── Contrato y operaciones ───────────────────────────── */
 
 type Market = {
-  club_id: number | null; salary: number | null; until: number | null; ask: number; value: number; yearsLeft: number; releaseCost: number; morale: number; injury_games: number;
+  club_id: number | null; salary: number | null; until: number | null; ask: number; value: number; yearsLeft: number; releaseCost: number; buyout?: { full: number; ask: number; why: string | null } | null; listed?: boolean; morale: number; injury_games: number;
   canRenew: boolean; marketOpen: boolean; phase: string; window: { open: boolean; label: string }; clause: number | null; age: number; preferredYears: number;
   loan: { owner_id: number; club_id: number; owner: string; club: string; share: number; option_fee: number | null } | null;
   hs?: boolean;
@@ -403,7 +403,7 @@ export function ContractCard({ id, myClub, injury, onChanged, nav }: { id: numbe
     setTemp(null);
     // v0.33: se abre con lo que pide de verdad para esos años (antes, a veces, con más de lo que pedía).
     const y0 = m === 'renew' ? Math.min(data.preferredYears, data.renew?.maxYears || 1) : data.preferredYears;
-    setSalary(m === 'pre' && data.pre ? data.pre.ask : data.needBy?.[y0 - 1] ?? data.need);
+    setSalary(m === 'release' ? data.buyout?.ask ?? 0 : m === 'pre' && data.pre ? data.pre.ask : data.needBy?.[y0 - 1] ?? data.need);
     setFee(data.sellerWants ?? data.value);
     setYears(m === 'pre' && data.pre ? data.pre.years : y0);
     setClause(Math.round((Math.max(data.value, 150_000) * 3) / 10_000) * 10_000);
@@ -558,7 +558,7 @@ export function ContractCard({ id, myClub, injury, onChanged, nav }: { id: numbe
         </div>
       )}
       {data.loan && data.loanOwner === myClub && data.canRenew && !mode && <div className="row"><button onClick={() => open('renew')}>Renovar (está cedido)</button></div>}
-      {data.pre && !mine && (
+      {data.pre && (!mine || data.loan) && (
         <div className="card">
           <b>Para la temporada que viene</b>
           {data.pre.label && <p className="small">{data.pre.label}</p>}
@@ -588,7 +588,8 @@ export function ContractCard({ id, myClub, injury, onChanged, nav }: { id: numbe
           {mine && <button className="sec" onClick={() => open('swap')} disabled={!data.window.open}>Buscar intercambio</button>}
           {mine && <button className="sec" onClick={() => open('loan')} disabled={!data.window.open}>Ceder</button>}
           {!free && !mine && !data.ncaa && <button className="sec" onClick={() => open('loanin')} disabled={!data.window.open}>Pedir cedido</button>}
-          {mine && <button className="dangerBtn" onClick={() => open('release')}>Rescindir</button>}
+          {mine && !data.listed && <button className="sec" disabled={busy} onClick={() => run('request', { action: 'vender' })}>Poner en transferibles</button>}
+          {mine && <button className="dangerBtn" onClick={() => open('release')}>{data.buyout?.why ? 'Pactar su salida' : 'Rescindir'}</button>}
         </div>
       )}
       {mode === 'loan' && <LoanOutPanel id={id} onDone={(r) => { setRes(r); setMode(null); if (r.ok) { onChanged(); notifyChange(); } reload(); }} onCancel={() => setMode(null)} />}
@@ -717,8 +718,19 @@ export function ContractCard({ id, myClub, injury, onChanged, nav }: { id: numbe
       )}
       {mode === 'release' && (
         <div className="card danger">
-          <p>Rescindir cuesta <b>{eur(data.releaseCost)}</b> (la mitad de lo que le queda de contrato) y el jugador queda libre.</p>
-          <div className="row"><button className="dangerBtn" disabled={busy} onClick={() => run('release', {})}>Rescindir contrato</button><button className="sec" onClick={() => setMode(null)}>Cancelar</button></div>
+          {data.buyout?.why ? (
+            <>
+              <p><b>Pactar la salida.</b> Como {data.buyout.why}, se iría por <b>{eur(data.buyout.ask)}</b> en vez de los {eur(data.releaseCost)} de rescindir.</p>
+              <MoneyInput label="Lo que le ofreces" value={salary} onChange={setSalary} step={10_000} hint={`pide ${eur(data.buyout.ask)}`} />
+              <div className="row"><button disabled={busy} onClick={() => run('buyout', { amount: salary })}>Pactar la salida</button>{counterBtn(setSalary)}</div>
+              <div className="row"><button className="dangerBtn" disabled={busy} onClick={() => run('release', {})}>Rescindir sin acuerdo ({eur(data.releaseCost)})</button><button className="sec" onClick={() => setMode(null)}>Cancelar</button></div>
+            </>
+          ) : (
+            <>
+              <p>Rescindir cuesta <b>{eur(data.releaseCost)}</b> (la mitad de lo que le queda de contrato) y el jugador queda libre. Está a gusto y no perdona nada: saldría más barato si pidiera irse o lo pones en la lista de transferibles.</p>
+              <div className="row"><button className="dangerBtn" disabled={busy} onClick={() => run('release', {})}>Rescindir contrato</button><button className="sec" onClick={() => setMode(null)}>Cancelar</button></div>
+            </>
+          )}
         </div>
       )}
     </div>

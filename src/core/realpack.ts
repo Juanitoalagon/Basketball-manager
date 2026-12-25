@@ -27,6 +27,7 @@ import { NCAA, ensureNcaaClubs, fundGLeague } from './leagues';
 import { applyImportV031 } from './import1219';
 import { applyRostersV032 } from './import1219b';
 import { applyWorldScale, refit } from './worldscale';
+import { addPlayersV037, keepRatingsV037 } from './fixes037';
 import { ACB_ROSTERS, ACB_ROW_SOURCES, ACB_SOURCE, NCAA_ES_OVR, NCAA_REAL_SOURCE, NCAA_REAL_V027, REAL_MOVES_V026, REAL_MOVES_V027, REAL_MOVES_V029, RATING_REVIEW_V030, FREE_AGENTS_V030, USER_TWEAKS, USER_TWEAKS_V016, USER_TWEAKS_V023, type RealProf, type RealRow } from '../data/acb2026';
 import { askSalary, setBudgetAnchor } from './market';
 import { freeAgencyRound } from './freeagency';
@@ -349,6 +350,8 @@ export function applyDataFixes(db: Db): void {
   applyDataFixesV034(db);
   applyWorldScale(db); // v0.35: escala mundial de atributos, con todos ya en la partida
   addSimmons(db);
+  keepRatingsV037(db); // v0.37: medias fijas por puesto
+  addPlayersV037(db); // v0.37: Porziņģis, libre, y Rioux, a la universidad
 }
 /**
  * v0.35: Ben Simmons, agente libre en cualquier temporada y sano (decisión del usuario). En la realidad firmó un año con

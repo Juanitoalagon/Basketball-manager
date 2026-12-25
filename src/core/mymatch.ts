@@ -15,15 +15,18 @@ import { upgradeCost } from './mybuild';
 import * as MJ from './myplayer';
 import { type BoxDelta, type MyPatch, PATCH_KEY } from './mypatch';
 import { Rng, mixSeed } from './rng';
+import { type CMan, type Court, type CourtOpt, endFrames, enter, firstOpts, manOf, secondOpts, setupCourt } from './mycourt';
+import type { Frame } from './playframes';
 import { type Db, bumpRevision, setSetting, transaction } from './schema';
 
 export interface Rival { id: number; name: string; pos: string; ovr: number; attrs: Attrs; h: number }
-export interface Opt { key: string; label: string; p: number; pts: number; energy: number; hint: string }
-export interface Moment { q: number; clock: string; kind: 'ataque' | 'defensa' | 'final'; title: string; text: string; against: string; own: number; opp: number; opts: Opt[]; base: { me: BoxDelta; own: number; opp: number }; done?: { label: string; ok: boolean; text: string; own: number; opp: number } }
+/** `act`, `to`, `make`, `note` y `dir`: solo en las jugadas en la pista (mycourt.ts). */
+export interface Opt { key: string; label: string; p: number; pts: number; energy: number; hint: string; act?: string; to?: number; make?: number; note?: string; dir?: -1 | 1 }
+export interface Moment { q: number; clock: string; kind: 'ataque' | 'defensa' | 'final'; title: string; text: string; against: string; own: number; opp: number; opts: Opt[]; base: { me: BoxDelta; own: number; opp: number }; /** v0.37: la jugada en la pista, en dos pasos. */ court?: Court; done?: { label: string; ok: boolean; text: string; own: number; opp: number } }
 export interface MatchState {
   key: string; game: number; junior: boolean; club: number; home: boolean; rival: string; comp: string; minutes: number;
   base: { own: number; opp: number }; own: number; opp: number; me: BoxDelta; star: BoxDelta; mates: Record<number, BoxDelta>;
-  man: Rival; ace: Rival; mateIds: number[]; mateName: string; mateId: number;
+  man: Rival; ace: Rival; /** v0.37: tus compañeros y los suyos, para colocarlos en la pista. */ squad?: { me: CMan; mates: CMan[]; foes: CMan[] }; mateIds: number[]; mateName: string; mateId: number;
   order: { key: string; text: string }; i: number; energy: number; streak: number; moments: Moment[]; count: Record<string, number>; learn: Partial<Record<AttrKey, number>>; trust: number; mood: number;
 }
 export interface MatchReport { rival: string; home: boolean; own: number; opp: number; win: boolean; was: { own: number; opp: number }; order: { text: string; ok: boolean }; learn: { label: string; add: number; now: number; cost: number; up: boolean }[]; line: { pts: number; reb: number; ast: number; min: number; grade: number | null } | null; moments: { label: string; ok: boolean; text: string }[]; trust: number }
@@ -155,6 +158,7 @@ function readMatch(db: Db, before: { junior: string; games: Set<number> }): Matc
   let line: Record<string, number>;
   let head: Pick<MatchState, 'game' | 'club' | 'home' | 'rival' | 'comp' | 'minutes'> & { own: number; opp: number };
   let man: Rival; let ace: Rival; let mates: { id: number; name: string }[] = [];
+  let mine: Rival[] = []; let theirs: Rival[] = [];
   if (junior) {
     const j = st.junior[st.junior.length - 1];
     if (!j || j.date === before.junior || j.min < 6) return null;
@@ -174,6 +178,13 @@ function readMatch(db: Db, before: { junior: string; games: Set<number> }): Matc
     man = mk(rng.pick(sur.slice(0, 9)), 0);
     ace = mk(rng.pick(sur.slice(9)), 6);
     mates = [{ id: 0, name: rng.pick(sur.slice(4, 14).filter((x) => x !== man.name && x !== ace.name)) }];
+    // Los demás de los dos quintetos, inventados como el resto de esas ligas.
+    const left = sur.filter((x) => x !== man.name && x !== ace.name && x !== mates[0]!.name);
+    const others = ['PG', 'SG', 'SF', 'PF', 'C'].filter((x) => x !== p.pos1);
+    const HM: Record<string, number> = { PG: 184, SG: 190, SF: 197, PF: 203, C: 207 };
+    const kid = (name: string, pos: string): Rival => { const r = mk(name, rng.int(-4, 3)); const big = pos === 'PF' || pos === 'C'; return { ...r, pos, h: HM[pos]! + rng.int(-4, 4), attrs: { ...r.attrs, sht3: Math.round(cl(r.attrs.sht3 + (pos === 'C' ? -22 : big ? -8 : 5), 12, 90)), intim: Math.round(cl(r.attrs.intim + (big ? 10 : -12), 12, 92)), blk: Math.round(cl(r.attrs.blk + (big ? 10 : -12), 12, 92)) } }; };
+    mine = others.map((pos, i) => kid(i === 0 ? mates[0]!.name : left[i]!, pos));
+    theirs = others.map((pos, i) => kid(i === 1 ? ace.name : left[5 + i]!, pos));
   } else {
     const g = MJ.recentGames(db, st, 4).find((x) => !before.games.has(x.id));
     if (!g || !g.line || g.min < 4) return null;
@@ -189,13 +200,24 @@ function readMatch(db: Db, before: { junior: string; games: Set<number> }): Matc
     const near = (r: Rival) => Math.abs(PS.indexOf(r.pos) - PS.indexOf(p.pos1));
     man = [...his.slice(0, 8)].sort((a, b) => near(a) - near(b) || b.ovr - a.ovr)[0]!;
     ace = [...his.slice(0, 3)].sort((a, b) => near(a) - near(b) || b.ovr - a.ovr)[0]!;
-    mates = sq(club).filter((x) => x.id !== st.pid).slice(0, 5);
+    const own = sq(club).filter((x) => x.id !== st.pid);
+    mates = own.slice(0, 5);
+    // En la pista, los cuatro mejores de los demás puestos (uno por puesto si se puede).
+    const four = (xs: Rival[], skip: string) => { const out: Rival[] = []; for (const q of PS.filter((x) => x !== skip)) { const x = xs.find((r) => r.pos === q && !out.includes(r)); if (x) out.push(x); } for (const x of xs) if (out.length < 4 && !out.includes(x)) out.push(x); return out.slice(0, 4); };
+    // Solo los que han jugado ese partido: lo que hagan contigo cambia sus números.
+    const was = new Set(db.rows<{ id: number }>('SELECT player_id AS id FROM game_player_box WHERE game_id = ? AND sec > 0', [g.id]).map((r) => r.id));
+    mine = four(own.filter((x) => was.has(x.id)), p.pos1);
+    theirs = four(his.filter((x) => x.id !== man.id), man.pos);
   }
   const mate = mates[0] ?? { id: 0, name: 'un compañero' };
   const m: MatchState = {
     key: `${u.game_season}.${u.game_day}`, junior, ...head, base: { own: head.own, opp: head.opp }, own: 0, opp: 0, me: {}, star: {}, mates: {}, man, ace, mateIds: mates.map((x) => x.id).filter(Boolean), mateName: mate.name.split(' ').slice(-1)[0]!, mateId: mate.id,
     order: { key: '', text: '' }, i: 0, energy: Math.round(100 - p.fatigue * 55), streak: 0, moments: [], count: {}, learn: {}, trust: 0, mood: 0,
   };
+  if (mine.length === 4 && theirs.length === 4) {
+    const num = (id: number, i: number) => String((id ? db.rows<{ n: number | null }>('SELECT number AS n FROM player WHERE id = ?', [id])[0]?.n : null) ?? 4 + i);
+    m.squad = { me: manOf({ id: st.pid, name: p.name, pos: p.pos1, h: p.height_cm, attrs: p.attrs }, num(st.pid, 0)), mates: mine.map((x, i) => manOf(x, num(x.id, i + 1))), foes: [man, ...theirs].map((x, i) => manOf(x, num(x.id, i + 6))) };
+  }
   const od = rng.pick(ORDERS.filter((o) => o.key !== 'mueve' || p.pos1 !== 'C'));
   m.order = { key: od.key, text: od.text };
   build(m, line, p, rng);
@@ -243,8 +265,21 @@ function build(m: MatchState, line: Record<string, number>, p: ReturnType<typeof
     const left = last ? 9 + rng.int(0, 9) : Math.max(15, sec - (4 - q) * 600);
     const text = sit.text(m.mateName, foe.name.split(' ').slice(-1)[0]!);
     m.moments.push({ q, clock: `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`, kind: last ? 'final' : kind, title: sit.title, text: text.charAt(0).toUpperCase() + text.slice(1), against: foe.name, own, opp, opts: [], base });
-    m.moments[m.moments.length - 1]!.opts = sit.acts.map((k) => ({ key: k, label: A[k]!.label, p: 0, pts: VALUE[A[k]!.out], energy: A[k]!.en, hint: A[k]!.hint }));
+    const mo = m.moments[m.moments.length - 1]!;
+    if (m.squad && kind === 'ataque' && COURT_SITS.has(sit.key) && !(sit.key === 'pnr' && p.pos1 === 'C')) { court(m, mo, sit.key, rng, last, (p as unknown as { hand?: string }).hand === 'L' ? -1 : 1); return; }
+    mo.opts = sit.acts.map((k) => ({ key: k, label: A[k]!.label, p: 0, pts: VALUE[A[k]!.out], energy: A[k]!.en, hint: A[k]!.hint }));
   });
+}
+
+/** v0.37: las jugadas que se deciden en la pista, según quién haya alrededor (mycourt.ts). */
+const COURT_SITS = new Set(['pnr', 'iso', 'esquina', 'final']);
+function court(m: MatchState, mo: Moment, sit: string, rng: Rng, last: boolean, hand: -1 | 1) {
+  const q = m.squad!;
+  mo.court = setupCourt(rng, sit === 'esquina' ? 'esquina' : 'arriba', sit === 'pnr', q.me, q.mates, q.foes[0]!, q.foes.slice(1), hand);
+  const c = mo.court;
+  const d = m.man.name.split(' ').slice(-1)[0]!;
+  mo.text = sit === 'esquina' ? `Te llega solo en la esquina. ${c.def[c.helper]!.name} deja a ${c.att[c.helper]!.name} y sale a taparte.` : last ? `Quedan segundos y el balón es tuyo. ${d} no te suelta: mira quién hay a cada lado y decide.` : sit === 'pnr' ? `${c.scr !== null ? c.att[c.scr]!.name : 'Un compañero'} te bloquea a ${d}. Elige lado según quién pueda ayudar.` : `Aclarado para ti contra ${d}. Elige lado según quién pueda ayudar.`;
+  mo.opts = firstOpts(c, () => 0, 60, last).map((o) => ({ ...o }));
 }
 
 /* ───────────── Jugar ───────────── */
@@ -252,6 +287,13 @@ function build(m: MatchState, line: Record<string, number>, p: ReturnType<typeof
 function withChances(db: Db, m: MatchState, mo: Moment, pid: number, form: number): Opt[] {
   const p = MJ.myRow(db, pid);
   const foe = mo.kind === 'defensa' ? m.ace : m.man;
+  if (mo.court) {
+    const c = mo.court;
+    const last = mo.kind === 'final';
+    const go = (k: string, bonus: number) => { const x = chance(A[k]!, p.attrs, foe.attrs, { energy: m.energy, streak: m.streak, form, pressure: last ? 1 : 0, height: p.height_cm - foe.h }); return cl(sig(logit(x) + bonus), 0.04, 0.94); };
+    const pass = 0.5 * (p.attrs.pas + p.attrs.vis);
+    return (c.stage ? secondOpts(c, go, pass, last) : firstOpts(c, go, pass, last)).map((o: CourtOpt) => ({ ...o }));
+  }
   return mo.opts.map((o) => ({ ...o, p: Math.round(100 * chance(A[o.key]!, p.attrs, foe.attrs, { energy: m.energy, streak: m.streak, form, pressure: mo.kind === 'final' ? 1 : 0, height: p.height_cm - foe.h })) }));
 }
 /** Lo que ve la pantalla. Con poca lectura de juego (IQ) no se ve el porcentaje exacto. */
@@ -277,17 +319,24 @@ export type MatchView = NonNullable<ReturnType<typeof matchView>>;
 
 const add = (t: BoxDelta, d: BoxDelta) => { for (const [k, v] of Object.entries(d)) (t as Record<string, number>)[k] = ((t as Record<string, number>)[k] ?? 0) + v!; };
 
-export function play(db: Db, option: number): { ok: boolean; text: string; own: number; opp: number } {
+export interface PlayResult { ok: boolean; text: string; own: number; opp: number; /** v0.37: has entrado y toca decidir otra vez. */ step?: boolean; /** Lo que ha pasado, en la pista. */ frames?: Frame[] }
+export function play(db: Db, option: number): PlayResult {
   const st = MJ.getMy(db)!;
   const m = st.match;
   const mo = m?.moments[m.i];
   if (!m || !mo) throw new Error('No hay ninguna jugada pendiente.');
   const o = withChances(db, m, mo, st.pid, st.form)[option];
   if (!o) throw new Error('Opción no válida.');
-  const act = A[o.key]!;
-  const p = MJ.myRow(db, st.pid);
   const seed = db.rows<{ s: number }>('SELECT seed AS s FROM universe')[0]!.s;
-  const rng = new Rng(mixSeed(seed, m.i * 101 + option * 7 + Number(m.key.replace('.', '')) * 3 + st.pid));
+  const rng = new Rng(mixSeed(seed, m.i * 101 + option * 7 + (mo.court?.stage ?? 0) * 53 + Number(m.key.replace('.', '')) * 3 + st.pid));
+  if (mo.court && o.act === 'entrar') {
+    const text = enter(mo.court, rng, o.dir ?? mo.court.dir, o.p / 100);
+    m.energy = cl(m.energy - o.energy, 0, 100);
+    MJ.saveMy(db, st);
+    return { ok: mo.court.beat, text, own: mo.own + m.own, opp: mo.opp + m.opp, step: true };
+  }
+  const act = A[o.act ?? o.key]!;
+  const p = MJ.myRow(db, st.pid);
   const ok = rng.next() * 100 < o.p;
   // Se quita lo que había pasado en esa jugada y se pone lo que has hecho tú.
   let own = mo.base.own;
@@ -296,6 +345,7 @@ export function play(db: Db, option: number): { ok: boolean; text: string; own: 
   if (opp) add(m.star, { fga2: -1, fgm2: -1, pts: -2 });
   const mate = (d: BoxDelta) => { if (m.mateId) add((m.mates[m.mateId] ??= {}), d); };
   let text = '';
+  let lost = false;
   const bump = (k: string) => { m.count[k] = (m.count[k] ?? 0) + 1; };
   bump(act.tag);
   const star = (pts: number, d: BoxDelta) => { opp += pts; add(m.star, d); };
@@ -307,13 +357,20 @@ export function play(db: Db, option: number): { ok: boolean; text: string; own: 
       else { add(m.me, { fga2: 1 }); text = 'No pitan nada y el tiro no entra.'; }
       break;
     case 'pase':
-      if (ok) { const t3 = rng.chance(0.3); own += t3 ? 3 : 2; add(m.me, { ast: 1 }); mate(t3 ? { fga3: 1, fgm3: 1, pts: 3 } : { fga2: 1, fgm2: 1, pts: 2 }); m.mood += 0.8; text = `${m.mateName} la mete${t3 ? ' de tres' : ''}. Asistencia.`; }
+      if (mo.court && o.to !== undefined) {
+        const to = mo.court.att[o.to]!;
+        const hit = (d: BoxDelta) => { if (to.id) add((m.mates[to.id] ??= {}), d); };
+        const three = o.pts === 3;
+        if (ok) { own += o.pts; add(m.me, { ast: 1 }); hit(three ? { fga3: 1, fgm3: 1, pts: 3 } : { fga2: 1, fgm2: 1, pts: 2 }); m.mood += mo.court.helps && o.to === mo.court.helper ? 1 : 0.6; text = `${to.name} la mete${three ? ' de tres' : ''}. Asistencia.`; }
+        else if (rng.chance(mo.court.helps && o.to === mo.court.helper ? 0.12 : 0.3)) { add(m.me, { tov: 1 }); bump('perdida'); lost = true; text = `${mo.court.def[o.to]!.name} te lee el pase. Pérdida.`; }
+        else { hit(three ? { fga3: 1 } : { fga2: 1 }); text = mo.court.helps && o.to === mo.court.helper ? `Buena decisión, pero ${to.name} falla.` : `${to.name} la tiene que tirar con alguien encima y falla.`; }
+      } else if (ok) { const t3 = rng.chance(0.3); own += t3 ? 3 : 2; add(m.me, { ast: 1 }); mate(t3 ? { fga3: 1, fgm3: 1, pts: 3 } : { fga2: 1, fgm2: 1, pts: 2 }); m.mood += 0.8; text = `${m.mateName} la mete${t3 ? ' de tres' : ''}. Asistencia.`; }
       else if (rng.chance(0.35)) { add(m.me, { tov: 1 }); bump('perdida'); text = 'Te leen el pase. Pérdida.'; }
       else { mate({ fga2: 1 }); text = `Buen pase, pero ${m.mateName} falla.`; }
       break;
     case 'seguro':
       if (ok) { if (rng.chance(0.46)) { own += 2; mate({ fga2: 1, fgm2: 1, pts: 2 }); text = 'El equipo encuentra un buen tiro. Dos puntos.'; } else { mate({ fga2: 1 }); text = 'Buena posesión, pero el tiro no entra.'; } m.mood += 0.4; }
-      else { add(m.me, { tov: 1 }); bump('perdida'); text = 'Te la quitan por detrás.'; }
+      else { add(m.me, { tov: 1 }); bump('perdida'); lost = true; text = 'Te la quitan por detrás.'; }
       break;
     case 'aguanta': text = ok ? 'Le obligas a un mal tiro. Rebote vuestro.' : 'Te gana y anota.'; if (ok) { add(m.me, { dfga: 1, drb: rng.chance(0.4) ? 1 : 0 }); add(m.star, { fga2: 1 }); } else { add(m.me, { dfga: 1, dfgm: 1 }); star(2, { fga2: 1, fgm2: 1, pts: 2 }); } break;
     case 'robo': if (ok) { add(m.me, { stl: 1 }); add(m.star, { tov: 1 }); if (rng.chance(0.45)) { own += 2; add(m.me, { fga2: 1, fgm2: 1, pts: 2 }); text = '¡Robo y bandeja!'; } else text = '¡Robo!'; } else { star(2, { fga2: 1, fgm2: 1, pts: 2 }); text = 'No llegas y se va solo.'; } break;
@@ -326,23 +383,25 @@ export function play(db: Db, option: number): { ok: boolean; text: string; own: 
   if (mo.kind === 'final' && ok) m.mood += 2;
   const at = { own: mo.own + m.own + own - mo.base.own, opp: mo.opp + m.opp + opp - (mo.kind === 'defensa' ? mo.base.opp : 0) };
   m.own += own; m.opp += opp;
-  m.energy = cl(m.energy - act.en, 0, 100);
+  m.energy = cl(m.energy - (mo.court ? o.energy : act.en), 0, 100);
   m.streak = ok ? m.streak + 1 : 0;
   // Se aprende haciendo: más si sale bien.
   const w = Object.entries(act.my).filter(([k]) => k !== 'exp') as [AttrKey, number][];
   const sw = w.reduce((s, [, v]) => s + v, 0);
   for (const [k, v] of w) m.learn[k] = (m.learn[k] ?? 0) + ((ok ? 0.15 : 0.07) * v) / sw;
-  mo.done = { label: act.label, ok, text, own, opp };
+  mo.done = { label: mo.court ? o.label : act.label, ok, text, own, opp };
+  const frames = mo.court ? endFrames(mo.court, o as CourtOpt, lost ? 'tov' : act.out === 'seguro' ? 'sigue' : ok ? 'made' : 'miss') : undefined;
   m.i++;
   // Si todo acaba en empate, hay una más: la que decide.
   if (m.i === m.moments.length && m.base.own + m.own === m.base.opp + m.opp) {
     if (mo.title !== 'Prórroga') {
       const t = FINAL.text(m.mateName, m.man.name.split(' ').slice(-1)[0]!);
       m.moments.push({ q: 5, clock: '0:08', kind: 'final', title: 'Prórroga', text: `Empate al final y empate en la prórroga. ${t}`, against: m.man.name, own: m.base.own, opp: m.base.opp, base: { me: {}, own: 0, opp: 0 }, opts: FINAL.acts.map((k) => ({ key: k, label: A[k]!.label, p: 0, pts: VALUE[A[k]!.out], energy: A[k]!.en, hint: A[k]!.hint })) });
+      if (m.squad) court(m, m.moments[m.moments.length - 1]!, 'final', rng, true, mo.court?.hand ?? 1);
     } else m.opp += 1;
   }
   MJ.saveMy(db, st);
-  return { ok, text, ...at };
+  return { ok, text, ...at, ...(frames ? { frames } : {}) };
 }
 
 /** Termina: guarda el partido de verdad (con lo que hiciste), y reparte lo aprendido y la confianza. */

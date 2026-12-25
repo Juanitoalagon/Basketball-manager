@@ -8,18 +8,21 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { COURT, CORNER_Y } from '../core/court';
-import { type AttackPlan, type OffMix, isOffAuto, DEFAULT_DEFENSE, DEFAULT_TACTICS, DEF_SYS, OFF_SYS, SPACINGS, type Spacing, SUB_ROLES, type SubRole, type DefFocus, type DefSystem, type Defense, EV, type Intervention, PLAYS, type PlayKey, type Level, type OffSystem, type Pace, type Snapshot, type Tactics } from '../core/engine';
+import { type AttackPlan, type Boards, OFF_KEYS, type OffMix, isOffAuto, DEFAULT_DEFENSE, DEFAULT_TACTICS, DEF_SYS, OFF_SYS, SPACINGS, type Spacing, SUB_ROLES, type SubRole, type DefFocus, type DefSystem, type Defense, EV, type Intervention, PLAYS, type PlayKey, type Level, type OffSystem, type Pace, type Snapshot, type Tactics } from '../core/engine';
 import { call } from '../db/client';
 import { Face, parseColors } from './Face';
 import { Loading, type Nav, Tabs, clock, f1, shortName, surnameOf, useData, usePersist, useSticky } from './kit';
-import { DEF_HELP, FOCUS, OffensePicker, PACES, PRESSURE, SystemPicker, SystemStats, offWhy } from './tactics';
+import { BoardsPicker, DEF_HELP, FOCUS, OffensePicker, PACES, PRESSURE, SystemPicker, SystemStats, offWhy } from './tactics';
 import { PreviewView } from './preview';
 import type * as SC from '../core/scouting';
 import { PlaySteps, pbpText } from './screens';
+import { type LiveLine, attackAdvice } from '../core/liveadvice';
 import { type DefPlan, planText } from '../core/gameplan';
 import { playSummary } from '../core/plays';
 import { HowList, VsList, bestTarget } from './playreport';
 import { Fold } from './shell';
+import { teamInk } from './ink';
+import { PlayCourt, hasPlay } from './playcourt';
 
 interface Person { id: number; name: string; number: number | null; pos1: string; ovr: number; nationality: string; birth_year: number; origin: string }
 interface Info {
@@ -61,35 +64,6 @@ function toCourt(side: number, x: number, y: number): [number, number] {
   return side === 0 ? [CL - RIM_IN - y, CW / 2 + x] : [RIM_IN + y, CW / 2 - x];
 }
 
-function hexDist(a: string, b: string) {
-  const p = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) || 0);
-  const [x, y] = [p(a), p(b)];
-  return Math.hypot(x[0]! - y[0]!, x[1]! - y[1]!, x[2]! - y[2]!);
-}
-/** Color de cada equipo en la pista: el principal, salvo que se parezcan demasiado. */
-function teamInk(home: string | null, away: string | null): [string, string] {
-  const h = parseColors(home);
-  const a = parseColors(away);
-  // v0.13: un color que se lea sobre el fondo oscuro (contraste ≥ 3) sin llegar a casi blanco.
-  // Si ninguno de los del club sirve, se aclara el principal mezclándolo con blanco.
-  const lin = (v: number) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
-  const rgb = (c: string) => [1, 3, 5].map((i) => (parseInt(c.slice(i, i + 2), 16) || 0) / 255) as [number, number, number];
-  const lum = (c: string) => { const [r, g, b] = rgb(c).map(lin) as [number, number, number]; return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
-  const ok = (c: string) => /^#[0-9a-f]{6}$/i.test(c) && lum(c) >= 0.15 && lum(c) <= 0.8;
-  const lighten = (c: string) => {
-    if (!/^#[0-9a-f]{6}$/i.test(c)) return '#8a96a8';
-    for (let t = 0.1; t <= 0.9; t += 0.1) {
-      const m = '#' + rgb(c).map((v) => Math.round((v + (1 - v) * t) * 255).toString(16).padStart(2, '0')).join('');
-      if (ok(m)) return m;
-    }
-    return '#8a96a8';
-  };
-  const pick = (c: [string, string, string]) => c.find(ok) ?? lighten(c[0]);
-  const hc = pick(h);
-  let ac = pick(a);
-  if (hexDist(hc, ac) < 120) ac = [a[1], a[2], a[0]].find((x) => ok(x) && hexDist(hc, x) >= 120) ?? (hexDist(hc, '#4aa3e8') >= 120 ? '#4aa3e8' : '#e8772e');
-  return [hc, ac];
-}
 
 function CourtMarks() {
   const r3 = COURT.three;
@@ -238,6 +212,16 @@ function HalfCourt() {
 }
 
 interface PlayEv { k: number; e: number[] }
+/** v0.37: el último tiro o pérdida de la posesión anterior que se puede dibujar (−1 si no hay). */
+function lastPlayIdx(pbp: number[][], cursor: number): number {
+  for (let k = pbp.length - 1; k >= 0; k--) {
+    const e = pbp[k]!;
+    if (e[7]! >= cursor) continue;
+    if (e[7]! < cursor - 1) return -1;
+    if ((e[0] === EV.MADE || e[0] === EV.MISS || e[0] === EV.TOV) && hasPlay(e)) return k;
+  }
+  return -1;
+}
 /** La última acción, dibujada: quién tira y desde dónde, el pase si lo hubo, el defensor y el balón al aro. */
 function PlayView({ ev, ink, side, people, snap, shorts }: { ev: PlayEv | null; ink: [string, string]; side: number; people: Map<number, Person>; snap: Snapshot; shorts: [string, string] }) {
   if (!ev) {
@@ -542,7 +526,10 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = usePersist('live.speed', '600');
   const [keyMode, setKeyMode] = useSticky('live.key', true);
-  const [showCourt, setShowCourt] = useSticky('live.court', false);
+  const [showCourt, setShowCourt] = usePersist('live.court2', false);
+  // v0.37: ver cada jugada en la pista: el partido espera a que acabe.
+  const [watchAll, setWatchAll] = usePersist('live.watch', true);
+  const [seenPlay, setSeenPlay] = useState(-1);
   const [tab, setTab] = useState<LTab>('previa');
   // v0.33: la táctica en directo, en pestañas (ataque, defensa, y planes y ayudante).
   const [tacTab, setTacTab] = useSticky<'atq' | 'def' | 'mas'>('live.tac', 'def');
@@ -552,6 +539,9 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
   const [auto, setAuto] = useState(true);
   const [err, setErr] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  // v0.37: consejos de ataque que ya has aplicado o quitado en este partido.
+  const [tipsOff, setTipsOff] = useState<Set<string>>(new Set());
+  const hideTip = (k: string) => setTipsOff((x) => new Set([...x, k]));
   // Momentos clave (v0.10): se para con 2 minutos y partido apretado, y en el último ataque.
   const [clutchStop, setClutchStop] = usePersist('live.clutch', true);
   // v0.25: las paradas y el tamaño del parcial se guardan en el dispositivo.
@@ -664,6 +654,8 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
       return;
     }
     const delay = keyMode && !keys.has(cursor + 1) && !keyInfo.slow.has(cursor + 1) ? 25 : Number(speed);
+    // v0.37: viendo las jugadas en la pista, se espera a que acabe la de ahora (menos cuando se pasa rápido).
+    if (showCourt && watchAll && tab === 'jugada' && delay > 25) { const k = lastPlayIdx(sim.pbp, cursor); if (k >= 0 && k !== seenPlay) return; }
     const t = setTimeout(() => {
       const nx = Math.min(last, cursor + 1);
       setCursor(nx);
@@ -674,7 +666,7 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
       }
     }, delay);
     return () => clearTimeout(t);
-  }, [playing, cursor, sim, speed, last, keyMode, keys, keyInfo]);
+  }, [playing, cursor, sim, speed, last, keyMode, keys, keyInfo, showCourt, watchAll, seenPlay, tab]);
 
   const people = useMemo(() => new Map(info?.people.map((p) => [p.id, p]) ?? []), [info]);
   const names = useMemo(() => Object.fromEntries(info?.people.map((p) => [p.id, p.name]) ?? []), [info]);
@@ -781,6 +773,7 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
   const timeout = () => add({ kind: 'timeout' } as Intervention);
   const setFocus = (id: number | null) => { setTac({ ...tac, focus: id }); add({ kind: 'focus', target: id } as Intervention); };
   const setSpacing = (sp: Spacing) => { setTac({ ...tac, spacing: sp }); add({ kind: 'spacing', spacing: sp } as Intervention); };
+  const setBoards = (b: Boards) => { setTac({ ...tac, boards: b }); add({ kind: 'boards', boards: b } as Intervention); };
   /** Un consejo del ayudante, aplicado en directo como orden del entrenador. */
   const applyAdvice = (a: SC.Advice) => {
     if (a.kind === 'matchup') {
@@ -792,7 +785,9 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
     else if (a.kind === 'system') setDefense({ ...def, system: a.system });
     else if (a.kind === 'defense') setDefense({ ...def, system: a.plan.system, focus: a.plan.focus, special: a.plan.special });
     else if (a.kind === 'pressure') setDefense({ ...def, pressure: a.pressure });
-    else if (a.kind === 'attack') setAttack(a.target);
+    else if (a.kind === 'attack') setAttack(a.target || 'auto');
+    else if (a.kind === 'boards') setBoards(a.boards);
+    else if (a.kind === 'offauto') { setTac({ ...tac, offAuto: true }); add({ kind: 'offense', offense: tac.offense ?? 'equilibrado', pace: tac.pace ?? 'normal', auto: true } as Intervention); }
     else if (a.kind === 'shot') { const p2 = { ...tac.shot, [a.shot]: a.level }; setTac({ ...tac, shot: p2 }); add({ kind: 'plan', shot: p2 } as Intervention); }
     else if (a.kind === 'playfor') setFocus(a.target);
     else if (a.kind === 'spacing') setSpacing(a.spacing);
@@ -821,6 +816,27 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
   };
   const setSpecial = (id: number, mode: 'negar' | 'dos' | 'flotar' | null) => setDefense({ ...def, special: mode ? { id, mode } : null, mark: null });
 
+  // v0.37: lo que el segundo cambiaría del ataque, con lo visto hasta ahora (liveadvice.ts).
+  const team = (ids: number[]): LiveLine => ids.reduce((a, id) => { const b = box.get(id); if (b) for (const k of ['pts', 'm2', 'a2', 'm3', 'a3', 'ftm', 'fta', 'orb', 'drb', 'tov', 'sec'] as const) a[k] += b[k]; return a; }, { pts: 0, m2: 0, a2: 0, m3: 0, a3: 0, ftm: 0, fta: 0, orb: 0, drb: 0, tov: 0, sec: 0 });
+  const atkTips = finished || cursor < 20 ? [] : attackAdvice({
+    mine: playSummary(pbpUpTo, side), me: team(info.roster[side]), them: team(info.roster[other]), period: snap.period, tac, board: snap.boards?.[side],
+    court: court.map((id) => ({ id, name: shortName(people.get(id)?.name ?? ''), line: box.get(id) ?? zero() })),
+    foes: opp.map((id) => ({ id, name: shortName(people.get(id)?.name ?? ''), fouls: snap.fouls[id] ?? 0, energy: snap.energy[id] ?? 1, perd: info.meta[id]?.perd ?? 60 })),
+    system: isOffAuto(tac) || !snap.sys ? null : (() => { const k = OFF_KEYS.indexOf(tac.offense ?? 'equilibrado'); return k < 0 ? null : { label: OFF_SYS[tac.offense ?? 'equilibrado'].label, n: snap.sys![side][2 * k]!, pts: snap.sys![side][2 * k + 1]! }; })(),
+  }).filter((t) => !tipsOff.has(t.key));
+  const AtkTips = ({ max }: { max: number }) => atkTips.length ? (
+    <section className="report atktips">
+      <h3>Tu segundo: cambios en ataque</h3>
+      <ul className="plain advice">
+        {atkTips.slice(0, max).map((t) => (
+          <li key={t.key}>
+            <span>{t.text}</span>
+            <span className="row tight"><button className="sec" onClick={() => { applyAdvice(t.advice); hideTip(t.key); }}>{t.button}</button><button className="link" aria-label="Quitar este consejo" onClick={() => hideTip(t.key)}>✕</button></span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  ) : null;
   // Avisos del ayudante.
   const sum = (ids: number[], f: (b: LB) => number) => ids.reduce((a, id) => a + f(box.get(id) ?? zero()), 0);
   const warns: Warn[] = [];
@@ -977,6 +993,13 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
                   {w.act && !w.act.label.startsWith('Tiempo muerto') && <button className="sec" onClick={() => w.act!.run()}>{w.act.label}</button>}
                 </div>
               ))}
+              {/* v0.37: y lo primero que cambiaría en ataque. */}
+              {atkTips[0] && (
+                <div className="warn-row">
+                  <span className="small">{atkTips[0].text}</span>
+                  <button className="sec" onClick={() => { applyAdvice(atkTips[0]!.advice); hideTip(atkTips[0]!.key); }}>{atkTips[0].button}</button>
+                </div>
+              )}
               <div className="row mbtns">
                 {snap.tLeft[side] > 0 && <button className="sec" onClick={() => { timeout(); setStop(null); }}>Tiempo muerto ({snap.tLeft[side]})</button>}
                 <button onClick={() => { setStop(null); setPlaying(true); }}>Seguir ▶</button>
@@ -1019,6 +1042,7 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
       {curTab === 'jugada' && (
         <>
           <LiveSummary box={box} roster={info.roster} people={people} snap={snap} side={side} shorts={shorts} ink={ink} pbp={pbpUpTo} />
+          <AtkTips max={2} />
           {snap.defs && (() => {
             // v0.25: cómo te defiende el rival ahora mismo.
             const d = snap.defs[other];
@@ -1065,8 +1089,16 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
             ) : null;
           })()}
           <section className="hero playbox">
-            {showCourt && <PlayView ev={lastEv} ink={ink} side={side} people={people} snap={snap} shorts={shorts} />}
-            <button className="link small" onClick={() => setShowCourt(!showCourt)}>{showCourt ? 'Ocultar la pista' : 'Ver la jugada en la pista'}</button>
+            {showCourt && (() => {
+              const k = lastPlayIdx(sim.pbp, cursor);
+              return k >= 0 && !fastNow || k >= 0 && keyInfo.slow.has(cursor)
+                ? <PlayCourt key={k} e={sim.pbp[k]!} name={(id) => surnameOf(people.get(id)?.name ?? '')} num={(id) => String(people.get(id)?.number ?? '')} colors={sim.pbp[k]![3] === 0 ? ink : [ink[1], ink[0]]} speed={speed === '150' ? 2 : speed === '1400' ? 0.85 : 1.2} onEnd={() => setSeenPlay(k)} />
+                : <PlayView ev={lastEv} ink={ink} side={side} people={people} snap={snap} shorts={shorts} />;
+            })()}
+            <div className="row tight">
+              <button className="link small" onClick={() => setShowCourt(!showCourt)}>{showCourt ? 'Ocultar la pista' : 'Ver la jugada en la pista'}</button>
+              {showCourt && <label className="chk small"><input type="checkbox" checked={watchAll} onChange={(e) => setWatchAll(e.target.checked)} /> Esperar a que acabe cada jugada</label>}
+            </div>
             <p className="lastplay">{lastEv ? <><span className="muted">{clock(lastEv.e[2]!)} · {shorts[lastEv.e[3]!]}</span> {pbpText(lastEv.e, names)}</> : <span className="muted">Aún no ha empezado.</span>}</p>
             <p className="lastplay how">{lastEv ? <PlaySteps e={lastEv.e} names={names} /> : null}</p>
           </section>
@@ -1124,6 +1156,7 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
         <>
           <Tabs<'atq' | 'def' | 'mas'> value={tacTab} onChange={setTacTab} options={[['atq', 'Ataque'], ['def', 'Defensa'], ['mas', 'Planes y ayudante']]} />
           {tacTab === 'atq' && (<>
+          <AtkTips max={4} />
           <section>
             <h3>A quién atacar</h3>
             <div className="segs wrap">
@@ -1157,6 +1190,10 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
                 <Tabs<Level> small value={tac.shot[k]} onChange={(v) => { const p2 = { ...tac.shot, [k]: v }; setTac({ ...tac, shot: p2 }); add({ kind: 'plan', shot: p2 } as Intervention); }} options={[['menos', 'Menos'], ['normal', 'Normal'], ['mas', 'Más']]} />
               </div>
             ))}
+          </section>
+          <section>
+            <h3>Rebote en ataque</h3>
+            <BoardsPicker value={tac.boards ?? 'auto'} onPick={setBoards} disabled={finished} now={snap.boards?.[side]} />
           </section>
           <section>
             <h3>Espaciado</h3>
@@ -1218,6 +1255,7 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
             setTac(nt);
             add({ kind: 'offense', offense: nt.offense ?? 'equilibrado', pace: nt.pace ?? 'normal', auto: isOffAuto(nt) } as Intervention);
             add({ kind: 'plan', shot: nt.shot } as Intervention);
+            add({ kind: 'boards', boards: nt.boards ?? 'auto' } as Intervention);
             add({ kind: 'defense', defense: d, auto: !!nt.defAuto } as Intervention);
             if (nt.autoTimeout) add({ kind: 'autoTimeout', ...nt.autoTimeout } as Intervention);
           }} />

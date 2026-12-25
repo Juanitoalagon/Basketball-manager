@@ -1,24 +1,13 @@
-BASKETBALL MANAGER ADVANCED · ACTUALIZACIÓN 0.36.0 (LLEVA TAMBIÉN LA 0.35)
-Contiene los cambios de la 0.35 y de la 0.36 juntos. Se aplica encima de la 0.34: no hace falta pasar antes por la 0.35.
-Si ya habías puesto la 0.35, también vale: sube todo igual.
+BASKETBALL MANAGER ADVANCED · ACTUALIZACIÓN 0.37.0
+Se aplica encima de la 0.36, la que ya tienes puesta.
 
 CÓMO APLICARLA
-1. Exporta tu partida desde la app (Club > Partida y ajustes > Exportar partida) y guarda el archivo. Con la 0.35 cambian los atributos y no se puede volver atrás sin esa copia.
+1. Exporta tu partida desde la app (Club > Ajustes > Exportar partida) y guarda el archivo.
 2. Descomprime el zip y sube a GitHub las carpetas y archivos tal cual, sustituyendo los que ya existan.
 3. Borra los archivos de la lista de abajo (si no los borras no pasa nada, solo ocupan).
 4. Abre la app; si sigue saliendo la versión antigua, ciérrala y ábrela otra vez.
 
 BORRAR (ya no se usan)
-- docs/assets/build-Mbudvhks.js
-- docs/assets/index-86vzOorr.js
-- docs/assets/index-CBZ7OmZ4.css
-- docs/assets/lib-BRs8ZScn.js
-- docs/assets/lib-DmixBJTC.js
-- docs/assets/lib-Dtrfs5uS.js
-- docs/assets/worker-_5He_N7Q.js
-- src/core/level.ts
-
-ARCHIVOS NUEVOS
 - docs/assets/build-nsclXi6R.js
 - docs/assets/index-CXDhIhyK.js
 - docs/assets/index-CXUYdGhT.css
@@ -26,49 +15,50 @@ ARCHIVOS NUEVOS
 - docs/assets/lib-CPySzjNO.js
 - docs/assets/lib-DRG2pGoe.js
 - docs/assets/worker-CAxrQY--.js
-- src/core/gameplan.ts
-- src/core/metrics.ts
-- src/core/mylegacy.ts
-- src/core/mymatch.ts
-- src/core/mypatch.ts
-- src/core/plays.ts
-- src/core/squadfit.ts
-- src/core/talent.ts
-- src/core/worldscale.ts
-- src/ui/compacto.css
-- src/ui/estadio.css
-- src/ui/mymatch.tsx
-- src/ui/playreport.tsx
-- tests/v035.test.ts
-- tests/v036.test.ts
+
+ARCHIVOS NUEVOS
+- docs/assets/build-DPKfvS4L.js
+- docs/assets/index-D-SAks02.js
+- docs/assets/index-Oue2IZtJ.css
+- docs/assets/lib-BysVjjQN.js
+- docs/assets/lib-C7xsXgKW.js
+- docs/assets/lib-CXgkmLB8.js
+- docs/assets/worker-Bqp-QiIo.js
+- src/core/bond.ts
+- src/core/fixes037.ts
+- src/core/liveadvice.ts
+- src/core/mycourt.ts
+- src/core/newsview.ts
+- src/core/playframes.ts
+- src/core/spots.ts
+- src/ui/ink.ts
+- src/ui/playcourt.tsx
+- tests/v037.test.ts
 
 ASÍ TIENE QUE QUEDAR docs/assets
-- build-nsclXi6R.js
+- build-DPKfvS4L.js
 - ibm-plex-sans-condensed-latin-700-normal-D8r4s4aS.woff2
 - ibm-plex-sans-latin-400-normal-CDDApCn2.woff2
 - ibm-plex-sans-latin-600-normal-CuJfVYMP.woff2
 - ibm-plex-sans-latin-700-normal-Bxkt5Cjx.woff2
 - ibm-plex-sans-latin-ext-400-normal-C5H60-Va.woff2
 - ibm-plex-sans-latin-ext-600-normal-DOrvGEcy.woff2
-- index-CXDhIhyK.js
-- index-CXUYdGhT.css
-- lib-B2yX_run.js
-- lib-CPySzjNO.js
-- lib-DRG2pGoe.js
+- index-D-SAks02.js
+- index-Oue2IZtJ.css
+- lib-BysVjjQN.js
+- lib-C7xsXgKW.js
+- lib-CXgkmLB8.js
 - sqlite3-k2cTanUO.wasm
 - sqlite3-opfs-async-proxy-DeAec6oc.js
 - sqlite3-worker1-BnPkHvZV.js
 - workbox-window.prod.es5-Bd17z0YL.js
-- worker-CAxrQY--.js
+- worker-Bqp-QiIo.js
 
-NOTAS DE LA 0.36
-- Los partidos ya jugados no tienen las jugadas por pasos: se ven desde el siguiente.
-- La defensa «Según el rival» está apagada: se enciende en Equipo > Táctica > Defensa (o en directo).
-- Con el ayudante activado, él hace las faltas y maneja el reloj en los finales. Si das tú la orden en directo, manda la tuya.
+NOTAS
+- src/data/world2026.ts va incluido porque en tu repositorio hay una copia más antigua.
+- En docs/assets puedes borrar todo lo que no salga en la lista de arriba.
+- Los partidos ya jugados no tienen los sitios de cada jugador: «Ver la jugada» sale desde el siguiente.
+- Al abrir tu partida nadie cambia de media en su puesto. Sí cambia lo que vale en otros puestos.
+- Al abrirla también se le quita el enfado a quien ya hubiera cambiado de club o esté libre.
 
-NOTAS DE LA 0.35
-- Al abrir tu partida se recolocan los atributos una sola vez. La media de cada jugador no cambia.
-- En la ficha, los motivos de subidas y bajadas se apuntan desde esta versión; lo anterior no tiene motivo guardado.
-- Los ajustes están ahora en Club > Ajustes (antes «Partida y ajustes»).
-
-Las fórmulas están en FORMULAS.md, apartados «Versión 0.35» y «Versión 0.36».
+Las fórmulas están en FORMULAS.md, apartado «Versión 0.37».

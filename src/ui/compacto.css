@@ -41,3 +41,35 @@ dl { grid-template-columns: minmax(6.2em, 34%) minmax(0, 1fr); gap: 5px 10px; al
 .attr { padding: 3px 0; }
 
 @media (max-width: 372px) { .slot.tight .tabs.small button { padding: 0 5px; font-size: 0.86rem; } .mlist .mrow .mbot select { font-size: 0.8rem; padding-inline: 5px 14px; } .mlist .mrow .mbot .segs button { padding: 0 5px; font-size: 0.74rem; } }
+/* v0.37: bandeja con los dos botones arriba y mensajes en corto. */
+.inbox .inbar { gap: 8px; margin-bottom: 4px; } .inbox .inbar button { flex: 1; }
+.inbox .msg .tx { white-space: pre-line; }
+.inbox .msg .more { border: 0; background: none; padding: 0 0 0 6px; min-height: 0; font: inherit; font-weight: 400; font-size: 0.86rem; color: var(--muted); text-decoration: underline; text-underline-offset: 2px; }
+.inbox .msg { grid-template-columns: 84px minmax(0, 1fr) !important; }
+/* v0.37: la jugada en la pista. */
+.pcourt { --pc-def: #5d6570; margin: 6px 0 4px; }
+.pcourt svg { display: block; width: 100%; max-height: 56vh; border-radius: 6px; }
+.pc-floor { fill: var(--court); stroke: var(--courtline); stroke-width: 0.9; } .pc-lane { fill: rgba(255,255,255,0.07); stroke: var(--courtline); stroke-width: 0.6; } .pc-line { fill: none; stroke: var(--courtline); stroke-width: 0.6; }
+.pc-board { fill: #f4f1ea; stroke: #0006; stroke-width: 0.4; } .pc-hoop { fill: none; stroke: #e2602c; stroke-width: 1; }
+.pc-sh { fill: rgba(0,0,0,0.28); }
+.pc-p.d { opacity: 0.86; } .pc-p.d.hot, .pc-p.a { opacity: 1; }
+.pc-p.hot circle { stroke-width: 1.7; }
+.pc-num { font-size: 4.6px; font-weight: 800; fill: #fff; paint-order: stroke; stroke: rgba(0,0,0,0.45); stroke-width: 0.5px; }
+.pc-tag { fill: #fbf9f4; stroke: #0003; stroke-width: 0.3; } .pc-tag.hot { fill: #fff; stroke: #14181f; stroke-width: 0.6; }
+.pc-name { font-size: 4.3px; font-weight: 800; fill: #14181f; letter-spacing: 0.02em; }
+.pc-look rect { fill: #1f8f45; } .pc-look.m rect { fill: #b7791a; } .pc-look.b rect { fill: #7a818c; }
+.pc-look text { font-size: 5.4px; font-weight: 800; fill: #fff; }
+.pc-look { animation: pcpop 0.3s ease-out; }
+.pc-mark circle { fill: #f2c230; stroke: #14181f; stroke-width: 0.5; } .pc-mark.x circle { fill: #d8452f; } .pc-mark text { font-size: 6.6px; font-weight: 900; fill: #14181f; } .pc-mark.x text { fill: #fff; }
+.pc-mark.q { animation: pcbeat 0.62s ease-in-out infinite alternate; }
+.pc-ball { r: 2.6px; fill: #e87d2b; stroke: #4a220a; stroke-width: 0.5; }
+.pc-end { font-size: 17px; font-weight: 900; fill: #fff; paint-order: stroke; stroke: rgba(0,0,0,0.6); stroke-width: 1.6px; animation: pcpop 0.35s ease-out; } .pc-end.ok { fill: #7be08f; }
+.pc-say { margin: 6px 2px 4px; font-weight: 600; min-height: 2.5em; line-height: 1.25; }
+.pc-ctl { display: flex; align-items: center; gap: 6px; } .pc-ctl button { min-height: 40px; min-width: 44px; }
+.pc-dots { display: flex; gap: 4px; flex: 1; justify-content: flex-end; flex-wrap: wrap; } .pc-dots { min-width: 0; } .pc-dots:has(i:nth-child(13)) { gap: 3px; } .pc-dots:has(i:nth-child(13)) i { width: 5px; height: 5px; }
+.pc-dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--line); } .pc-dots i.past { background: var(--muted); } .pc-dots i.on { background: var(--accent); } .pc-dots i.q { outline: 1px solid #f2c230; outline-offset: 1px; }
+@keyframes pcpop { from { opacity: 0; } to { opacity: 1; } } @keyframes pcbeat { from { opacity: 0.55; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .pcourt g { transition: none !important; } .pc-mark.q, .pc-look, .pc-end { animation: none; } }
+.pbp li.play { cursor: pointer; } .pbp li .pcourt { grid-column: 1 / -1; }
+.pbp li .seeplay { border: 0; background: none; padding: 2px 0 0; min-height: 0; font: inherit; font-size: 0.86rem; color: var(--accent-ink, var(--accent)); text-decoration: underline; text-underline-offset: 2px; display: block; }
+.atktips .advice li > .row { flex-wrap: nowrap; gap: 2px; align-items: center; } .atktips .advice li .link { min-width: 32px; padding: 0 6px; }

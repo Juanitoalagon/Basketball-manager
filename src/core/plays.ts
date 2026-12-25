@@ -46,13 +46,28 @@ export const ST = {
   HUNT: 20,
   /** 2x1 de a sobre b. */
   DOUBLE: 21,
+  /** v0.37: el defensor a, que tenía que decidir, no ayuda y se queda con b. */
+  STAY: 22,
 } as const;
+/**
+ * v0.37: datos de la jugada que no son pasos (códigos de 40 en adelante): LOOK, lo que mete ese jugador con el tiro que tiene
+ * [40, jugador, %]; SET, dónde está cada uno [41, sitio de los cinco (un dígito cada uno, ver spots.ts), lado (1 izquierda,
+ * 2 derecha)]; PAIR, quién defiende a quién [42, atacante, defensor], en el mismo orden que SET.
+ */
+export const META = { LOOK: 40, SET: 41, PAIR: 42 } as const;
 
-/** Pasos de un evento del jugada a jugada. */
-export function stepsOf(e: number[]): [number, number, number][] {
+/** Todo lo apuntado de una jugada, pasos y datos, en orden. */
+export function rawSteps(e: number[]): [number, number, number][] {
   const out: [number, number, number][] = [];
   for (let i = 9; i + 2 < e.length; i += 3) out.push([e[i]!, e[i + 1]!, e[i + 2]!]);
   return out;
+}
+/** Pasos de un evento del jugada a jugada. */
+export const stepsOf = (e: number[]): [number, number, number][] => rawSteps(e).filter(([c]) => c < META.LOOK);
+/** Lo que se calcula que metía ese tiro (en %), o null si el partido es de una versión anterior. */
+export function lookOfEvent(e: number[]): number | null {
+  const xs = rawSteps(e).filter(([c, a]) => c === META.LOOK && a === e[4]);
+  return xs.length ? xs[xs.length - 1]![2] : null;
 }
 
 const SAY: Record<number, (a: string, b: string) => string> = {
@@ -77,6 +92,7 @@ const SAY: Record<number, (a: string, b: string) => string> = {
   [ST.PULL]: (a, b) => `${a} se levanta ante ${b}`,
   [ST.HUNT]: (_a, b) => `buscan a ${b}`,
   [ST.DOUBLE]: (a, b) => `2x1 de ${a} a ${b}`,
+  [ST.STAY]: (a, b) => `${a} no ayuda y se queda con ${b}`,
 };
 /** La jugada en una línea, antes del tiro. Vacío si el partido es de una versión anterior. */
 export function stepsText(e: number[], name: (id: number) => string): string {
