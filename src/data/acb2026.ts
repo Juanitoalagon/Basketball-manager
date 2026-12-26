@@ -25,6 +25,7 @@ export const ACB_ROW_SOURCES: Record<string, string> = {
   'Pierria Henry': 'base estadounidense de 1,96 (exBaskonia). Añadido como agente libre a petición del usuario: no hemos podido confirmar en qué equipo está ahora. Media estimada',
   'Russell Westbrook': 'en la realidad se retiró en agosto de 2026 (NBA.com). Añadido como agente libre a petición del usuario, como si volviera. Media estimada',
   'Bol Bol': 'agente libre en la NBA (RealGM, 12-2026: sin equipo NBA tras los Suns; juega fuera, en una liga que no está en el juego). Pívot de 2,21 nacido el 16-11-1999 (RealGM). Media estimada por el juego',
+  'Kassius Robertson': 'rescinde con el MoraBanc Andorra (oficial, 26-12-2026) y ficha por el Bilbao Basket (indicado por el usuario, 26-12-2026)',
   'Killian Hayes': 'FC Barcelona (oficial, 12-2026): base de 1,95 y 25 años, estadounidense con pasaporte francés; llega libre y firma hasta el 30-6-2027. La media es una estimación del juego',
   'Elias Valtonen': 'fichaje por el MoraBanc Andorra indicado por el usuario (17-12-2026); en agosto de 2026 firmó con el Valencia un contrato no garantizado (Eurohoops). Alero finlandés de 2,01 nacido el 11-6-1999 (RealGM)',
   'Mike Tobey': 'acuerdo con el Unicaja (Eurohoops, 14-12-2026); pívot de 2,13 con licencia de Eslovenia nacido el 10-10-1994 (acb.com)',
@@ -425,6 +426,13 @@ export const NCAA_REAL_SOURCE = 'Promesas: big board del draft de 2027 de hoopsi
 /** Medias estimadas de los españoles (sin puesto en el ranking del draft). */
 export const NCAA_ES_OVR: Record<string, [number, number]> = { 'Álvaro Folgueiras': [60, 72], 'Izan Almansa': [58, 74], 'Ian Platteeuw': [56, 80], 'Lucas Langarita': [52, 72] };
 
+/**
+ * v0.38: Kassius Robertson deja Andorra (rescisión oficial, bca.ad, 26-12-2026) y se va al Bilbao Basket (indicado por el usuario el
+ * 26-12-2026; ese día la prensa lo daba por casi cerrado).
+ */
+export const REAL_MOVES_V038: [string, string | null, string | null, 'libre' | 'cesion' | 'baja', RealRow | null][] = [
+  ['Kassius Robertson', 'AND', 'BLB', 'libre', null],
+];
 /** v0.29: Killian Hayes, libre, ficha por el Barça hasta el final de la temporada (FC Barcelona, diciembre de 2026). */
 export const REAL_MOVES_V029: [string, string | null, string | null, 'libre' | 'cesion' | 'baja', RealRow | null][] = [
   ['Killian Hayes', null, 'FCB', 'libre', [0, 'Killian Hayes', 'PG', 195, 'FR', 25, 'EUR', 70, 'SG', 'ra', null]],
