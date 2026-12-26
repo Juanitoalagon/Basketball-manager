@@ -51,7 +51,7 @@
 - Ideas: liga júnior y EBA con equipos y clasificación propios (ahora los júniors son partido a partido); históricos de Europa en el suelo y el techo (falta una fuente con estadísticas completas).
 - Pendiente (0.34): algunos clubes extranjeros ricos gastan menos de la mitad de su presupuesto.
 - (Hecho en 0.32: draft con contratos dobles, premios por competición, 2x1 on fire, previsión del presupuesto, NCAA y G League reales, mensajes cortos.)
-- Pendiente (0.32): números reales del resto de universitarios (solo ~85 tienen); edades reales de la G League; reinvertir lo ganado en ventas en el presupuesto.
+- Pendiente (0.32): números reales del resto de universitarios (solo ~85 tienen); edades reales de la G League.
 - (Hecho en 0.31: Euroliga completa con Dubai y Hapoel reales, base de datos del 19-12-2026, reserva de instituto que pasa a la NCAA, cesiones con opción de compra.)
 - (Hecho en 0.30: ídolos y reacción de la afición, forma que se asienta en verano, revisión de medias ACB 2026-27, agentes libres con pasado NBA o Euroliga, club propio desde cero.)
 - (Hecho en 0.29: entrenamiento que se nota, agentes que avisan del margen que falta, Killian Hayes.)
@@ -65,5 +65,7 @@
 - Valoración defensiva individual completa (puntos encajados por posesión con él en pista).
 - (Hecho en 0.36: jugadas por pasos, atacar los puntos débiles, entrenadores rivales que calculan la defensa, finales con faltas y reloj, y fichajes de la IA según lo que falta en la plantilla.)
 - (Hecho en 0.37: jugadas con sitios y decisiones encadenadas, vista de la jugada en la pista, consejos de ataque en directo, cargar el rebote y salida pactada.)
+- (Hecho en 0.38: defensas que dependen del rival, ritmo de la defensa, marcajes nuevos, plan de ataque único, juego de dos, intercambios con lo que pide el otro club, puesto del draft, inversores y eventos de patrocinadores, y presupuesto que crece con los resultados.)
+- (Hecho en 0.39: medias y perfiles revisados con la temporada 2026-27, plantillas reales de la EuroCup y la Champions League, Liga U completa y mercado de otoño.) Falta: altura y edad con fuente de 11 clubes de la Champions League, y plantillas reales del resto de las ligas europeas.
 - (Hecho en 0.37 para «Mi jugador»: eliges lado, el que está cerca ayuda o no, y decides.) Falta poder hacerlo como entrenador en el último ataque de un partido.
 - Siguiente: ver el partido con chapas, como en FutSim, dibujando los pasos de cada jugada. Cuando FutSim esté terminado y subido.

@@ -26,9 +26,12 @@ import { insertPlayer, freeNumber } from './season';
 import { NCAA, ensureNcaaClubs, fundGLeague } from './leagues';
 import { applyImportV031 } from './import1219';
 import { applyRostersV032 } from './import1219b';
+import { applyImportV039 } from './import1226';
 import { applyWorldScale, refit } from './worldscale';
 import { addPlayersV037, keepRatingsV037 } from './fixes037';
-import { ACB_ROSTERS, ACB_ROW_SOURCES, ACB_SOURCE, NCAA_ES_OVR, NCAA_REAL_SOURCE, NCAA_REAL_V027, REAL_MOVES_V026, REAL_MOVES_V027, REAL_MOVES_V029, RATING_REVIEW_V030, FREE_AGENTS_V030, USER_TWEAKS, USER_TWEAKS_V016, USER_TWEAKS_V023, type RealProf, type RealRow } from '../data/acb2026';
+import { addPlayersV038 } from './fixes038';
+import { realDraft } from './draftinfo';
+import { ACB_ROSTERS, ACB_ROW_SOURCES, ACB_SOURCE, NCAA_ES_OVR, NCAA_REAL_SOURCE, NCAA_REAL_V027, REAL_MOVES_V026, REAL_MOVES_V027, REAL_MOVES_V029, REAL_MOVES_V038, RATING_REVIEW_V030, FREE_AGENTS_V030, USER_TWEAKS, USER_TWEAKS_V016, USER_TWEAKS_V023, type RealProf, type RealRow } from '../data/acb2026';
 import { askSalary, setBudgetAnchor } from './market';
 import { freeAgencyRound } from './freeagency';
 import { budgetRep } from './organization';
@@ -348,10 +351,13 @@ export function addLigaU(db: Db): void {
 
 export function applyDataFixes(db: Db): void {
   applyDataFixesV034(db);
+  applyImportV039(db); // v0.39: plantillas, fichajes y medias a 26-12-2026 (antes de la escala: en una partida nueva la usa)
   applyWorldScale(db); // v0.35: escala mundial de atributos, con todos ya en la partida
   addSimmons(db);
   keepRatingsV037(db); // v0.37: medias fijas por puesto
   addPlayersV037(db); // v0.37: Porziņģis, libre, y Rioux, a la universidad
+  addPlayersV038(db); // v0.38: James Nnaji, libre
+  realDraft(db); // v0.38: puesto real en el draft
 }
 /**
  * v0.35: Ben Simmons, agente libre en cualquier temporada y sano (decisión del usuario). En la realidad firmó un año con
@@ -609,6 +615,8 @@ export function applyUserTweaks(db: Db): void {
   }
   // v0.29: Killian Hayes al Barça.
   if (!getSetting(db, 'datafix.v029moves')) { setSetting(db, 'datafix.v029moves', '1'); if (u.s === 2026) realMovesV026(db, u.s, REAL_MOVES_V029); }
+  // v0.38: Kassius Robertson, de Andorra al Bilbao Basket.
+  if (!getSetting(db, 'datafix.v038moves')) { setSetting(db, 'datafix.v038moves', '1'); if (u.s === 2026) realMovesV026(db, u.s, REAL_MOVES_V038); }
   // v0.28: la G League sin presupuesto (se iba a números rojos).
   if (!getSetting(db, 'datafix.v028gl')) { setSetting(db, 'datafix.v028gl', '1'); fundGLeague(db); }
   // v0.27: Valtonen, Tobey y Doumbouya; Joksimovic sube; españoles y promesas del draft de 2027 en la NCAA.

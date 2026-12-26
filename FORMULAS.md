@@ -1233,3 +1233,118 @@ Los llevan el entrenador rival y tu ayudante (si está activo y no has dado tú 
 ### Bandeja (newsview.ts)
 
 - Solo presentación: cada mensaje guardado se enseña en corto y con su categoría (Selecciones, Entreno, Pasaporte, Afición, Finanzas…), y lo del mismo día de Forma, Premio, Renovación, altas y cesiones que acaban va en una línea. «más» enseña el mensaje entero.
+
+## Versión 0.38
+
+### Cada defensa contra cada ataque (counters.ts)
+
+- Se mide la forma de los cinco que atacan en desviaciones típicas (0 = como la mayoría, ±2,2 como mucho): tiradores o interiores (media de los cuatro mejores de tres − media de los tres mejores cerca del aro), tiro tras bloqueo del que bota, interior que continúa, interior que se abre, pase de los demás, cuánto depende de uno y mejor jugador al poste. Es la forma, no el nivel: lo buenos que son ya cuenta en cada tiro.
+- Cada sistema suma o resta al acierto (logit) por desviación. Zona 2-3: +0,09 contra tiradores. Zona 3-2: −0,072 contra tiradores y +0,036 si tienen poste. Zona 1-3-1: +0,054 si pasan bien y +0,042 contra tiradores. Cambios: +0,066 con buen poste y −0,048 contra el que tira tras bloqueo. Drop: +0,072 contra el que tira tras bloqueo y −0,06 contra el que continúa. Hedge: −0,066 y +0,054 si el interior se abre. Blitz: −0,066 si dependen de uno, +0,054 si pasan bien y +0,024 contra tiradores.
+- Prioridad: cerrar la pintura, +0,078 contra tiradores (y −0,078 contra interiores); salir a los tiradores, al revés.
+- Medido con partidos: según el rival, un mismo sistema se mueve unos ±2,3 a 4 puntos por 100 posesiones, y lo que predice la cuenta coincide con lo que pasa con una correlación de 0,7. La defensa recomendada quita de media 4,2 puntos por 100 (unos 3 por partido), y en algunos cruces hasta 10.
+- Los números de la pantalla son puntos por partido frente a lo que tienes puesto: diferencia por 100 posesiones · 0,73 posesiones · 0,9 de prudencia (deftable.ts).
+
+### Ritmo de la defensa (gameplan.ts, `LINE`)
+
+- Replegar: −0,09 de pérdidas (logit), posesiones un 7 % más largas, 45 % menos de contraataques, 7 % menos de cansancio y 4 % menos de faltas.
+- Media pista: lo normal.
+- Toda la pista: +0,13 de pérdidas, posesiones un 8 % más cortas, 15 % más de contraataques, 13 % más de cansancio, 7 % más de faltas y mejores tiros cuando la rompen (+0,11 en el aro).
+
+### Marcajes especiales (engine.ts, `MARKS`)
+
+- Hasta dos a la vez, uno por rival. Lo que usa el balón y las jugadas que acaba quien los sufre: 2x1, 60 % y 36 %; 2x1 tras bloqueo, 90 % y 80 %; doblar en el poste, 100 % y 90 %; negar el balón, 50 % y 58 %; caja y uno, 50 % y 50 %; cargarle de contacto, 100 % y 95 %; flotar, 110 % y 120 %.
+- El 2x1 tras bloqueo solo salta cuando usa un bloqueo, y doblar en el poste cuando recibe de espaldas: el resto del tiempo se defiende normal. La caja y uno pone a los otros cuatro en zona. El contacto baja el acierto y cansa, a cambio de más faltas.
+- De media no ganan ni pierden: valen en su caso (un anotador muy por encima del resto, un base que vive del bloqueo, un poste dominante). Por eso cada opción enseña lo que se espera con ese rival.
+
+### El plan de ataque (attackplan.ts)
+
+- Un solo plan con tres piezas: por dónde (hacia dentro o abiertos), con quién (uno, o dos en un juego de dos) y contra quién. Se descartan las que chocan: abrirse para un interior que no tira, o ir hacia dentro con un exterior solo.
+- Por dónde, en el motor: `logit = plan · (0,17 · forma de su defensa − 0,07 · forma de los tuyos)`. El plan va de −1 (abiertos, más triples) a 1 (jugar para los interiores, más pintura). La forma de su defensa es la defensa exterior de los cinco − (0,6 · mejor protector + 0,4 · defensa interior), frente a −11,3 ± 4: un equipo normal protege el aro unos 11 puntos mejor que la línea de tres.
+- En la previa se añade lo que les han metido esta temporada de tres y de dos (rivalform.ts), con más peso cuantos más partidos lleven; en directo, lo que os entra hoy.
+- Medido con partidos: abrirse o ir hacia dentro cambia ±3,2 a 3,5 puntos por 100 ataques según el rival.
+- Con quién: lo bien que acaba para el nivel de sus compañeros + 7 · lo que lleva hoy, donde `hoy = (puntos por jugada − 1,05) · jugadas / (jugadas + 7)`, desde tres jugadas.
+- Contra quién: 0,055 · (media de sus compañeros − su defensa del bloqueo) − 0,25, con 7 puntos de margen a los interiores; más si está cargado de faltas o fundido, y más o menos según lo que ya le hayáis sacado.
+- No marear: un plan se respeta al menos 12 ataques. Se cambia antes si falta uno de los elegidos y el plan no está dando, y después solo si otro gana por más de 1 punto por 100 o el de ahora lleva 0,18 puntos por ataque menos que lo normal del equipo.
+
+### Juego de dos y racha
+
+- Con dos elegidos, en 6 de cada 10 jugadas de uno de los dos el bloqueo es entre ellos. Si se entienden (`(bloqueo directo del que bota + mejor de continuar o abrirse del otro − 138) / 20`), hasta +0,18 de logit.
+- Mano caliente: cada canasta suma 0,8 (1,2 si es de tres) hasta 3; un fallo resta 1,1. Vale 0,045 de logit por punto y se enfría en los descansos.
+- Insistir en un tiro que el rival defiende bien cuesta más que antes; hacerlo en el que defiende mal, menos.
+- Pedir más triples a ciegas no da más puntos (−0,7 por partido contra un rival cualquiera): compensa contra quien los defiende mal.
+
+### Avisos de acierto rival (liveadvice.ts)
+
+- De tres: avisa con 3 dentro de 4 o 5, desde el 50 % con 6 a 8 intentos y desde el 47 % con más; si siguen, otra vez con 12 o más intentos y el 45 %. De dos: 75 % con 9 intentos o 62 % con 14.
+
+### Finales igualados
+
+- Se guardan los puntos y tiros de cada uno en los últimos 5 minutos con 5 puntos o menos de diferencia (`player_late`). La previa dice quién decide los suyos y quién los vuestros, con los de esta temporada y la pasada; sin datos, el de mejor mezcla de finales, creación y media, y lo dice como «lo normal es».
+
+### Intercambios (transfers.ts)
+
+- «Qué querrían»: se valora a cada uno de los tuyos como lo valora ese club (rendimiento, edad, contrato, puesto que le falta) y se enseñan los que cubren lo que pide solos, con dinero o de dos en dos. Todo lo que sale ya está comprobado: plantillas, cupos y sueldos.
+- El dinero puede ir en las dos direcciones; de su caja, como mucho la mitad.
+- Contrato nuevo al llegar: subir el sueldo lo acepta siempre. Bajarlo, hasta un 10 % + 5 % por temporada añadida (máximo 15 %) + 12 % si quería irse + 5 % si tu club le atrae más, y nunca por debajo de lo que pediría para firmar contigo desde cero.
+
+### Dinero: crecer con los resultados y vivir de vender (market.ts)
+
+- Tu presupuesto fijo sube cada verano, como poco, un 25 % de lo que le falta para el presupuesto medio de los clubes de tu puesto (el tuyo, el de arriba y el de abajo, ordenados por presupuesto). Solo hacia arriba. Antes un club que peleaba por el título podía seguir cobrando como uno de media tabla.
+- «Lo que sueles vender» = (ventas − compras) por temporada, de media en las tres últimas contando la de ahora, y como mucho el 35 % de lo que vale la plantilla. No se suma a la previsión: sirve para distinguir lo normal en tu club (en blanco) de un problema de verdad (en rojo).
+- Con quién cubrirlo: de uno a tres jugadores con contrato que tapan lo que falta con el 85 % de su valor más el sueldo que te ahorras, perdiendo la menor calidad posible (cada 5 puntos de media valen el doble).
+
+### Inversores y eventos (investors.ts)
+
+- Todo inventado. Probabilidad de que aparezca un inversor, una vez por temporada: 12 % + 0,35 · (% de victorias − 0,5) + 0,12 · (reputación − 60) / 30 + 0,06 · (afición − 50) / 50 + 5 % si juegas la EuroLeague o NBA Europe + 8 % si ganaste un título el año pasado, entre 5 % y 45 %.
+- Pone en la caja entre el 30 % y el 60 % del presupuesto fijo y lo sube entre un 15 % y un 30 % al año. Uno de cada cinco es grande: 60-100 % y 50-90 %.
+- Pide un objetivo en tres temporadas según cómo vayas (subir, playoffs, EuroLeague, final o título) y que siga tu mejor jugador con contrato. Si cumples, la subida se queda. Si no, se la lleva. Si vendes, cambias o cedes a ese jugador, se va ya y recupera lo que puso.
+- Eventos: hasta tres por temporada, con un 8 % por partido y al menos cinco partidos entre uno y otro. Reto (1,2 % del presupuesto seguro, o 5 % si ganas 2 a 5 de los cinco próximos, según tus victorias), amistoso (3-5 %, +30 % de cansancio a todos y un 12 % de que alguien se lesione 2-4 partidos) y nombre del pabellón (3,5 % al año durante cinco temporadas, −5 de afición).
+- Otros clubes: uno de cada diez veranos entra un grupo inversor en uno de la ACB con menos de 25 M€ (+30 % de presupuesto).
+
+### Draft y jugadores
+
+- Puesto del draft real de cada jugador (`src/data/draft.ts`, de Basketball-Reference, consultado el 26-12-2026). «Sin elegir» = se presentó y nadie le eligió. Los que pasan por el draft del juego llevan el suyo.
+- Kassius Robertson pasa de Andorra al Bilbao Basket en partidas que estén en 2026-27 (rescisión oficial del 26-12-2026; el destino, indicado por el usuario).
+- James Nnaji: datos reales y media estimada. En la realidad juega en la universidad de George Mason, que no está en el juego; aquí sale libre.
+
+## Versión 0.39
+
+### De dónde salen los datos (a 26-12-2026)
+
+- Liga Endesa: Rincón del SuperManager (13 jornadas). EuroLeague y EuroCup: euroleaguebasketball.com. Champions League: championsleague.basketball. Primera FEB y Liga U: feb.es. NCAA: ESPN.
+- Las tablas de estadísticas no van en el proyecto: son de sus webs. Aquí solo está el resultado de las cuentas (`data/review039.ts`): media, cuánto cambia y nivel en cada aspecto.
+
+### Media nueva
+
+- Rendimiento de cada uno: 0,6 · valoración por partido + 0,4 · valoración por 30 minutos. En la Champions League se resta medio punto por partido, porque su valoración no descuenta tapones recibidos ni faltas.
+- A los pívots y ala-pívots se les descuenta lo que la valoración les regala frente a los de fuera, medido en cada liga (pívot: ACB 2,4; EuroLeague 3,4; EuroCup 4,0; Primera FEB 3,2. Ala-pívot: de 0,2 a 1,3).
+- El rendimiento se pasa a media por puesto dentro de su liga: el n.º 20 en rendimiento recibe la media del n.º 20 del juego (con 80 minutos o más, y suavizado). Así el nivel de cada liga no sube ni baja.
+- Quien juega en dos competiciones: la media de las dos, según los minutos.
+- Media nueva = media que tenía + peso · (la de su rendimiento − la que tenía), con peso = minutos ÷ (minutos + 220), como mucho 0,65, y un cambio máximo de ±5.
+- No se tocan las medias que indicaste tú: Joksimovic, Nogués, Sergi García, Killian Hayes y los agentes libres añadidos a petición.
+- Jugadores nuevos: lo normal en su liga para los minutos que juega (ACB 57,9 + 0,52 por minuto; EuroLeague 58,8 + 0,77; EuroCup 51,1 + 0,77; Primera FEB 50,4 + 0,31), mezclado con su rendimiento. La Champions League usa la recta de la EuroCup menos 2.
+- Potencial: cambia lo mismo que la media (el 80 % hasta los 22 años) y nunca queda por debajo de ella.
+
+### Nivel en cada aspecto
+
+- Puntos, rebotes, asistencias, robos, tapones, triples y libres por 36 minutos, llevados a la NBA y comparados con la NBA (la misma curva de `worldscale.ts`). Triples y libres se acercan a lo normal si ha tirado poco.
+- Cuánto vale cada número fuera de la NBA (puntos / rebotes / asistencias / robos / tapones / triples): EuroLeague 0,80 / 0,88 / 0,85 / 0,85 / 0,80 / 0,96; ACB 0,77 / 0,87 / 0,83 / 0,83 / 0,77 / 0,955; EuroCup 0,74 / 0,85 / 0,80 / 0,80 / 0,74 / 0,95; Champions League 0,70 / 0,83 / 0,78 / 0,78 / 0,70 / 0,94; NCAA 0,62 / 0,77 / 0,70 / 0,70 / 0,62 / 0,93; Primera FEB 0,60 / 0,76 / 0,70 / 0,70 / 0,60 / 0,915; Liga U 0,48 / 0,67 / 0,58 / 0,56 / 0,48 / 0,90. Son estimaciones.
+- Antes solo 53 jugadores de la ACB tenían perfil con estadísticas; ahora, todos los que han jugado.
+
+### Universidad y Liga U
+
+- NCAA: la fórmula de la 0.32 con los números de ahora; como mucho ±5 sobre lo que tenían. Se mantiene el suelo de los que salen en las previsiones del draft.
+- Liga U: media = 44 + 0,55 · valoración por partido (menos si ha jugado menos de 90 minutos en total). Potencial = media + 2,5 por año por debajo de 21 (mínimo 6) + 0,25 · valoración. Con 16 años o menos, el cambio sobre lo que tenían es del 60 %.
+- De los canteranos solo se guardan nombre, club, año de nacimiento, país y altura. No se añade a nadie menor de 17 años que no estuviera ya. El puesto no lo da la fuente: se estima por altura y números.
+
+### Partidas
+
+- Partida nueva: todo entra antes de la escala mundial de atributos, que usa el perfil nuevo.
+- Partida que sigue en 2026-27: cada media se mueve lo mismo que en los datos (no se pisa lo que haya evolucionado) y los atributos se acercan a sus números. A tu club no se le quita ni se le mete a nadie; si un fichaje real era para tu club, sale como agente libre.
+- Más allá de 2026-27 no se toca nada. Con tus propias plantillas (JSON), tampoco.
+
+### Comprobación
+
+- Liga ACB simulada entera (306 partidos): 91,7 puntos por equipo y partido (antes 87,9; en la realidad, 92,1), 18,1 asistencias (18,5 en la realidad) y 2,3 tapones (2,7). Arriba quedan Real Madrid, Barça, Valencia y Baskonia.
+- Media de la liga: ACB 66,6 (antes 66,3) y Primera FEB 55,5 (igual).
+

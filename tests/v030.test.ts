@@ -52,8 +52,8 @@ describe('club propio', () => {
 describe('v0.30', () => {
   it('medias revisadas y Bol Bol libre', () => {
     const ovr = (n: string) => db.rows<{ o: number }>('SELECT a.ovr AS o FROM player p JOIN player_attributes a ON a.player_id = p.id AND a.season = 2026 WHERE p.name = ?', [n])[0]?.o;
-    expect(ovr('Edy Tavares')).toBe(80);
-    expect(ovr('Jassel Pérez')).toBe(72);
+    expect(ovr('Edy Tavares')).toBe(78); // v0.39: revisado otra vez con 13 jornadas de ACB y la Euroliga
+    expect(ovr('Jassel Pérez')).toBe(76);
     const bol = db.rows<{ club_id: number | null; height_cm: number }>("SELECT club_id, height_cm FROM player WHERE name = 'Bol Bol'")[0];
     expect(bol).toBeTruthy();
     expect(bol!.club_id).toBeNull();

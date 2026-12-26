@@ -9,6 +9,11 @@ import { APP_VERSION, ENGINE_VERSION, TABLES, analyzeDb, bumpRevision, getSettin
 import { assignClauses, ensureEconomy, ensureFreeAgentPool, rescaleEconomy } from '../core/market';
 import * as PR from '../core/promises';
 import * as SC from '../core/scouting';
+import { defTable, menOf } from '../core/deftable';
+import * as AP from '../core/attackplan';
+import { rivalForm } from '../core/rivalform';
+import { surnameOf } from '../ui/shortname';
+import type { DefPlan } from '../core/gameplan';
 import * as RP from '../core/realpack';
 import * as PRESS from '../core/press';
 import * as LG from '../core/leagues';
@@ -25,6 +30,7 @@ import { fixPorto, initEuroFormat } from '../core/europe';
 import * as M from '../core/market';
 import * as EN from '../core/entities';
 import * as SP from '../core/sponsors';
+import * as INV from '../core/investors';
 import * as TRN from '../core/training';
 import * as PAS from '../core/passports';
 import * as NT from '../core/nationals';
@@ -34,9 +40,9 @@ import * as EU from '../core/europe';
 import * as FIN from '../core/finance';
 import { projection } from '../core/projection';
 import { similar } from '../core/similar';
-import { playerProfile } from '../core/profile';
+import { attrTop, playerProfile } from '../core/profile';
 import { COMP, loadTeam, seasonSetup, advanceDay, chooseClub, createUniverse, getUniverse, prepareLive, setLineup, startNewSeason, standings, type DayReport } from '../core/season';
-import { simulateGame, type Intervention } from '../core/engine';
+import { type EngineTeam, type Intervention, ratings, simulateGame } from '../core/engine';
 import type { Level, Role, Tactics } from '../core/engine';
 import * as Q from '../core/queries';
 import { cupsView } from '../core/cups';
@@ -74,6 +80,8 @@ let cancelRequested = false;
 let pendingImport: Manifest | null = null;
 let pendingReal: RealData | null = null;
 let live: ReturnType<typeof prepareLive> = null;
+/** v0.38: lo que se sabe del rival por sus otros partidos (se calcula una vez por partido en directo). */
+let liveForm: { game: number; lean: number; three: { pct: number; rank: number; n: number } | null } | null = null;
 
 /** v0.34: módulo de SQLite, para que el adaptador llame directamente a sus funciones. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -483,6 +491,7 @@ const ops: Record<string, (a: any) => unknown> = {
     await snapshot('antes-de-nueva-partida');
     await storeActiveSlot();
     createUniverse(db, { name, seed, id: crypto.randomUUID(), pack: p });
+    if (p && pack !== 'builtin') setSetting(db, 'pack.custom', '1'); // v0.39: con tus plantillas no se revisan medias
     // v0.31: los arreglos de datos (fichajes reales, medias revisadas, Euroliga completa…) ya desde el primer día, no
     // solo al volver a abrir la app.
     transaction(db, () => RP.applyDataFixes(db));
@@ -583,6 +592,28 @@ const ops: Record<string, (a: any) => unknown> = {
     for (const p of [...home.players, ...away.players]) meta[p.id] = { atPos: POSITIONS.map((pos) => overallAt(p.attrs, p, pos)), arch: archetype(p.attrs, p.pos1, p.height_cm).label, pos2: p.pos2 ?? null, perd: p.attrs.perd, intd: p.attrs.intd };
     return { game, userSide, people, clubs, options, season, meta, roster: [home.players.map((p) => p.id), away.players.map((p) => p.id)] };
   },
+  /** v0.38: el plan de ataque del segundo con lo visto hasta ahora (attackplan.ts). */
+  attackNow: (x: { court: number[]; opp: number[]; seen: [number, number, number, number][]; foes: [number, number, number, number, number][]; period: number; today: number; now: { set: AP.AtkSet; n: number; pts: number; avg: number } | null }) => {
+    if (!live) return null;
+    const { home, away, userSide } = live;
+    const my = userSide === 0 ? home : away, his = userSide === 0 ? away : home;
+    if (!liveForm || liveForm.game !== live.game.id) { const u = getUniverse(db)!; const f = rivalForm(db, his.clubId, my.clubId, u.game_season, live.game.competition_id); liveForm = { game: live.game.id, lean: f.lean, three: f.three }; }
+    const names = new Map(live.people.map((p) => [p.id, surnameOf(p.name)]));
+    const name = (id: number) => names.get(id) ?? '';
+    const seen = new Map(x.seen.map(([id, pts, uses, sec]) => [id, { pts, uses, sec }]));
+    const total = Math.max(1, ...x.seen.map((s) => s[3]));
+    // Cuentan los que están en pista y lo que ha jugado cada uno.
+    const men = (t: EngineTeam, on: number[]) => menOf(t).concat().map((m) => ({ ...m, m: on.includes(m.p.id) ? 0.9 : 0.35 * m.m + 0.3 * Math.min(1, (seen.get(m.p.id)?.sec ?? 0) / total) }));
+    const all = (t: EngineTeam, on: number[]) => { const xs = men(t, on); for (const id of on) if (!xs.some((m) => m.p.id === id)) { const p = t.players.find((q) => q.id === id); if (p) xs.push({ p, r: ratings(p.attrs, p.height_cm, 0, p.wingspan_cm), m: 0.9 }); } return xs; };
+    const input: AP.AtkInput = { mine: all(my, x.court), theirs: all(his, x.opp), seen, foes: new Map(x.foes.map(([id, fouls, energy, n, pts]) => [id, { fouls, energy, n, pts }])), court: new Set(x.court), oppCourt: new Set(x.opp), period: x.period, today: x.today, allowed: liveForm.lean, now: x.now };
+    const v = AP.attackVerdict(input);
+    const inside = x.now?.set.focus && x.now.set.focus > 0 ? ['PF', 'C'].includes(my.players.find((p) => p.id === x.now!.set.focus)?.pos1 ?? '') : false;
+    return {
+      kind: v.kind, why: v.why, set: v.idea?.set ?? null, gain: v.idea ? Math.round(v.idea.gain * 0.73 * 10) / 10 : 0,
+      title: v.idea ? AP.setTitle(v.idea.set, name) : null, lines: v.idea ? AP.ideaWhy(v.idea, input, name, liveForm.three ? { three: liveForm.three.pct, rank: liveForm.three.rank, n: liveForm.three.n } : null) : [],
+      now: x.now ? AP.setTitle(x.now.set, name, { inside }) : null,
+    };
+  },
   liveSim: ({ interventions }: { interventions: Intervention[] }) => {
     if (!live) throw new Error('No hay partido en directo preparado.');
     const r = simulateGame(live.home, live.away, live.seed, { pbp: true, timeline: true, interventions });
@@ -645,6 +676,8 @@ const ops: Record<string, (a: any) => unknown> = {
   upgrade: ({ clubId, what }: { clubId: number; what: 'facilities' | 'scouting' }) => W.upgradeClub(db, clubId, what),
   euroChoice: ({ clubId }: { clubId: number }) => EU.euroChoiceInfo(db, clubId),
   chooseEuro: ({ clubId, comp }: { clubId: number; comp: number }) => EU.chooseEuro(db, clubId, comp),
+  investors: ({ clubId }: { clubId: number }) => INV.investorsView(db, clubId),
+  answerOffer: ({ clubId, id, choice }: { clubId: number; id: string; choice: 'si' | 'no' | 'seguro' }) => INV.answerOffer(db, clubId, id, choice),
   answerNbae: ({ clubId, accept }: { clubId: number; accept: boolean }) => NBE.answerNbae(db, clubId, accept),
   pending: ({ clubId }: { clubId: number }) => PEN.pending(db, clubId),
   nationalOverview: ({ clubId }: { clubId: number }) => NT.nationalOverview(db, clubId),
@@ -702,7 +735,7 @@ const ops: Record<string, (a: any) => unknown> = {
       return { cash: cashEnd, budget: nm.budget, extra: 0, payroll: nm.payroll, next: true, auto, room: nm.budget - nm.payroll + (auto ? Math.max(0, cashEnd) : 0) };
     }
     const pay = M.payroll(db, clubId);
-    return { cash: c.cash, budget: c.budget, extra: c.budget_extra, payroll: pay, next: false, auto, nextEnd: M.moneyPlan(db, clubId)[1]!.cashEnd, room: c.budget - pay + (auto ? Math.max(0, c.cash) : 0) };
+    return { cash: c.cash, budget: c.budget, extra: c.budget_extra, payroll: pay, next: false, auto, ...(() => { const nx = M.moneyPlan(db, clubId)[1]!; return { nextEnd: nx.cashEnd, habit: nx.habit, cover: M.coverSale(db, clubId, -nx.cashEnd) }; })(), room: c.budget - pay + (auto ? Math.max(0, c.cash) : 0) };
   },
   moveCash: ({ clubId, amount }: { clubId: number; amount: number }) => M.moveCash(db, clubId, amount),
   setCashAuto: ({ on }: { on: boolean }) => M.setCashAuto(db, on),
@@ -721,6 +754,8 @@ const ops: Record<string, (a: any) => unknown> = {
   proposeTrade: (p: TR.TradeProposal) => TR.proposeTrade(db, p),
   sysStats: () => { const u = getUniverse(db); const r = u ? getSetting(db, `sys.${u.game_season}`) : null; return r ? (JSON.parse(r) as number[]) : null; },
   tradeSearch: ({ id }: { id: number }) => TR.tradeSearch(db, id),
+  tradeAsk: ({ id }: { id: number }) => TR.tradeAsk(db, id),
+  tradeDeal: ({ id, years }: { id: number; years: number }) => TR.tradeDeal(db, id, getUniverse(db)!.user_club_id!, years),
   sponsors: ({ clubId }: { clubId: number }) => { const season = getUniverse(db)!.game_season; const c = db.rows<{ budget: number; budget_extra: number }>('SELECT budget, budget_extra FROM club WHERE id = ?', [clubId])[0]!; return { ...SP.sponsorState(db, clubId, season), base: c.budget - c.budget_extra, generic: FIN.seasonIncome(db, clubId, season, c.budget - c.budget_extra).sponsor }; },
   signSponsors: ({ clubId, ids }: { clubId: number; ids: string[] }) => transaction(db, () => { const r = SP.signSponsors(db, clubId, getUniverse(db)!.game_season, ids); bumpRevision(db); return r; }),
   cups: () => cupsView(db, getUniverse(db)!.game_season),
@@ -740,6 +775,7 @@ const ops: Record<string, (a: any) => unknown> = {
   buyout: ({ id, amount }: { id: number; amount: number }) => M.agreeBuyout(db, id, amount),
   renew: ({ id, salary, years, clause, promise, extras }: { id: number; salary: number; years: number; clause?: number | null; promise?: PromiseTerms | null; extras?: TR.Extras | null }) => deal(id, extras, () => M.renewPlayer(db, id, salary, years, clause ?? null, promise ?? null)),
   scoutRival: ({ gameId }: { gameId: number }) => SC.scoutRival(db, gameId),
+  defTable: ({ gameId, plan }: { gameId: number; plan: DefPlan }) => defTable(db, gameId, plan),
   applyAdvice: ({ clubId, advice }: { clubId?: number; advice: SC.Advice }) => SC.applyAdvice(db, clubId ?? getUniverse(db)!.user_club_id!, advice),
   names: ({ ids }: { ids: number[] }) => (ids.length ? db.rows<{ id: number; name: string }>(`SELECT id, name FROM player WHERE id IN (${ids.map(Number).join(',')})`) : []),
   units: ({ clubId }: { clubId: number }) => SC.lineupUnits(db, clubId, getUniverse(db)!.game_season),
@@ -792,6 +828,7 @@ const ops: Record<string, (a: any) => unknown> = {
   /** v0.34: parecidos históricos de la NBA (ahora, y en el suelo y el techo si es joven). */
   similar: ({ id }: { id: number }) => { const p = projection(db, id); return similar(db, id, p?.floor ?? null, p?.ceiling ?? null); },
   profile: ({ id }: { id: number }) => playerProfile(db, id),
+  attrTop: ({ key, from, scope }: { key: AttrKey | 'ovr'; from?: number; scope?: 'mundo' | 'puesto' | 'liga' }) => attrTop(db, key, from ?? null, scope),
   shotZones: ({ id, season, last }: { id: number; season: number; last?: number }) => Q.shotZones(db, id, season, last),
   schedule: ({ clubId }: { clubId: number }) => Q.clubSchedule(db, clubId, getUniverse(db)!.game_season),
   compDays: ({ comp }: { comp: number }) => Q.compDays(db, getUniverse(db)!.game_season, comp),

@@ -32,9 +32,9 @@ function playerIndex(db: Db): Map<string, number> {
   return m;
 }
 const find = (idx: Map<string, number>, name: string) => idx.get(norm(name)) ?? idx.get(ALIAS[norm(name)] ?? '\u0000');
-const clubByShort = (db: Db, short: string) => db.rows<{ id: number; name: string }>("SELECT id, name FROM club WHERE short = ? ORDER BY country = 'US', id LIMIT 1", [short])[0] ?? null;
+export const clubByShort = (db: Db, short: string) => db.rows<{ id: number; name: string }>("SELECT id, name FROM club WHERE short = ? ORDER BY country = 'US', id LIMIT 1", [short])[0] ?? null;
 
-function addSource(db: Db, pid: number, text: string) {
+export function addSource(db: Db, pid: number, text: string) {
   const r = db.rows<{ ext_ids: string | null }>('SELECT ext_ids FROM player WHERE id = ?', [pid])[0];
   const e = (r?.ext_ids ? JSON.parse(r.ext_ids) : {}) as Record<string, unknown>;
   const f = String(e.fuente ?? '');
@@ -42,16 +42,16 @@ function addSource(db: Db, pid: number, text: string) {
   e.fuente = f ? `${f}; datos reales: ${text}` : `datos reales: ${text}`;
   db.exec('UPDATE player SET ext_ids = ? WHERE id = ?', [JSON.stringify(e), pid]);
 }
-function sign(db: Db, pid: number, clubId: number, season: number, until = season) {
+export function sign(db: Db, pid: number, clubId: number, season: number, until = season) {
   const a = db.rows<{ ovr: number; by: number; pe: number }>('SELECT a.ovr, p.birth_year AS by, p.potential_est AS pe FROM player p JOIN player_attributes a ON a.player_id = p.id AND a.season = ? WHERE p.id = ?', [season, pid])[0];
   const salary = a ? Math.round(askSalary({ ovr: a.ovr, age: season - a.by, potential_est: a.pe, morale: 70 }) / 5000) * 5000 : 100_000;
   db.exec('INSERT OR REPLACE INTO contract (player_id, club_id, salary, until) VALUES (?,?,?,?)', [pid, clubId, salary, until]);
 }
-function release(db: Db, pid: number) {
+export function release(db: Db, pid: number) {
   for (const t of ['contract', 'precontract', 'loan', 'lineup']) db.exec(`DELETE FROM ${t} WHERE player_id = ?`, [pid]);
   db.exec('UPDATE player SET club_id = NULL, number = NULL WHERE id = ?', [pid]);
 }
-function freeNum(db: Db, clubId: number, want = 0): number {
+export function freeNum(db: Db, clubId: number, want = 0): number {
   const used = new Set(db.rows<{ n: number }>('SELECT number AS n FROM player WHERE club_id = ? AND number IS NOT NULL', [clubId]).map((x) => x.n));
   if (want > 0 && !used.has(want)) return want;
   let n = 1; while (used.has(n)) n++;

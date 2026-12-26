@@ -5,7 +5,7 @@ import { ATTR_KEYS } from './attributes';
  * Regla: nunca se edita una migración ya publicada; se añade otra al final.
  */
 
-export const APP_VERSION = '0.37.0';
+export const APP_VERSION = '0.39.0';
 export const FORMAT_VERSION = 1;
 /** Hasta la fase 3 no hay motor real: los partidos de prueba son sintéticos. */
 export const ENGINE_VERSION = '0.1';
@@ -583,6 +583,21 @@ MIGRATIONS.push({
         AND NOT EXISTS (SELECT 1 FROM transfer t WHERE t.player_id = player.id AND t.to_club = player.club_id AND t.kind <> 'renovacion' AND (t.season > n.season OR (t.season = n.season AND t.day > n.day))));
   `,
 });
+MIGRATIONS.push({
+  version: 26,
+  name: 'puesto en el draft de cada jugador y finales igualados',
+  // v0.38: se rellena solo con cada elección (y si luego se corre un puesto); los reales, en draftinfo.ts.
+  sql: `
+    ALTER TABLE player ADD COLUMN draft_year INTEGER;
+    ALTER TABLE player ADD COLUMN draft_no INTEGER;
+    CREATE TABLE player_late (season INTEGER NOT NULL, player_id INTEGER NOT NULL, gp INTEGER NOT NULL DEFAULT 0, pts INTEGER NOT NULL DEFAULT 0, fga INTEGER NOT NULL DEFAULT 0, fgm INTEGER NOT NULL DEFAULT 0, fta INTEGER NOT NULL DEFAULT 0, ftm INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (season, player_id)) WITHOUT ROWID;
+    CREATE TRIGGER IF NOT EXISTS draft_ins_t AFTER INSERT ON draft_pick BEGIN UPDATE player SET draft_year = NEW.season, draft_no = NEW.pick WHERE id = NEW.player_id; END;
+    CREATE TRIGGER IF NOT EXISTS draft_upd_t AFTER UPDATE OF pick ON draft_pick BEGIN UPDATE player SET draft_no = NEW.pick WHERE id = NEW.player_id; END;
+    CREATE TRIGGER IF NOT EXISTS draft_del_t AFTER DELETE ON draft_pick WHEN EXISTS (SELECT 1 FROM player WHERE id = OLD.player_id AND draft_year = OLD.season) BEGIN UPDATE player SET draft_no = 0 WHERE id = OLD.player_id; END;
+    UPDATE player SET draft_no = 0, draft_year = (SELECT MAX(t.season) FROM transfer t WHERE t.player_id = player.id AND t.kind = 'universidad') WHERE id IN (SELECT player_id FROM transfer WHERE kind = 'universidad');
+    UPDATE player SET draft_year = (SELECT d.season FROM draft_pick d WHERE d.player_id = player.id ORDER BY d.season LIMIT 1), draft_no = (SELECT d.pick FROM draft_pick d WHERE d.player_id = player.id ORDER BY d.season LIMIT 1) WHERE id IN (SELECT player_id FROM draft_pick);
+  `,
+});
 /** v0.35: apunta un cambio de media con su motivo. */
 export type RatingKind = 'forma' | 'entreno' | 'crece' | 'edad' | 'asienta' | 'explota' | 'plan';
 export function logRating(db: Db, playerId: number, season: number, day: number, kind: RatingKind, delta: number, detail: string | null = null): void {
@@ -628,14 +643,14 @@ export function migrate(db: Db): number {
 }
 
 export const TABLES = [
-  'rating_log', 'universe', 'settings', 'schema_migrations', 'competition', 'club', 'player', 'player_attributes', 'season', 'game',
+  'player_late', 'rating_log', 'universe', 'settings', 'schema_migrations', 'competition', 'club', 'player', 'player_attributes', 'season', 'game',
   'game_team_box', 'game_player_box', 'game_shots', 'game_pbp', 'playoff_series', 'season_result',
   'player_season_stats', 'shot_zone_stats', 'import_batch', 'lineup', 'tactics', 'real_game_line', 'real_prediction', 'contract', 'transfer', 'news', 'club_season_finance', 'comp_group',
   'player_tendency', 'negotiation', 'market_offer', 'award', 'watch', 'scouted', 'player_training', 'loan', 'objective',
   'promise', 'lineup_unit', 'tactic_preset', 'draft_pick', 'hall_of_fame', 'retired_number', 'precontract', 'player_actions', 'player_action_stats', 'player_onoff', 'cash_log', 'game_mvp', 'month_award',
 ] as const;
 /** Tablas de la partida (todas menos ajustes y migraciones): se vacían al crear un universo. */
-export const GAME_TABLES = ['rating_log', 'game_mvp', 'month_award', 'cash_log', 'player_onoff', 'player_actions', 'player_action_stats', 'precontract', 'draft_pick', 'hall_of_fame', 'retired_number', 'promise', 'lineup_unit', 'tactic_preset', 'player_training', 'loan', 'objective', 'player_tendency', 'negotiation', 'market_offer', 'award', 'watch', 'scouted', 'comp_group', 'lineup', 'tactics', 'real_game_line', 'real_prediction', 'contract', 'transfer', 'news', 'club_season_finance', 'shot_zone_stats', 'player_season_stats', 'season_result', 'playoff_series', 'game_pbp', 'game_shots', 'game_player_box', 'game_team_box', 'game', 'season', 'player_attributes', 'player', 'club', 'competition', 'universe', 'import_batch'];
+export const GAME_TABLES = ['player_late', 'rating_log', 'game_mvp', 'month_award', 'cash_log', 'player_onoff', 'player_actions', 'player_action_stats', 'precontract', 'draft_pick', 'hall_of_fame', 'retired_number', 'promise', 'lineup_unit', 'tactic_preset', 'player_training', 'loan', 'objective', 'player_tendency', 'negotiation', 'market_offer', 'award', 'watch', 'scouted', 'comp_group', 'lineup', 'tactics', 'real_game_line', 'real_prediction', 'contract', 'transfer', 'news', 'club_season_finance', 'shot_zone_stats', 'player_season_stats', 'season_result', 'playoff_series', 'game_pbp', 'game_shots', 'game_player_box', 'game_team_box', 'game', 'season', 'player_attributes', 'player', 'club', 'competition', 'universe', 'import_batch'];
 
 /**
  * v0.34: estadísticas de las tablas para que SQLite elija bien los índices. Sin ellas, sumar los minutos de un jugador

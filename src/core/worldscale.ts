@@ -2,7 +2,7 @@
  * v0.35: escala mundial de atributos. «El 99 es el mejor del mundo en ese aspecto, y a partir de ahí todos los demás».
  *
  * 1. Lo que vale cada uno en cada aspecto (en puntos de siempre):
- *    · jugadores reales con estadísticas de la temporada 2026-27 (basketball-reference: NBA, Euroliga y Eurocup): el puesto
+ *    · jugadores reales con estadísticas de la temporada 2026-27 (NBA, y desde la v0.39 ACB, FEB, Europa, NCAA y Liga U): el puesto
  *      que ocupan en la estadística que mide ese aspecto (triples, libres, rebotes, asistencias, robos, tapones y puntos
  *      por 36 minutos), con más peso cuanto más han jugado; las de Europa se rebajan por el nivel de la liga;
  *    · el resto: lo normal para su media y su puesto más lo que le distingue (recortado un poco: antes mandaba la suerte).
@@ -14,6 +14,7 @@
  */
 import { ACB_ROSTERS, type RealProf, type RealRow, USER_TWEAKS } from '../data/acb2026';
 import { WORLD_ROSTERS } from '../data/world2026';
+import { REVIEW_V039 } from '../data/review039';
 import { ATTRS, ATTR_KEYS, type AttrKey, type Attrs, HEIGHT_MEAN, PROFILE, type Pos, compress, expand, overall, overallManual } from './attributes';
 import { type Db, getSetting, setSetting } from './schema';
 
@@ -73,6 +74,12 @@ export function realSkills(): Map<string, RealSkill> {
     }
     const old = cache.get(r[1]);
     if (!old || old.w < p.w) cache.set(r[1], { ovr: r[7], w: clamp(p.w, 0, 1), raw });
+  }
+  // v0.39: ACB, Primera FEB, Europa, NCAA y Liga U ya vienen con su nivel en cada aspecto (data/review039.ts).
+  for (const [name, v] of REVIEW_V039) {
+    const raw: RealSkill['raw'] = {};
+    for (const [k, d] of Object.entries(STAT_OF) as [AttrKey, { stat: Stat; w: number }][]) { const x = v[d.stat]; if (x !== null) raw[k] = x; }
+    cache.set(name, { ovr: v.ovr, w: v.w, raw });
   }
   return cache;
 }
@@ -171,9 +178,10 @@ export function scaleWorld(rows: ScaleRow[], old: boolean, yearsSince = 0): void
 }
 
 /** Media dada a cada jugador real en los datos de 2026-27 (las revisadas a mano mandan). */
-function declared(): Map<string, number> {
+function declared(custom: boolean): Map<string, number> {
   const out = new Map<string, number>();
   for (const packs of [WORLD_ROSTERS, ACB_ROSTERS]) for (const rs of Object.values(packs)) for (const r of rs) out.set(r[1], r[7]);
+  if (!custom) for (const [name, v] of REVIEW_V039) out.set(name, v.ovr); // v0.39: la revisión manda
   return out;
 }
 const KEY = 'scale.v035';
@@ -190,7 +198,7 @@ export function applyWorldScale(db: Db): number {
   const season = db.rows<{ s: number }>('SELECT game_season AS s FROM universe')[0]?.s;
   if (season === undefined) return 0;
   const old = !getSetting(db, `${KEY}.gen`);
-  const given = old ? null : declared();
+  const given = old ? null : declared(!!getSetting(db, 'pack.custom'));
   // En una partida nueva la media es la de los datos o, en los inventados, la de la fórmula de manual (los otros papeles no la hinchan).
   const goal = (r: Record<string, number | string | null>): number => {
     const g = String(r.origin ?? '').startsWith('real') ? given!.get(String(r.name)) : undefined;

@@ -446,9 +446,9 @@ function NewGame({ onDone, hasGame }: { onDone: (s: Status) => void; hasGame: bo
         {kind === 'acb' ? (
           <>
             <p className="muted">
-              Plantillas reales de la temporada 2026-27: <b>Liga ACB</b> (acb.com), <b>Primera FEB</b> (plantillas oficiales de la FEB), los clubes de <b>EuroLeague y EuroCup</b> que hay en el juego y la <b>NBA</b> (basketball-reference.com), más algunos <b>agentes libres</b> conocidos.
-              La <b>media de cada jugador es una estimación</b> a partir de sus estadísticas de esta temporada y de su trayectoria, no un dato oficial; atributos, potencial y contrato salen de ella. Lo que no trae la fuente (por ejemplo, la nacionalidad en la FEB o la altura en la NBA) también se estima. En la ficha se marca todo como «Estimado».
-              El resto de clubes extranjeros y la NCAA siguen siendo inventados. No hace falta SuperManagerLab.
+              Plantillas reales de la temporada 2026-27, a 26-12-2026: <b>Liga ACB</b> (acb.com), <b>Primera FEB</b> y canteras de la <b>Liga U</b> (feb.es), clubes de <b>EuroLeague, EuroCup y Champions League</b> (sus webs oficiales), <b>NBA</b> (basketball-reference.com), 32 universidades de la <b>NCAA</b> (ESPN) y la <b>G League</b>, más algunos <b>agentes libres</b> conocidos.
+              La <b>media de cada jugador es una estimación</b> a partir de lo que lleva esta temporada y de su trayectoria, no un dato oficial; atributos, potencial y contrato salen de ella. Lo que no trae la fuente también se estima. En la ficha se marca todo como «Estimado».
+              El resto de clubes extranjeros siguen siendo inventados. No hace falta SuperManagerLab.
             </p>
             <div className="row">
               <button className="sec" onClick={() => packRef.current?.click()}>{pack ? 'Usar otro fichero' : 'Usar mis propias plantillas (JSON)'}</button>
