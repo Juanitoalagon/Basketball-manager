@@ -10,6 +10,7 @@ import { Loading, type Nav, Tabs, useData, Toast, usePersist, useSticky } from '
 import { Fold } from './shell';
 import { RivalReport } from './preview';
 import { TeamActions } from './actions';
+import { DefensePanel, Delta, useDefTable } from './defense';
 
 export const LEVELS: [Level, string][] = [['menos', 'Menos'], ['normal', 'Normal'], ['mas', 'Más']];
 const KIND_LABEL: Record<string, string> = { rim: 'Cerca del aro', paint: 'Pintura', mid: 'Media distancia', three: 'Triples' };
@@ -33,7 +34,7 @@ const fitShort = (f: number) => (f >= 6 ? 'muy bien' : f >= 2 ? 'encaja' : f > -
  * Selector de sistema con su encaje con tu plantilla. v0.36: botones de una línea; la explicación solo del elegido, y la
  * de todos si se pide.
  */
-export function SystemPicker<T extends string>({ value, onChange, table, fits }: { value: T; onChange: (v: T) => void; table: Record<T, { label: string; hint: string }>; fits?: { key: T; fit: number }[] }) {
+export function SystemPicker<T extends string>({ value, onChange, table, fits, delta }: { value: T; onChange: (v: T) => void; table: Record<T, { label: string; hint: string }>; fits?: { key: T; fit: number }[]; /** v0.38: puntos por partido que cambiaría contra el próximo rival. */ delta?: Record<T, number> }) {
   const [all, setAll] = usePersist('sys.hints', false);
   return (
     <>
@@ -43,7 +44,7 @@ export function SystemPicker<T extends string>({ value, onChange, table, fits }:
           return (
             <button key={k} className={value === k ? 'on' : ''} aria-pressed={value === k} title={table[k].hint} onClick={() => onChange(k)}>
               <span>{table[k].label.replace(/ \(.*\)$| rápida$/, '')}</span>
-              {k !== 'equilibrado' && f !== undefined && fitShort(f) !== 'normal' && <small className={fitClass(f)}>{fitShort(f)}</small>}
+              {delta ? value !== k && <Delta v={delta[k]} /> : k !== 'equilibrado' && f !== undefined && fitShort(f) !== 'normal' && <small className={fitClass(f)}>{fitShort(f)}</small>}
               {all && <small className="hint">{table[k].hint}</small>}
             </button>
           );
@@ -151,6 +152,7 @@ export function TacticsEditor({ clubId, nav }: { clubId: number; nav: Nav }) {
   const [t, setT] = useState<Tactics | null>(null);
   const atkId = typeof t?.attack === 'number' ? t.attack : 0;
   const atk = useData<{ id: number; name: string }[]>('names', { ids: atkId ? [atkId] : [] }, [atkId]);
+  const defT = useDefTable(next.data?.game?.id, t?.defense ?? DEFAULT_DEFENSE);
   const [msg, setMsg] = useState<string | null>(null);
   const [sub, setSub] = useSticky<'atq' | 'def' | 'mas'>('tac.sub', 'atq');
   useEffect(() => {
@@ -159,7 +161,6 @@ export function TacticsEditor({ clubId, nav }: { clubId: number; nav: Nav }) {
   if (!data || !t) return <Loading error={error} />;
   const def = t.defense!;
   const up = (x: Partial<Tactics>) => { setT({ ...t, ...x }); setMsg(null); };
-  const upDef = (x: Partial<Defense>) => up({ defense: { ...def, ...x } });
   const save = async (v: Tactics) => {
     await call('setTactics', { clubId, tactics: { ...v, defense: { ...v.defense!, mark: null, special: data.defense?.special ?? null, matchups: data.defense?.matchups ?? {} } } });
     setMsg('Guardado. Se aplica desde el próximo partido; en directo puedes cambiarlo cuando quieras.');
@@ -182,6 +183,11 @@ export function TacticsEditor({ clubId, nav }: { clubId: number; nav: Nav }) {
         <p className="muted small">El encaje compara a tu mejor quinteto con lo que pide cada sistema. Un sistema que encaja mejora el acierto (hasta un 4 %); uno que no encaja, lo empeora. Ritmo rápido: más posesiones y contraataques; lento: menos posesiones, útil contra rivales mejores.</p>
       </section>
       <section>
+        <h3>Plan de ataque</h3>
+        <button className={`autoatk ${t.atkAuto ? 'on' : ''}`} aria-pressed={!!t.atkAuto} onClick={() => up({ atkAuto: !t.atkAuto })}>Que lo lleve tu segundo<small>Por dónde atacar, con quién y contra quién: lo elige para cada partido y lo repasa en cada cuarto y tiempo muerto</small></button>
+        {t.atkAuto && <p className="muted small">Lo demás (a quién atacar, para quién jugar, espaciado y tiros) lo decide él. En directo ves qué ha puesto y puedes volver a mandar tú.</p>}
+      </section>
+      {!t.atkAuto && <section>
         <h3>A quién atacar</h3>
         <div className="segs wrap">
           <button className={(t.attack ?? 'auto') === 'auto' ? 'on' : ''} onClick={() => up({ attack: 'auto' })}>Lo que vea el equipo</button>
@@ -189,30 +195,39 @@ export function TacticsEditor({ clubId, nav }: { clubId: number; nav: Nav }) {
           {typeof t.attack === 'number' && <button className="on" onClick={() => up({ attack: 'auto' })}>A por {atk.data?.find((x) => x.id === t.attack)?.name ?? 'un rival'} ✕</button>}
         </div>
         <p className="muted small">{t.attack === 'libre' ? 'Nadie busca al defensor flojo ni el lado débil del rival a propósito.' : typeof t.attack === 'number' ? 'Solo en el próximo partido: su par sube a bloquear para que tenga que defender, y quien lo tenga delante se la juega más.' : 'Buscan al defensor flojo del rival y el tiro que peor defiende. Cuanto más listos sean los que están en pista, mejor lo ven. En la previa y en directo puedes elegir a uno concreto.'}</p>
-      </section>
+      </section>}
       <section>
         <h3>Rebote en ataque</h3>
         <BoardsPicker value={t.boards ?? 'auto'} onPick={(v) => up({ boards: v })} />
       </section>
-      <section>
-        <h3>Espaciado</h3>
+      {!t.atkAuto && <section>
+        <h3>Espaciado y para quién jugar</h3>
         <select className="wide" aria-label="Espaciado" value={t.spacing ?? 'auto'} onChange={(e) => up({ spacing: e.target.value as Spacing })}>
           {(Object.keys(SPACINGS) as Spacing[]).map((k) => <option key={k} value={k}>{SPACINGS[k].label}</option>)}
         </select>
         <p className="muted small">{SPACINGS[t.spacing ?? 'auto'].hint}.</p>
         <div className="slot">
           <span className="sl">Jugar para</span>
-          <select value={t.focus ?? ''} onChange={(e) => up({ focus: e.target.value ? Number(e.target.value) : null })}>
+          <select value={t.focus ?? ''} onChange={(e) => up({ focus: e.target.value ? Number(e.target.value) : null, focus2: null })}>
             <option value="">Nadie en especial</option>
             <option value="-1">Los exteriores (bases, escoltas y aleros)</option>
             <option value="-2">Los interiores (ala-pívots y pívots)</option>
             {(roster.data ?? []).map((p) => <option key={p.id} value={p.id}>{p.name} · {p.pos1} · {p.ovr}</option>)}
           </select>
         </div>
+        {(t.focus ?? 0) > 0 && (
+          <div className="slot">
+            <span className="sl">Y con él</span>
+            <select value={t.focus2 ?? ''} onChange={(e) => up({ focus2: e.target.value ? Number(e.target.value) : null })}>
+              <option value="">Nadie más</option>
+              {(roster.data ?? []).filter((p) => p.id !== t.focus).map((p) => <option key={p.id} value={p.id}>{p.name} · {p.pos1} · {p.ovr}</option>)}
+            </select>
+          </div>
+        )}
         {t.focus ? <label className="row tight small"><input type="checkbox" checked={!!t.focusOnce} onChange={(e) => up({ focusOnce: e.target.checked })} /> Solo para el próximo partido</label> : null}
-        <p className="muted small">Más balones para ese jugador, sin cambiar sus tendencias. Lo que elijas en directo vale solo para ese partido; aquí vale para todos, salvo que marques «Solo para el próximo partido».</p>
-      </section>
-      <Fold title="Plan de tiro del equipo" hint={(['three', 'mid', 'paint', 'rim'] as const).filter((k) => t.shot[k] !== 'normal').map((k) => `${KIND_LABEL[k]}: ${t.shot[k] === 'mas' ? 'más' : 'menos'}`).join(' · ') || 'Todo normal'}>
+        <p className="muted small">Más balones para ese jugador, sin cambiar sus tendencias. Con dos, juegan el bloqueo directo entre ellos (mejor si uno bota y el otro bloquea o se abre). Lo que elijas en directo vale solo para ese partido; aquí vale para todos, salvo que marques «Solo para el próximo partido».</p>
+      </section>}
+      {!t.atkAuto && <Fold title="Plan de tiro del equipo" hint={(['three', 'mid', 'paint', 'rim'] as const).filter((k) => t.shot[k] !== 'normal').map((k) => `${KIND_LABEL[k]}: ${t.shot[k] === 'mas' ? 'más' : 'menos'}`).join(' · ') || 'Todo normal'}>
         {(['three', 'mid', 'paint', 'rim'] as const).map((k) => (
           <div key={k} className="slot">
             <span className="sl">{KIND_LABEL[k]}</span>
@@ -220,29 +235,16 @@ export function TacticsEditor({ clubId, nav }: { clubId: number; nav: Nav }) {
           </div>
         ))}
         <p className="muted small">Afecta a todos: buscar más un tipo de tiro aumenta su volumen y baja algo su acierto (son tiros más forzados); buscar menos, lo contrario. Para un jugador concreto, usa sus tendencias.</p>
-      </Fold>
+      </Fold>}
       <Fold title="Qué hace cada uno en ataque" hint="Las tres acciones preferidas de cada jugador">
         <p className="muted small">Tres acciones por jugador, en orden de preferencia. En verde, las que encajan con tu sistema de ataque (y tu espaciado, si lo fijas); en rojo, las que tu sistema frena. Con ✎, las que has elegido tú (el resto, automáticas).{(t.offense ?? 'equilibrado') === 'equilibrado' && (t.spacing ?? 'auto') === 'auto' ? ' Con ataque equilibrado y espaciado automático ninguna está favorecida: elige un sistema para ver cuáles le encajan.' : ''} Cuánto usa cada una cambia en cada posesión según el partido.</p>
         <TeamActions clubId={clubId} nav={nav} />
       </Fold>
       </>)}
       {sub === 'def' && (<>
-      <section>
-        <h3>Sistema defensivo</h3>
-        <button className={`autoatk ${t.defAuto ? 'on' : ''}`} aria-pressed={!!t.defAuto} onClick={() => up({ defAuto: true })}>Según el rival<small>Tu ayudante la elige para cada partido y la repasa en cada cuarto y tiempo muerto, como los rivales</small></button>
-        <SystemPicker<DefSystem> value={(t.defAuto ? '' : def.system ?? 'individual') as DefSystem} onChange={(v) => up({ defAuto: false, defense: { ...def, system: v } })} table={DEF_SYS} fits={fits.data?.def} />
-        {!t.defAuto && <>
-        <div className="slot tight">
-          <span className="sl">Intensidad</span>
-          <Tabs<Level> small value={def.pressure} onChange={(v) => upDef({ pressure: v })} options={PRESSURE} />
-        </div>
-        <div className="slot tight">
-          <span className="sl">Prioridad</span>
-          <Tabs<DefFocus> small value={def.focus} onChange={(v) => upDef({ focus: v })} options={FOCUS} />
-        </div>
-        </>}
-        <p className="muted small">{DEF_HELP} Los emparejamientos, el dos contra uno y negar el balón se eligen en el partido en directo (pestaña Táctica).</p>
-      </section>
+      <DefensePanel def={def} auto={!!t.defAuto} table={defT} fits={fits.data?.def} autoText="Tu ayudante la elige para cada partido y la repasa en cada cuarto y tiempo muerto, como los rivales" onAuto={() => up({ defAuto: true })} onChange={(x) => up({ defAuto: false, defense: { ...def, ...x } })}>
+        <p className="muted small">{DEF_HELP} Los emparejamientos y los marcajes especiales (2x1, trampas tras bloqueo, caja y uno…) se eligen en el partido en directo, en la pestaña Táctica.</p>
+      </DefensePanel>
       </>)}
       {sub === 'mas' && (<>
       <PresetsPanel clubId={clubId} current={t} onApplied={(x) => { setT({ ...DEFAULT_TACTICS, ...x, defense: { ...DEFAULT_DEFENSE, ...x.defense, mark: null } }); setMsg('Plan aplicado y guardado.'); }} />

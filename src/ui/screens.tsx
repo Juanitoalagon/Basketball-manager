@@ -1,4 +1,5 @@
 /** Pantallas del juego: inicio, plantilla, ficha de jugador, partidos, hoja de partido y liga. */
+import { InvestorCard } from './investors';
 import React, { useEffect, useMemo, useState } from 'react';
 import { teamInk } from './ink';
 import { PlayCourt, hasPlay } from './playcourt';
@@ -112,6 +113,7 @@ export function HomeScreen({ nav, adv, log, day }: { nav: Nav; adv: Advance; log
       {u.phase === 'fin' && <SeasonSummary nav={nav} />}
       {u.phase === 'regular' && u.game_day === 0 && <NewSeasonDraft nav={nav} season={u.game_season} />}
       <PendingPanel clubId={data.club.id} nav={nav} />
+      <InvestorCard clubId={data.club.id} />
       {data.sponsorPending && <SponsorsPanel clubId={data.club.id} compact />}
       <section className="nextmatch poster" style={posterVars(data.club.colors, data.rival?.colors ?? null)}>
         {data.next ? (() => {
@@ -539,6 +541,9 @@ function PassportBox({ id, clubId, onDone }: { id: number; clubId: number; onDon
   );
 }
 
+/** v0.38: «Draft 2015: n.º 4». */
+export const draftText = (no: number, year: number | null) => (no > 0 ? `Draft ${year}: n.º ${no}` : `Draft${year ? ` ${year}` : ''}: no elegido`);
+
 export function PlayerScreen({ id, nav, myClub, onChanged, viewer = false }: { id: number; nav: Nav; myClub: number; onChanged: () => void; /** v0.34: en «Mi jugador» se mira, no se ficha. */ viewer?: boolean }) {
   const { data, error, reload } = useData<PlayerData>('player', { id }, [id]);
   const [tab, setTab] = useSticky<PTab>(`player.tab.${id}`, 'res');
@@ -582,6 +587,7 @@ export function PlayerScreen({ id, nav, myClub, onChanged, viewer = false }: { i
           <span>Env. {(Number(p.wingspan_cm) / 100).toFixed(2).replace('.', ',')} m</span>
           <CupoTag nationality={String(p.nationality)} full />
           <span>{p.hand === 'L' ? 'Zurdo' : 'Diestro'}</span>
+          {p.draft_no !== null && p.draft_no !== undefined && <span className={Number(p.draft_no) > 0 && Number(p.draft_no) <= 14 ? 'on' : ''} title={Number(p.draft_no) > 0 ? `Draft de la NBA de ${p.draft_year}: ${Number(p.draft_no) <= 30 ? 'primera' : 'segunda'} ronda` : 'Se presentó al draft de la NBA y nadie le eligió'}>{draftText(Number(p.draft_no), p.draft_year === null ? null : Number(p.draft_year))}</span>}
         </div>
         {p.mood_note && <p className="small" style={{ margin: '6px 0 0' }}>Moral {String(p.morale)} · <span className="muted">{String(p.mood_note)}</span>{Number(p.fatigue) > 0.25 && <span className="warn"> · cansado ({Math.round(Number(p.fatigue) * 100)} %)</span>}</p>}
         {p.retiring !== null && p.retiring !== undefined && Number(p.retiring) === data.season && <p className="small warn" style={{ margin: '4px 0 0' }}>Ha anunciado que se retirará al final de la temporada.</p>}
@@ -653,7 +659,7 @@ export function PlayerScreen({ id, nav, myClub, onChanged, viewer = false }: { i
 
       {tab === 'attr' && (
         <>
-          <ProfileBlocks id={id} attrs={data.attrs} prev={data.prevAttrs} extra={[
+          <ProfileBlocks id={id} nav={nav} attrs={data.attrs} prev={data.prevAttrs} extra={[
             // v0.20: la longevidad como un valor más (no suma a la media): 50 normal; cada año de más que tarda en notar la edad, +6.
             ...(data.longevo.l >= 0 ? [{ block: 'fis', label: 'Longevidad', value: Math.min(99, 50 + 6 * data.longevo.l), title: 'Cuánto tarda en notar la edad. No cuenta para la media.' } as Extra] : []),
             ...(data.marketing ? [{ block: 'men', label: 'Tirón mediático', value: data.marketing.appeal, title: 'Lo que vende: camisetas, patrocinio y entradas. No cuenta para la media.' } as Extra] : []),
@@ -862,6 +868,12 @@ export function PlaySteps({ e, names }: { e: number[]; names: Record<number, str
   return t ? <small className="steps">{t}</small> : null;
 }
 /** Un plan de defensa en el relato: sistema, prioridad, marcaje y presión. */
+/** v0.38: «Cambio de ataque: abrirse y juego de dos entre Fulano y Mengano». */
+const atkText = (extra: number, a: number, b: number, n: (id: number) => string) => {
+  const way = Math.floor(extra / 100) % 10, prey = Math.floor(extra / 1000);
+  const x = [way === 1 ? 'abrirse y tirar' : way === 2 ? 'ir hacia dentro' : '', a && b ? `juego de dos entre ${n(a)} y ${n(b)}` : a ? `jugar para ${n(a)}` : '', prey ? `a por ${n(prey)}` : ''].filter(Boolean);
+  return x.length ? `Cambio de ataque: ${x.length > 1 ? `${x.slice(0, -1).join(', ')} y ${x.at(-1)}` : x[0]}` : 'Cambio de ataque: cada uno lee el partido';
+};
 const planLine = (p: DefPlan, n: (id: number) => string) => planText(p, n) + (p.pressure === 'mas' ? ', con presión' : p.pressure === 'menos' ? ', sin arriesgar' : '');
 export function pbpText(e: number[], names: Record<number, string>): string {
   const [type, , , , p1, p2, extra] = e as [number, number, number, number, number, number, number];
@@ -888,7 +900,7 @@ export function pbpText(e: number[], names: Record<number, string>): string {
     case EV.SUB: return `Cambio: entra ${n(p1)} por ${n(p2)}`;
     case EV.TIMEOUT: return 'Tiempo muerto';
     case EV.INJ: return `${n(p1)} se lesiona y se retira`;
-    case EV.ADJUST: return extra % 100 === ADJ.PLAN ? `Cambio de defensa: ${planLine(planOf(extra, p2), n)}` : extra === ADJ.MATCH ? `Ajuste defensivo: ${n(p1)} pasa a defender a ${n(p2)}` : extra === ADJ.DENY ? `Ajuste del descanso: niegan el balón a ${n(p2)}` : extra === ADJ.DOUBLE ? `Ajuste del descanso: 2 contra 1 a ${n(p2)}`
+    case EV.ADJUST: return extra % 100 === ADJ.ATTACK ? atkText(extra, p1, p2, n) : extra % 100 === ADJ.PLAN ? `Cambio de defensa: ${planLine(planOf(extra, p2), n)}` : extra === ADJ.MATCH ? `Ajuste defensivo: ${n(p1)} pasa a defender a ${n(p2)}` : extra === ADJ.DENY ? `Ajuste del descanso: niegan el balón a ${n(p2)}` : extra === ADJ.DOUBLE ? `Ajuste del descanso: 2 contra 1 a ${n(p2)}`
       : extra === ADJ.PERIM ? 'Cambio de defensa: salen a los tiradores (cierran el perímetro)'
       : extra === ADJ.PAINT ? 'Cambio de defensa: cierran la pintura'
       : extra === ADJ.ZONE ? 'Cambio de defensa: zona 2-3 para cerrar la pintura'

@@ -73,3 +73,36 @@ dl { grid-template-columns: minmax(6.2em, 34%) minmax(0, 1fr); gap: 5px 10px; al
 .pbp li.play { cursor: pointer; } .pbp li .pcourt { grid-column: 1 / -1; }
 .pbp li .seeplay { border: 0; background: none; padding: 2px 0 0; min-height: 0; font: inherit; font-size: 0.86rem; color: var(--accent-ink, var(--accent)); text-decoration: underline; text-underline-offset: 2px; display: block; }
 .atktips .advice li > .row { flex-wrap: nowrap; gap: 2px; align-items: center; } .atktips .advice li .link { min-width: 32px; padding: 0 6px; }
+
+/* v0.38: los mejores en un atributo */
+.attr.tap { cursor: pointer; }
+.attr.tap .an { text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 3px; }
+.atop { margin: 4px 0 10px; padding: 8px; background: var(--bg); border-radius: 6px; }
+.atop ol { margin: 6px 0; }
+.atop li { padding: 0; border: 0; } .atop li.gap { padding: 0 10px; line-height: 1; }
+.atop li button { display: grid; grid-template-columns: 2.6em minmax(0, 1fr) 2.2em; gap: 6px; align-items: center; width: 100%; min-height: 40px; padding: 4px; background: none; border: 0; border-top: 1px solid var(--line); border-radius: 0; color: var(--ink); text-align: left; font-weight: 400; }
+.atop li.me button { background: var(--card); }
+.atop .rk { color: var(--muted); font-weight: 600; font-size: 0.85rem; } .atop .nm small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.atop .nm { min-width: 0; } .atop .av { text-align: right; }
+
+/* v0.38: qué querrían por un jugador */
+.trade h4 { margin: 14px 0 4px; } .trade h4:first-child { margin-top: 0; } .trade .tk { margin: 8px 0 2px; }
+.asks li { padding: 0; border: 0; margin: 4px 0; }
+.asks button { display: flex; justify-content: space-between; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 6px 10px; text-align: left; font-weight: 400; }
+.asks button > span { min-width: 0; } .asks button > small { text-align: right; flex: none; max-width: 40%; } .asks button.on { outline: 2px solid var(--accent); }
+.trade .segs { margin: 6px 0; }
+
+/* v0.38: defensa con números y marcajes */
+.seg3 { display: grid; grid-template-columns: 5.4em minmax(0, 1fr); gap: 8px; align-items: center; margin-top: 8px; }
+.seg3 .sl { color: var(--muted); font-size: 0.88rem; }
+.seg3 .segs button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0; line-height: 1.15; min-height: 42px; padding: 3px 4px; font-size: 0.86rem; }
+.seg3 .segs button small { font-size: 0.74rem; font-variant-numeric: tabular-nums; }
+.opts.sys button > small.good, .opts.sys button > small.bad, .seg3 small.good, .seg3 small.bad { font-weight: 700; } .opts.sys button > small.good, .seg3 small.good { color: var(--good); } .opts.sys button > small.bad, .seg3 small.bad { color: var(--bad); }
+.mlist .mrow .mbot select + select { flex: 1.15 1 0; } .mrow select.marked { outline: 2px solid var(--accent); } .mhint { margin: 4px 0 0; }
+
+.atkplan .idea { margin-top: 8px; } .atkplan .idea p { margin: 0 0 4px; } .atkplan .idea ul { margin: 0 0 8px; } .atkplan .idea li { padding: 2px 0; border: 0; }
+.live2 details h4 { margin: 14px 0 4px; }
+.report .advice .why { display: block; margin-top: 2px; color: var(--muted); font-size: 0.86em; line-height: 1.4; }
+.asks button > small .good { display: block; }
+.seg3 .segs { display: flex; } .seg3 .segs button { flex: 1 1 auto; }
+.investor .deal li { padding: 2px 0; border: 0; } .investor > p { margin: 4px 0; }

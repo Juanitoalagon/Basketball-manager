@@ -83,7 +83,7 @@ function TipList({ title, tips, onApply, empty, cls }: { title: string; tips: SC
         <ul className="plain advice">
           {tips.map((t, i) => (
             <li key={i}>
-              <span>{t.text}</span>
+              <span>{t.why ? <><b>{t.text}</b><small className="why">{t.why}</small></> : t.text}</span>
               {t.advice && <button className="sec" onClick={() => onApply({ text: t.text, advice: t.advice! })}>Aplicar</button>}
             </li>
           ))}
@@ -123,9 +123,9 @@ export function RivalReport({ gameId, nav, onApplied }: { gameId: number; nav: N
       <p className="tap" onClick={() => nav.player(data.danger.id)}>
         Su peligro: <b>{data.danger.name}</b> <span className="muted">{data.danger.pos} · {data.danger.archetype}{data.danger.ppg !== null ? ` · ${f1(data.danger.ppg)} puntos por partido` : ''}</span> ›
       </p>
+      <TipList title="Qué haría yo" cls="" tips={data.advice} onApply={(a) => void apply(a)} empty={data.defAuto ? `Nada más. La defensa ya va según el rival: ${data.defPlan.text}.${data.atkAuto ? ' El ataque lo lleva tu segundo.' : ''}` : data.atkAuto ? 'Nada más. El ataque lo lleva tu segundo.' : 'Nada: tu plan ya encaja con este rival.'} />
       <TipList title="Cómo hacerles daño" cls="hurt" tips={data.hurt} onApply={(a) => void apply(a)} empty="Sin puntos flojos claros: jugad a lo vuestro." />
       <TipList title="Cómo os harán daño" cls="risk" tips={data.risk} onApply={(a) => void apply(a)} empty="Nada en lo que destaquen sobre la liga." />
-      <TipList title="Qué cambiaría yo" cls="" tips={data.advice} onApply={(a) => void apply(a)} empty={data.defAuto ? `Nada más. La defensa ya va según el rival: ${data.defPlan.text}.` : 'Nada: tu plan ya encaja con este rival.'} />
       {undo && <p className="small">✓ Aplicado: {undo.text} <button className="link" onClick={() => void revert()}>Deshacer</button></p>}
       <p className="muted small">Lo que apliques vale solo para el próximo partido; después vuelve tu táctica de siempre.</p>
     </section>
