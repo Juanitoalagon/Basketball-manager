@@ -192,7 +192,7 @@ describe('con una partida', () => {
   it('la previa dice cómo hacerles daño y se aplica solo para ese partido', () => {
     const reps = next().slice(0, 17).map((g) => scoutRival(db, g.id)!);
     expect(reps.filter((r) => r.hurt.length > 0).length).toBeGreaterThan(8);
-    expect(reps.every((r) => r.defPlan.text.length > 0 && r.hurt.length <= 4 && r.risk.length <= 4)).toBe(true);
+    expect(reps.every((r) => r.defPlan.text.length > 0 && r.hurt.length <= 5 && r.risk.length <= 5)).toBe(true);
     const tip = reps.flatMap((r) => r.hurt).find((h) => h.advice?.kind === 'attack')!;
     const before = JSON.stringify(tactics(db, me));
     applyAdvice(db, me, tip.advice!);

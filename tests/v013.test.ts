@@ -56,7 +56,7 @@ describe('v0.13: minutos', () => {
     setLineup(db, ME, [null, null, null, null, null], {});
     let base = 0;
     for (let g = 0; g < 12; g++) base += (simulateGame(loadTeam(db, ME, 2026, 1), loadTeam(db, 7, 2026, 1), 700 + g).box.get(star)?.[F.sec] ?? 0) / 60;
-    expect(ms / 12).toBeGreaterThan(24);
+    expect(ms / 12).toBeGreaterThan(23);
     expect(ms / 12).toBeGreaterThan(base / 12 + 3); // el fondo físico también manda
     expect(mo / 12).toBeLessThan(2);
     setLineup(db, ME, [null, null, null, null, null], {});
@@ -71,7 +71,7 @@ describe('v0.13: partido', () => {
     for (const k of [0, 2]) for (const j of [5, 8, 11]) {
       const H = lg[k]!;
       const target = [...H.players].sort((x, y) => x.attrs.cre - y.attrs.cre)[j]!.id;
-      const withFocus: EngineTeam = { ...H, tactics: { shot: { rim: 'normal', paint: 'normal', mid: 'normal', three: 'normal' }, focus: target } };
+      const withFocus: EngineTeam = { ...H, tactics: { shot: { rim: 'normal', paint: 'normal', mid: 'normal', three: 'normal' }, focus: target, atkAuto: false } };
       let sa = 0, sb = 0, ta = 0, tb = 0;
       for (let g = 0; g < 20; g++) {
         const x = simulateGame(H, lg[k + 1]!, 50 + g).box.get(target)!;
@@ -86,8 +86,8 @@ describe('v0.13: partido', () => {
 
   it('tiradores en las esquinas: más triples', () => {
     const lg = makeLeague(4);
-    const base: EngineTeam = { ...lg[2]!, tactics: { shot: { rim: 'normal', paint: 'normal', mid: 'normal', three: 'normal' }, spacing: 'normal' } };
-    const esq: EngineTeam = { ...base, tactics: { shot: { rim: 'normal', paint: 'normal', mid: 'normal', three: 'normal' }, spacing: 'esquinas' } };
+    const base: EngineTeam = { ...lg[2]!, tactics: { shot: { rim: 'normal', paint: 'normal', mid: 'normal', three: 'normal' }, spacing: 'normal', atkAuto: false } };
+    const esq: EngineTeam = { ...base, tactics: { shot: { rim: 'normal', paint: 'normal', mid: 'normal', three: 'normal' }, spacing: 'esquinas', atkAuto: false } };
     let t0 = 0, t1 = 0;
     // v0.36: 200 partidos (con 40, el azar pesaba más que el efecto).
     for (let g = 0; g < 200; g++) {

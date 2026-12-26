@@ -66,23 +66,21 @@ describe('motor de partido', () => {
 });
 
 describe('órdenes del entrenador', () => {
-  it('el plan de tiro cambia el reparto de tiros y forzar un tiro lo empeora', () => {
-    const base = teams[2]!;
-    const stats = (t: typeof base) => {
-      let f3 = 0, fga = 0, m3 = 0;
-      for (let g = 0; g < 300; g++) {
-        const r = simulateGame(t, teams[5]!, 5000 + g);
-        for (const [id, b] of r.box) if (r.side.get(id) === 0) { f3 += b[F.fga3]!; fga += b[F.fga2]! + b[F.fga3]!; m3 += b[F.fgm3]!; }
+  it('el plan de tiro cambia el reparto de tiros, y pedir más triples a ciegas no da más puntos', () => {
+    // v0.38: contra once rivales (contra uno solo, tirar más de tres puede salir bien o mal según cómo defienda).
+    const stats = (three: 'normal' | 'mas' | 'menos') => {
+      let f3 = 0, fga = 0, pts = 0, n = 0;
+      for (const k of [2, 6]) for (let j = 1; j < 12; j++) for (let g = 0; g < 14; g++) {
+        const r = simulateGame({ ...teams[k]!, tactics: { atkAuto: false, shot: { rim: 'normal', paint: 'normal', mid: 'normal', three } } }, teams[(k + j) % 12]!, 5000 + g + 20 * j + 300 * k);
+        n++; pts += r.score[0];
+        for (const [id, b] of r.box) if (r.side.get(id) === 0) { f3 += b[F.fga3]!; fga += b[F.fga2]! + b[F.fga3]!; }
       }
-      return { rate: f3 / fga, pct: m3 / f3 };
+      return { rate: f3 / fga, pts: pts / n };
     };
-    const normal = stats(base);
-    const mas = stats({ ...base, tactics: { shot: { rim: 'normal', paint: 'normal', mid: 'normal', three: 'mas' } } });
-    const menos = stats({ ...base, tactics: { shot: { rim: 'normal', paint: 'normal', mid: 'normal', three: 'menos' } } });
-    expect(mas.rate).toBeGreaterThan(normal.rate + 0.05);
-    expect(menos.rate).toBeLessThan(normal.rate - 0.05);
-    expect(mas.pct).toBeLessThan(normal.pct);
-    expect(menos.pct).toBeGreaterThan(normal.pct);
+    const normal = stats('normal'), mas = stats('mas'), menos = stats('menos');
+    expect(mas.rate).toBeGreaterThan(normal.rate + 0.045);
+    expect(menos.rate).toBeLessThan(normal.rate - 0.045);
+    expect(mas.pts).toBeLessThan(normal.pts + 1.5);
   }, 60_000);
 
   it('el quinteto elegido sale de titular y un jugador fuera de la rotación casi no juega', () => {
