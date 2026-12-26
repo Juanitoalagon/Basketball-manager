@@ -9,17 +9,21 @@
  *    0,7 · defensa exterior + 0,3 · agilidad, o interior, 0,6 · defensa interior + 0,4 · tapón), la defensa que menos
  *    puntos les deja según gameplan.ts, para quién jugar, espaciado, sistema de ataque y ritmo.
  */
-import { type AttackPlan, type Boards, type EngineTeam, type Level, isOffAuto, DEF_SYS, type DefFocus, type DefSystem, OFF_SYS, type OffSystem, type Pace, SPACINGS, type Spacing, type Tactics, VS, fitBonus, offFits, ratings } from './engine';
-import { type CoachMan, type DefPlan, bestDefense, planText, rotationMen } from './gameplan';
+import { type AttackPlan, type Boards, type MarkMode, type EngineTeam, type Level, isOffAuto, DEF_SYS, type DefFocus, type DefSystem, OFF_SYS, type OffSystem, type Pace, SPACINGS, type Spacing, type Tactics, VS, fitBonus, offFits, ratings } from './engine';
+import { type CoachMan, type DefPlan, bestDefense, expectedPoints, planText } from './gameplan';
 import { POSITIONS, overall, overallAt } from './attributes';
 import { type Db, bumpRevision, getSetting, setSetting, transaction } from './schema';
 import { getUniverse, loadTeam } from './season';
 import { compOfClub, playerLines, tactics } from './queries';
 import { archetype } from './archetype';
 import type { Attrs, Pos } from './attributes';
+import { type AtkInput, type AtkSet, attackIdeas, bestAttack, ideaWhy, sameSet, setOf, setTitle } from './attackplan';
+import { menOf, PER_GAME } from './deftable';
+import { lateOf, posPlural, rivalForm } from './rivalform';
+import { surnameOf } from '../ui/shortname';
 
 export type Advice =
-  | { kind: 'matchup'; attacker: number; defender: number; special: 'negar' | 'dos' | null }
+  | { kind: 'matchup'; attacker: number; defender: number; special: MarkMode | null }
   | { kind: 'focus'; focus: DefFocus }
   | { kind: 'system'; system: DefSystem }
   | { kind: 'playfor'; target: number }
@@ -33,12 +37,13 @@ export type Advice =
   | { kind: 'shot'; shot: 'rim' | 'paint' | 'mid' | 'three'; level: Level }
   /** v0.37: rebote en ataque, y dejar que el sistema de ataque cambie según el quinteto. */
   | { kind: 'boards'; boards: Boards }
-  | { kind: 'offauto' };
+  | { kind: 'offauto' }
+  /** v0.38: el plan de ataque entero. */
+  | { kind: 'atkplan'; set: AtkSet };
 
 /** Lo que tiene una rotación, pesado por minutos: para compararla con las demás de la liga. */
 const TEAM_KEYS = ['aro', 'fuera', 'balon', 'rebote', 'tiro', 'dentro', 'robo'] as const;
 type TeamKey = (typeof TEAM_KEYS)[number];
-const menOf = (t: EngineTeam): CoachMan[] => rotationMen(t.players, (p) => overall(p.attrs, p.pos1, p.height_cm), (p) => ratings(p.attrs, p.height_cm, 0, p.wingspan_cm));
 function teamProfile(men: CoachMan[]): Record<TeamKey, number> {
   const w = (f: (x: CoachMan) => number, xs = men) => xs.reduce((a, x) => a + x.m * f(x), 0) / Math.max(0.01, xs.reduce((a, x) => a + x.m, 0));
   const top = (f: (x: CoachMan) => number, n: number) => w(f, [...men].sort((a, b) => b.m * f(b) - a.m * f(a)).slice(0, n));
@@ -48,7 +53,7 @@ function teamProfile(men: CoachMan[]): Record<TeamKey, number> {
   };
 }
 /** Puesto del club en la liga en cada cosa (1 = el mejor). */
-function leagueRanks(db: Db, comp: number, season: number, club: number): { rank: Record<TeamKey, number>; n: number } {
+export function leagueRanks(db: Db, comp: number, season: number, club: number): { rank: Record<TeamKey, number>; n: number } {
   const ids = db.rows<{ id: number }>('SELECT id FROM club WHERE competition_id = ?', [comp]).map((x) => x.id);
   const all = [...new Set([...ids, club])].map((id) => ({ id, v: teamProfile(menOf(loadTeam(db, id, season, comp))) }));
   const rank = Object.fromEntries(TEAM_KEYS.map((k) => [k, [...all].sort((a, b) => b.v[k] - a.v[k]).findIndex((x) => x.id === club) + 1])) as Record<TeamKey, number>;
@@ -59,7 +64,7 @@ export function weakDefenders(men: CoachMan[]): { m: CoachMan; gap: number }[] {
   const avgD = men.reduce((a, x) => a + x.m * x.r.perD, 0) / Math.max(0.01, men.reduce((a, x) => a + x.m, 0));
   return men.filter((x) => x.m >= 0.37).map((m) => ({ m, gap: avgD - m.r.perD })).filter((x) => x.gap >= 7).sort((a, b) => b.gap * b.m.m - a.gap * a.m.m);
 }
-export interface Tip { text: string; advice?: Advice }
+export interface Tip { text: string; /** Por qué, en letra pequeña. */ why?: string; advice?: Advice }
 
 export function scoutRival(db: Db, gameId: number) {
   const u = getUniverse(db)!;
@@ -108,8 +113,8 @@ export function scoutRival(db: Db, gameId: number) {
   const bd = bestDefense(theirMen, myMen, myPlan, null, { base: myPlan.system, loyal: 0.5, keepPressure: true });
   const defAuto = !!tactics(db, me).defAuto;
   // El marcaje especial, solo si a la cuenta le sale que compensa.
-  const special: 'negar' | 'dos' | null = bd.plan.special?.id === danger.id && bd.plan.special.mode !== 'flotar' ? bd.plan.special.mode : null;
-  const advice: { text: string; advice: Advice }[] = [];
+  const special: MarkMode | null = bd.plan.special?.id === danger.id && bd.plan.special.mode !== 'flotar' ? bd.plan.special.mode : null;
+  const advice: { text: string; why?: string; advice: Advice }[] = [];
   const matchDone = !!stopper && myD.matchups?.[danger.id] === stopper.id && (!special || (myD.special?.id === danger.id && myD.special?.mode === special));
   if (stopper && !matchDone) {
     advice.push({
@@ -117,43 +122,22 @@ export function scoutRival(db: Db, gameId: number) {
       advice: { kind: 'matchup', attacker: danger.id, defender: stopper.id, special },
     });
   }
-  // Lo que se enseña va rebajado: en los partidos se nota unos dos tercios de lo que dice la cuenta.
-  if (!defAuto && bd.gain >= 1) advice.push({ text: `Defensa: ${planText(bd.plan, name)}. Unos ${Math.max(1, Math.round(0.65 * bd.gain))} puntos menos por 100 posesiones que con la que tienes.`, advice: { kind: 'defense', plan: bd.plan } });
+  // v0.38: en puntos por partido, que se entiende mejor (la cuenta está ajustada con partidos simulados).
+  const perGame = bd.gain * PER_GAME;
+  const defTip = !defAuto && perGame >= 0.8 ? { text: `Defensa: ${lowerFirst(planText(bd.plan, name))}.`, why: `Unos ${perGame.toFixed(1).replace('.', ',')} puntos menos por partido que con la que tienes.`, advice: { kind: 'defense' as const, plan: bd.plan } } : null;
+  // v0.38: el ataque, en un solo plan (attackplan.ts), con lo que se sabe de sus otros partidos.
+  const form = rivalForm(db, opp, me, season, g.competition_id);
+  const short = (id: number) => surnameOf(name(id));
+  const input: AtkInput = { mine: myMen, theirs: theirMen, allowed: form.lean };
+  const idea = bestAttack(input);
+  const mySet = setOf(tactics(db, me));
+  const atkAuto = !!tactics(db, me).atkAuto;
+  const atkTip = !atkAuto && idea && !sameSet(idea.set, mySet) ? { text: `Ataque: ${lowerFirst(setTitle(idea.set, short) ?? 'cada uno a lo suyo')}.`, why: `${ideaWhy(idea, input, short, form.three ? { three: form.three.pct, rank: form.three.rank, n: form.three.n } : null).join(' ')}`, advice: { kind: 'atkplan' as const, set: idea.set } } : null;
+  if (defTip) advice.unshift(defTip);
+  if (atkTip) advice.unshift(atkTip);
   // v0.13: consejos de ataque.
   const myT = tactics(db, me);
-  const theirTop = [...theirTeam.players].sort((a, b) => ovrOf(db, b.id, season) - ovrOf(db, a.id, season)).slice(0, 8);
-  // Jugar para: el puesto donde mi mejor jugador natural saca más ventaja a su mejor jugador de ese puesto.
-  let edgeBest: { mine: (typeof mine)[number]; theirs: (typeof theirTop)[number]; edge: number; pos: string } | null = null;
-  for (const pos of POSITIONS) {
-    const m = mine.filter((p) => p.pos1 === pos || p.pos2 === pos).sort((a, b) => overallAt(b.attrs, b, pos) - overallAt(a.attrs, a, pos))[0];
-    const t = theirTop.filter((p) => p.pos1 === pos || p.pos2 === pos).sort((a, b) => overallAt(b.attrs, b, pos) - overallAt(a.attrs, a, pos))[0];
-    if (!m || !t) continue;
-    const inside = pos === 'PF' || pos === 'C';
-    const edge = overallAt(m.attrs, m, pos) - overallAt(t.attrs, t, pos) + (inside ? 0.3 * (m.height_cm - t.height_cm) : 0.15 * (m.attrs.spd + m.attrs.agi - t.attrs.spd - t.attrs.agi) / 2);
-    if (edge >= 5 && (!edgeBest || edge > edgeBest.edge)) edgeBest = { mine: m, theirs: t, edge, pos };
-  }
-  if (edgeBest && myT.focus !== edgeBest.mine.id) {
-    advice.push({ text: `En ${edgeBest.pos} les sacas ventaja: ${name(edgeBest.mine.id)} contra ${name(edgeBest.theirs.id)}. Que el ataque pase por él.`, advice: { kind: 'playfor', target: edgeBest.mine.id } });
-  }
-  // Espaciado según mis tiradores y mis interiores.
   const myFive = mine.slice(0, 5);
-  const shooters = mine.filter((p) => p.attrs.sht3 >= 68).length;
-  const bigShooter = myFive.some((p) => (p.pos1 === 'C' || p.pos1 === 'PF') && p.attrs.sht3 >= 62);
-  const myBigs = mine.filter((p) => p.pos1 === 'C' || p.pos1 === 'PF').slice(0, 3);
-  const theirBigs = theirTop.filter((p) => p.pos1 === 'C' || p.pos1 === 'PF').slice(0, 3);
-  const bigEdge = myBigs.length && theirBigs.length ? avg(myBigs, (p) => p.height_cm + 0.3 * p.attrs.post + 0.2 * p.attrs.oreb) - avg(theirBigs, (p) => p.height_cm + 0.3 * p.attrs.intd + 0.2 * p.attrs.dreb) : 0;
-  const insideBigs = myFive.filter((p) => (p.pos1 === 'C' || p.pos1 === 'PF') && p.attrs.sht3 < 62).length;
-  const spacing: Spacing = bigEdge >= 6 ? 'grandes' : bigShooter && shooters >= 3 ? 'cinco' : insideBigs === 1 && shooters >= 3 ? 'cuatro' : shooters >= 3 ? 'esquinas' : 'normal';
-  // Con «según quién esté en pista» el espaciado ya se adapta solo.
-  if (spacing !== 'normal' && (myT.spacing ?? 'auto') !== 'auto' && myT.spacing !== spacing) {
-    advice.push({
-      text: spacing === 'grandes' ? `Tus interiores son más grandes que los suyos: juega con ${SPACINGS.grandes.label.toLowerCase()}.`
-        : spacing === 'cinco' ? `Tienes tiradores y un interior que tira: ${SPACINGS.cinco.label.toLowerCase()} para vaciar la pintura.`
-        : spacing === 'cuatro' ? `Tienes ${shooters} tiradores y un pívot de dentro: ${SPACINGS.cuatro.label.toLowerCase()}.`
-        : `Tienes ${shooters} buenos tiradores: ponlos en las esquinas para abrir la pista.`,
-      advice: { kind: 'spacing', spacing },
-    });
-  }
   // Sistema de ataque que mejor encaja con mi plantilla contra su defensa.
   const theirDef = (oppT.defense?.system ?? 'individual') as DefSystem;
   const myFits = offFits(myFive);
@@ -177,40 +161,62 @@ export function scoutRival(db: Db, gameId: number) {
   const pos = (k: TeamKey) => `${them.rank[k]}.º de ${them.n}`;
   const hurt: Tip[] = [];
   const myAtk = myT.attack ?? 'auto';
-  for (const w of weakDefenders(theirMen).slice(0, 2)) {
-    hurt.push({ text: `${name(w.m.p.id)} (${w.m.p.pos1}) defiende mal fuera: ${Math.round(w.m.r.perD)}, y sus compañeros ${Math.round(w.m.r.perD + w.gap)}. Buscadle en los bloqueos.`, ...(myAtk !== w.m.p.id ? { advice: { kind: 'attack' as const, target: w.m.p.id } } : {}) });
-  }
-  const shotTip = (k: 'rim') => (myT.shot?.[k] !== 'mas' ? { advice: { kind: 'shot' as const, shot: k, level: 'mas' as const } } : {});
-  if (low('aro')) hurt.push({ text: `Protegen mal el aro (${pos('aro')}): id hacia dentro.`, ...shotTip('rim') });
-  if (low('fuera')) hurt.push({ text: `Defienden mal lejos del aro (${pos('fuera')}): los exteriores tendrán sitio para atacar y tirar.` });
-  if (low('balon')) hurt.push({ text: `Cuidan mal el balón (${pos('balon')}): presionadles.`, ...(myPlan.pressure !== 'mas' ? { advice: { kind: 'pressure' as const, pressure: 'mas' as const } } : {}) });
+  const pct = (x: number) => `${(100 * x).toFixed(0)} %`;
+  const f1 = (x: number) => x.toFixed(1).replace('.', ',');
+  const bad = (x: { rank: number; n: number } | null) => !!x && x.rank > Math.ceil(x.n * 0.67);
+  const good = (x: { rank: number; n: number } | null) => !!x && x.rank <= Math.max(1, Math.floor(x.n * 0.28));
+  const way = (w: 'dentro' | 'abiertos') => { if (idea?.way) return {}; const i = attackIdeas(input).find((q) => q.way === w && !q.who.length && !q.prey); return i && !sameSet(i.set, mySet) && idea?.way !== w ? { advice: { kind: 'atkplan' as const, set: i.set } } : {}; };
+  // Por dónde: lo que enseñan sus plantillas y lo que les ha pasado en los partidos de esta temporada.
+  const weakIn = low('aro') || bad(form.two), weakOut = low('fuera') || bad(form.three);
+  if (weakIn && (!weakOut || them.rank.aro >= them.rank.fuera)) hurt.push({ text: `Flojos cerca del aro${low('aro') ? ` (${pos('aro')} protegiéndolo)` : ''}${form.two && bad(form.two) ? `: les meten un ${pct(form.two.pct)} de dos (${form.two.rank}.º de ${form.two.n})` : ''}. ${high('fuera') || good(form.three) ? 'Y fuera defienden bien: jugad para los interiores.' : idea?.way === 'abiertos' ? 'Si os salen a los tiradores, ahí queda sitio.' : 'Id hacia dentro.'}`, ...way('dentro') });
+  if (weakOut) hurt.push({ text: `Flojos lejos del aro${low('fuera') ? ` (${pos('fuera')})` : ''}${form.three && bad(form.three) ? `: les meten un ${pct(form.three.pct)} de tres (${form.three.rank}.º de ${form.three.n})` : ''}. ${idea?.way === 'dentro' ? 'Si se cierran, el triple va a estar libre.' : 'Jugad abiertos, con tiradores en las esquinas.'}`, ...way('abiertos') });
+  if (form.worstPos) hurt.push({ text: `Los ${posPlural(form.worstPos.pos)} les hacen ${f1(form.worstPos.pts)} puntos por partido, ${f1(form.worstPos.pts - form.worstPos.avg)} más de lo normal.` });
   // v0.37: cargar el rebote: si ellos rebotean mal y vosotros bien, con botón (si no lo decide ya el ayudante).
   const myBoards = myT.boards ?? 'auto';
   if (low('rebote')) {
     const strong = us.rank.rebote <= us.n / 2;
-    hurt.push({ text: `Sufren en su rebote (${pos('rebote')})${strong ? ' y vosotros reboteáis bien' : ''}: cargad el rebote ofensivo.${myBoards === 'auto' ? ' Tu ayudante ya lo manda cuando compensa con los que estén en pista.' : ''}`, ...(myBoards === 'auto' || myBoards === 'cargar' ? {} : { advice: { kind: 'boards' as const, boards: 'cargar' as const } }) });
+    hurt.push({ text: `Sufren en su rebote (${pos('rebote')})${strong ? ' y vosotros reboteáis bien' : ''}: cargad el rebote ofensivo.${myBoards === 'auto' ? ' Tu ayudante ya lo manda cuando compensa.' : ''}`, ...(myBoards === 'auto' || myBoards === 'cargar' ? {} : { advice: { kind: 'boards' as const, boards: 'cargar' as const } }) });
+  }
+  if (low('balon')) {
+    // Apretar cansa y carga de faltas: solo se propone si a la cuenta le sale que compensa.
+    const press = (expectedPoints(theirMen, myMen, { ...bd.plan, pressure: 'mas' }, null) - expectedPoints(theirMen, myMen, { ...bd.plan, pressure: 'normal' }, null)) * PER_GAME;
+    const yes = press <= -0.5 && myPlan.pressure !== 'mas';
+    hurt.push({ text: `Cuidan mal el balón (${pos('balon')})${yes ? `: apretando, ${f1(-press)} puntos menos por partido, a cambio de más cansancio y faltas.` : myPlan.pressure === 'mas' ? ': ya les apretáis.' : ': habrá robos sin tener que apretar.'}`, ...(yes && !defAuto ? { advice: { kind: 'pressure' as const, pressure: 'mas' as const } } : {}) });
   }
   if (low('tiro')) hurt.push({ text: `Tienen poco tiro de fuera (${pos('tiro')}): se les puede dejar tirar.` });
+  // El que peor defiende, al final, y solo si lo hace mal para su puesto (un pívot siempre defiende fuera peor que un base).
+  const weak = weakDefenders(theirMen).map((w) => ({ ...w, gap: w.gap - (w.m.p.pos1 === 'C' ? 9 : w.m.p.pos1 === 'PF' ? 5 : 0) })).filter((w) => w.gap >= 6 && idea?.prey !== w.m.p.id).sort((a, b) => b.gap - a.gap)[0];
+  if (weak) hurt.push({ text: `${name(weak.m.p.id)} (${weak.m.p.pos1}) defiende mal para su puesto: ${Math.round(weak.m.r.perD)} fuera. ${weak.m.p.pos1 === 'C' || weak.m.p.pos1 === 'PF' ? 'Sacadle al bloqueo directo.' : 'Que tenga que defender el balón.'}`, ...(myAtk !== weak.m.p.id ? { advice: { kind: 'attack' as const, target: weak.m.p.id } } : {}) });
   const risk: Tip[] = [];
-  const mineWeak = weakDefenders(myMen)[0];
-  if (mineWeak) risk.push({ text: `Irán a por ${name(mineWeak.m.p.id)}: defensa exterior ${Math.round(mineWeak.m.r.perD)}, y la media de los vuestros, ${Math.round(mineWeak.m.r.perD + mineWeak.gap)}.` });
-  if (high('tiro')) risk.push({ text: `De los que mejor tiran de tres (${pos('tiro')}).` });
-  if (high('dentro')) risk.push({ text: `Muy fuertes cerca del aro (${pos('dentro')}).` });
-  if (high('aro')) risk.push({ text: `Protegen muy bien el aro (${pos('aro')}): cuesta entrar.` });
+  if (form.late) {
+    const own = lateOf(db, me, season);
+    const line = (l: NonNullable<typeof own>) => `${l.pts} puntos en ${l.gp} finales apretados${l.fga >= 6 ? `, ${l.fgm}/${l.fga} en tiros` : ''}`;
+    const us2 = own ? (own.est ? ` Vosotros, el balón a ${name(own.id)}.` : ` De los vuestros, ${name(own.id)}: ${line(own)}.`) : '';
+    risk.push({ text: `${form.late.est ? `Si llega igualado, lo normal es que se la juegue ${name(form.late.id)}.` : `Si llega igualado, se la juega ${name(form.late.id)}: ${line(form.late)}.`}${us2}` });
+  }
+  if (form.last?.theirs && form.last.theirs.pts >= 16) risk.push({ text: `La última vez (${form.last.score}) os hizo ${form.last.theirs.pts} puntos ${name(form.last.theirs.id)}${form.last.mine && form.last.mine.pts >= 16 ? `; por los tuyos, ${form.last.mine.pts} de ${name(form.last.mine.id)}` : ''}.` });
+  if (high('tiro')) risk.push({ text: `De los que mejor tiran de tres (${pos('tiro')})${high('dentro') ? ` y muy fuertes cerca del aro (${pos('dentro')}): si os cerráis, os matan fuera, y si salís, dentro` : bd.plan.focus === 'perimetro' ? ': salid a los tiradores' : ''}.`, ...(!defAuto && !defTip && !high('dentro') && myPlan.focus !== 'perimetro' && bd.plan.focus === 'perimetro' ? { advice: { kind: 'focus' as const, focus: 'perimetro' as const } } : {}) });
+  else if (high('dentro')) risk.push({ text: `Muy fuertes cerca del aro (${pos('dentro')})${low('tiro') ? ' y sin tiro' : ''}${bd.plan.focus === 'pintura' ? ': cerrad la pintura' : ''}.`, ...(!defAuto && !defTip && low('tiro') && myPlan.focus !== 'pintura' && bd.plan.focus === 'pintura' ? { advice: { kind: 'focus' as const, focus: 'pintura' as const } } : {}) });
+  if (high('aro')) risk.push({ text: `Protegen muy bien el aro (${pos('aro')})${idea?.way === 'dentro' ? ', aunque lo de fuera lo defienden todavía mejor' : ': cuesta entrar. Sacad de ahí a su pívot con un interior que tire, o tirad tras bloqueo'}.` });
   if (high('fuera')) risk.push({ text: `De los que mejor defienden fuera (${pos('fuera')}).` });
   if (high('robo') && us.rank.balon > us.n / 2) risk.push({ text: `Roban mucho (${pos('robo')}) y a vosotros os cuesta cuidar el balón.` });
   if (high('rebote')) risk.push({ text: `Cierran muy bien su rebote (${pos('rebote')}).` });
+  const mineWeak = weakDefenders(myMen)[0];
+  if (mineWeak) risk.push({ text: `Irán a por ${name(mineWeak.m.p.id)}: defensa exterior ${Math.round(mineWeak.m.r.perD)}, y la media de los vuestros, ${Math.round(mineWeak.m.r.perD + mineWeak.gap)}.` });
   return {
-    hurt: hurt.slice(0, 4), risk: risk.slice(0, 4), defAuto, defPlan: { text: planText(bd.plan, name), gain: bd.gain },
+    hurt: hurt.slice(0, 5).map(clean), risk: risk.slice(0, 5).map(clean), defAuto, atkAuto, defPlan: { text: planText(bd.plan, name), gain: bd.gain },
     attack: myAtk === 'auto' || myAtk === 'libre' ? (myAtk as AttackPlan) : { id: myAtk, name: name(myAtk) },
     opp, oppName: db.rows<{ name: string }>('SELECT name FROM club WHERE id = ?', [opp])[0]?.name ?? '',
     offense: `${OFF_SYS[off].label} (se adapta a su quinteto)`, defense: DEF_SYS[(oppT.defense?.system ?? 'individual') as DefSystem].label, pace: oppT.pace ?? 'normal',
     danger: { id: danger.id, name: name(danger.id), pos: danger.pos1, ppg, archetype: archetype(danger.attrs, danger.pos1 as Pos, danger.height_cm).label },
     three: theirs, leagueThree: league, threePct: theirsPct, leagueThreePct: leaguePct,
-    advice,
+    advice: advice.map(clean),
   };
 }
 
+/** «Fulano Jr..» → «Fulano Jr.» */
+const clean = <T extends { text: string; why?: string }>(t: T): T => { const f = (x: string) => x.replace(/\.\.(?!\.)/g, '.'); return { ...t, text: f(t.text), ...(t.why ? { why: f(t.why) } : {}) }; };
+const lowerFirst = (t: string) => (t ? t[0]!.toLowerCase() + t.slice(1) : t);
 const avg = <T>(xs: T[], f: (x: T) => number) => (xs.length ? xs.reduce((a, x) => a + f(x), 0) / xs.length : 0);
 function ovrOf(db: Db, id: number, season: number): number {
   return db.rows<{ ovr: number }>('SELECT ovr FROM player_attributes WHERE player_id = ? AND season = ?', [id, season])[0]?.ovr ?? 0;
@@ -224,7 +230,7 @@ function saveTactics(db: Db, clubId: number, t: Tactics) {
 const ADVICE_PATHS: Record<Advice['kind'], string[]> = {
   matchup: ['defense.matchups', 'defense.special'], focus: ['defense.focus'], system: ['defense.system'],
   playfor: ['focus'], spacing: ['spacing'], offense: ['offense'], pace: ['pace'],
-  attack: ['attack'], defense: ['defense.system', 'defense.focus', 'defense.special'], pressure: ['defense.pressure'], shot: ['shot'], boards: ['boards'], offauto: ['offAuto'],
+  attack: ['attack'], defense: ['defense.system', 'defense.focus', 'defense.special', 'defense.line'], pressure: ['defense.pressure'], shot: ['shot'], boards: ['boards'], offauto: ['offAuto'], atkplan: ['attack', 'focus', 'focus2', 'spacing', 'shot', 'atkAuto'],
 };
 type OnceEntry = { path: string; old: unknown; now: unknown };
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -262,10 +268,11 @@ export function applyAdvice(db: Db, clubId: number, a: Advice): Tactics {
       d.special = a.special ? { id: a.attacker, mode: a.special } : d.special ?? null;
     } else if (a.kind === 'focus') d.focus = a.focus;
     else if (a.kind === 'system') d.system = a.system;
-    else if (a.kind === 'defense') { d.system = a.plan.system; d.focus = a.plan.focus; d.special = a.plan.special; }
+    else if (a.kind === 'defense') { d.system = a.plan.system; d.focus = a.plan.focus; d.special = a.plan.special; d.line = a.plan.line ?? 'media'; }
     else if (a.kind === 'pressure') d.pressure = a.pressure;
     const out: Tactics = { ...t, defense: d };
     if (a.kind === 'playfor') out.focus = a.target;
+    else if (a.kind === 'atkplan') Object.assign(out, a.set, { atkAuto: false });
     else if (a.kind === 'spacing') out.spacing = a.spacing;
     else if (a.kind === 'offense') { out.offense = a.offense; out.offAuto = false; }
     else if (a.kind === 'pace') out.pace = a.pace;

@@ -588,7 +588,32 @@ export function aiBalanceTrades(db: Db, rng: Rng, max: number): string[] {
 
 /* ───────────── Intercambios ───────────── */
 
-export interface TradeProposal { give: number[]; get: number; cash: number }
+/**
+ * `cash`: lo que pones tú (en negativo, lo que te dan ellos). v0.38: `deal`, contrato nuevo que firma contigo el que llega.
+ */
+export interface TradeProposal { give: number[]; get: number; cash: number; deal?: { salary: number; years: number } | null }
+/**
+ * v0.38: contrato nuevo en un intercambio. Subirle el sueldo lo acepta siempre. Para bajárselo tiene que compensarle: como mucho un
+ * 10 % menos, más un 5 % por cada temporada que le añadas (hasta un 15 %), un 12 % si quería irse de su club y un 5 % si el tuyo le
+ * atrae más. Nunca por debajo de lo que pediría para firmar contigo desde cero; si eso es más de lo que cobra, no baja, y alargarle
+ * el contrato cuesta lo que pediría.
+ */
+export function tradeDeal(db: Db, playerId: number, clubId: number, years: number): { now: number; left: number; need: number; until: number; why: string } {
+  const e = econOf(db, playerId);
+  const now = e.salary ?? 0;
+  const left = Math.max(1, e.yearsLeft + 1);
+  const y = Math.max(1, Math.min(5, Math.round(years)));
+  const base = Math.round(requiredSalary(db, playerId, clubId, y, null) * (1 - given(db, playerId, clubId)));
+  const p = db.rows<{ wants_out: number; listed: number }>('SELECT wants_out, listed FROM player WHERE id = ?', [playerId])[0]!;
+  const out = p.wants_out > 0 || p.listed > 0 || e.econ.morale < 40;
+  const better = e.club_id !== null && attractiveness(db, clubId) > attractiveness(db, e.club_id) + 0.03;
+  const cut = 0.1 + Math.min(0.15, 0.05 * Math.max(0, y - left)) + (out ? 0.12 : 0) + (better ? 0.05 : 0);
+  const need = base >= now ? (y > left ? base : now) : Math.max(base, now * (1 - cut));
+  const why = base >= now ? (y > left ? 'Por alargarle el contrato quiere lo que pediría en el mercado' : 'En el mercado ya pediría más de lo que cobra: no baja')
+    : `Puede bajar hasta un ${Math.round(cut * 100)} %${out ? ', porque quería salir de su club' : better ? ', porque tu club le atrae más' : ''}${y < 5 && y - left < 3 ? '; con más años, algo más' : ''}`;
+  const u = getUniverse(db)!;
+  return { now, left, need: Math.round(need / 5_000) * 5_000, until: u.game_season + (u.phase === 'fin' ? 1 : 0) + y - 1, why };
+}
 /**
  * v0.18: lo que vale un jugador en un intercambio para un club que compite (no su precio de venta). Manda lo que
  * rinde ahora: 1 M€ con 65 de media y el doble por cada 4 puntos más (los buenos valen mucho más que dos normales).
@@ -648,11 +673,15 @@ export function tradeValue(db: Db, p: TradeProposal) {
   const share = Math.min(1, worthGiven / Math.max(1, wantedWorth));
   const wanted = round(direct, 5_000);
   const scaled = parts.map((x) => ({ ...x, value: round((x.value / Math.max(1, wantedWorth)) * direct, 5_000), counted: round((x.counted / Math.max(1, wantedWorth)) * direct, 5_000) }));
-  const offered = round(direct * share, 5_000) + Math.max(0, p.cash);
-  return { other, parts: scaled, offered, wanted, target: { id: target.id, name: target.name, value: wanted, salary: target.salary ?? 0 } };
+  // v0.38: si lo que das vale bastante más de lo que piden, te pueden compensar con dinero (un 70 % de lo que sobra).
+  const over = p.give.length ? Math.max(0, worthGiven / Math.max(1, wantedWorth) - 1) : 0;
+  const back = over > 0.1 ? Math.floor((0.7 * (over - 0.1) * direct) / 10_000) * 10_000 : 0;
+  const offered = round(direct * share, 5_000) + p.cash + (p.cash < 0 ? Math.min(-p.cash, back) : 0);
+  return { back, other, parts: scaled, offered, wanted, target: { id: target.id, name: target.name, value: wanted, salary: target.salary ?? 0 } };
 }
 
-export function proposeTrade(db: Db, p: TradeProposal): MarketResult & { counter?: number } {
+/** Por qué no se puede hacer un cambio, sin entrar en si les compensa (null = se puede). */
+function tradeBlock(db: Db, p: TradeProposal): MarketResult | null {
   const u = getUniverse(db)!;
   const me = u.user_club_id!;
   const w = windowState(db);
@@ -667,9 +696,10 @@ export function proposeTrade(db: Db, p: TradeProposal): MarketResult & { counter
     if (g.club_id !== me) return { ok: false, message: 'Solo puedes ofrecer jugadores tuyos.' };
     if (g.tempDaysLeft !== null && g.tempDaysLeft < 60) return { ok: false, message: `${g.name} tiene un contrato temporal de pocas semanas: no se puede traspasar.` };
   }
-  const cash = Math.max(0, Math.round(p.cash));
+  const cash = Math.round(p.cash);
   const myCash = db.rows<{ cash: number; budget: number }>('SELECT cash, budget FROM club WHERE id = ?', [me])[0]!;
   if (cash > myCash.cash) return { ok: false, message: `No tienes esa caja: dispones de ${eur(myCash.cash)}.` };
+  if (cash < 0 && -cash > Number(db.rows<{ cash: number }>('SELECT cash FROM club WHERE id = ?', [other])[0]!.cash)) return { ok: false, message: `${clubName(db, other)} no tiene ese dinero en caja.` };
   // Plantillas y cupos después del cambio.
   const mySize = rosterSize(db, me) - p.give.length + 1;
   const otherSize = rosterSize(db, other) + p.give.length - 1;
@@ -698,11 +728,24 @@ export function proposeTrade(db: Db, p: TradeProposal): MarketResult & { counter
     if (theirs.nac < Math.min(CUPO_RULES.minNac, now.nac) && !canRefillNationals(db, other)) return { ok: false, message: `${clubName(db, other)} se quedaría con ${theirs.nac} nacionales y no tiene canteranos ni agentes libres nacionales para reponerlo. Ofrécele un nacional.` };
   }
   // Sueldos: los dos clubes tienen que poder pagar lo que entra.
-  const salIn = target.salary ?? 0;
+  const salIn = p.deal ? p.deal.salary : target.salary ?? 0;
+  const salTheirs = target.salary ?? 0;
   const salOut = p.give.reduce((a, id) => a + (econOf(db, id).salary ?? 0), 0);
-  if (payroll(db, me) - salOut + salIn > wageLimit(db, me)) return { ok: false, message: 'Con ese cambio te pasas del presupuesto salarial.' };
+  if (payroll(db, me) - salOut + salIn > wageLimit(db, me)) return { ok: false, message: `Con ese cambio te pasas del presupuesto salarial${p.deal ? '' : ': prueba a negociar un contrato nuevo más bajo con él'}.` };
   const theirBudget = db.rows<{ budget: number }>('SELECT budget FROM club WHERE id = ?', [other])[0]!.budget;
-  if (payroll(db, other) - salIn + salOut > theirBudget * 1.05) return { ok: false, message: `${clubName(db, other)} no puede asumir esos sueldos.` };
+  if (payroll(db, other) - salTheirs + salOut > theirBudget * 1.05) return { ok: false, message: `${clubName(db, other)} no puede asumir esos sueldos.` };
+  return null;
+}
+
+export function proposeTrade(db: Db, p0: TradeProposal): MarketResult & { counter?: number; needSalary?: number } {
+  const u = getUniverse(db)!;
+  const me = u.user_club_id!;
+  const cash = Math.round(p0.cash);
+  const p: TradeProposal = { ...p0, cash, deal: p0.deal ? { salary: Math.max(0, Math.round(p0.deal.salary / 5_000) * 5_000), years: Math.max(1, Math.min(5, Math.round(p0.deal.years))) } : null };
+  const block = tradeBlock(db, p);
+  if (block) return block;
+  const target = econOf(db, p.get);
+  const other = target.club_id!;
   const party = -me;
   if (patience(db, p.get, party) <= 0) return { ok: false, message: `${clubName(db, other)} no quiere hablar más de ${target.name} esta temporada.` };
   const v = tradeValue(db, p);
@@ -717,13 +760,30 @@ export function proposeTrade(db: Db, p: TradeProposal): MarketResult & { counter
       counter: v.wanted - v.offered + cash,
       message: left <= 0
         ? `${clubName(db, other)} da por cerradas las negociaciones por ${target.name}.`
-        : `${clubName(db, other)} lo rechaza: valora lo que ofreces en ${eur(v.offered)} y quiere ${eur(v.wanted)}. Añadiendo ${eur(v.wanted - v.offered)} en dinero, aceptaría. Paciencia: ${left} %.`,
+        : `${clubName(db, other)} lo rechaza: valora lo que ofreces en ${eur(v.offered)} y quiere ${eur(v.wanted)}. ${cash < 0 ? 'Pidiendo menos dinero' : `Añadiendo ${eur(v.wanted - v.offered)} en dinero`}, aceptaría. Paciencia: ${left} %.`,
     };
+  }
+  // v0.38: el contrato nuevo lo tiene que aceptar él.
+  const deal = p.deal ? { ...p.deal, ...tradeDeal(db, p.get, me, p.deal.years) } : null;
+  if (deal) {
+    if (patience(db, p.get, me) <= 0) return { ok: false, message: `${target.name} no quiere hablar de su contrato contigo esta temporada. Aún puedes hacer el cambio con el que tiene.` };
+    if (deal.salary < deal.need) {
+      haggleOn(db, p.get, me, (deal.need - deal.salary) / Math.max(1, deal.need), 0.08);
+      const again = tradeDeal(db, p.get, me, deal.years);
+      return { ok: false, needSalary: again.need, message: `${clubName(db, other)} acepta el cambio, pero ${target.name} no firma por ${eur(deal.salary)}: por ${deal.years} ${deal.years === 1 ? 'temporada' : 'temporadas'} pide ${eur(again.need)} (cobra ${eur(deal.now)}). ${again.why}.` };
+    }
   }
   transaction(db, () => {
     movePlayer(db, p.get, other, me, 0, 'cambio', false);
     for (const id of p.give) movePlayer(db, id, me, other, 0, 'cambio', false);
     aiRefillNationals(db, other);
+    if (deal) {
+      db.exec('UPDATE contract SET salary = ?, until = ?, until_date = NULL WHERE player_id = ?', [deal.salary, deal.until, p.get]);
+      db.exec("INSERT INTO transfer (season, day, player_id, from_club, to_club, fee, salary, until, kind) VALUES (?,?,?,?,?,0,?,?,'renovacion')", [u.game_season, u.game_day, p.get, me, me, deal.salary, deal.until]);
+      // Un aumento se agradece; una rebaja, no.
+      const up = deal.now ? deal.salary / deal.now - 1 : 0;
+      db.exec('UPDATE player SET morale = MAX(0, MIN(100, morale + ?)) WHERE id = ?', [Math.round(Math.max(-6, Math.min(8, 30 * up))), p.get]);
+    }
     if (cash) {
       cashReason(db, 'Intercambio');
       db.exec('UPDATE club SET cash = cash - ? WHERE id = ?', [cash, me]);
@@ -731,7 +791,7 @@ export function proposeTrade(db: Db, p: TradeProposal): MarketResult & { counter
     }
     db.exec('UPDATE player SET morale = MAX(0, morale - 6) WHERE id IN (' + [p.get, ...p.give].join(',') + ')');
     const names = p.give.map((id) => econOf(db, id).name).join(' y ');
-    addNews(db, 'cambio', `Intercambio: ${target.name} llega desde ${clubName(db, other)}${names ? ` a cambio de ${names}` : ''}${cash ? ` y ${eur(cash)}` : ''}.`, me, p.get);
+    addNews(db, 'cambio', `Intercambio: ${target.name} llega desde ${clubName(db, other)}${names ? ` a cambio de ${names}` : ''}${cash > 0 ? ` y ${eur(cash)}` : cash < 0 ? `; además te pagan ${eur(-cash)}` : ''}${deal ? `. Firma por ${eur(deal.salary)} hasta ${deal.until + 1}` : ''}.`, me, p.get);
     bumpRevision(db);
   });
   return { ok: true, message: `¡Hecho! ${target.name} es tu jugador.` };
@@ -801,4 +861,82 @@ export function tradeSearch(db: Db, playerId: number) {
     }
   }
   return out;
+}
+
+/**
+ * v0.38: qué querría su club por un jugador. Mira tu plantilla con los ojos del otro club (lo que rinden, si entrarían en su
+ * rotación y si les falta gente en su puesto) y devuelve los que más les gustan y cambios que aceptaría hoy, ya comprobados
+ * (plantillas, cupos y sueldos): uno por uno, uno más dinero, dos por uno, o solo dinero.
+ */
+export interface AskPlayer { id: number; name: string; pos: string; ovr: number; age: number; salary: number; nationality: string }
+export interface AskOffer { kind: 'uno' | 'dinero' | 'dos' | 'caja'; give: AskPlayer[]; cash: number; note: string | null }
+export function tradeAsk(db: Db, targetId: number): { name: string; club: string; block: string | null; wanted: number; like: AskPlayer[]; offers: AskOffer[]; needs: string[]; /** Por qué no salen otros que les valdrían (sueldos, cupos, plantilla). */ hurdles: string[] } {
+  const u = getUniverse(db)!;
+  const me = u.user_club_id!;
+  const t = econOf(db, targetId);
+  const none = (block: string) => ({ name: t.name, club: t.club_id ? clubName(db, t.club_id) : '', block, wanted: 0, like: [], offers: [], needs: [], hurdles: [] });
+  if (t.club_id === null || t.club_id === me) return none('Elige un jugador de otro club.');
+  if (isNcaaClub(db, t.club_id)) return none(NCAA_MSG);
+  if (patience(db, targetId, -me) <= 0) return none(`${clubName(db, t.club_id)} no quiere hablar más de ${t.name} esta temporada.`);
+  const other = t.club_id;
+  const cashMine = db.rows<{ cash: number }>('SELECT cash FROM club WHERE id = ?', [me])[0]!.cash;
+  const mine = db.rows<{ id: number; name: string; pos1: string; pos2: string | null; ovr: number; b: number; nationality: string }>(
+    `SELECT p.id, p.name, p.pos1, p.pos2, a.ovr, p.birth_year AS b, p.nationality FROM player p JOIN player_attributes a ON a.player_id = p.id AND a.season = ?
+     WHERE p.club_id = ? AND p.retired = 0 AND p.youth = 0 AND p.id NOT IN (SELECT player_id FROM loan) ORDER BY a.ovr DESC`, [u.game_season, me]);
+  // Lo que les falta: puestos con menos de dos jugadores de su nivel (ya sin el que se iría).
+  const eighth = nthBest(db, other, 8, u.game_season);
+  const theirs = db.rows<{ pos1: string; ovr: number }>('SELECT p.pos1, a.ovr FROM player p JOIN player_attributes a ON a.player_id = p.id AND a.season = ? WHERE p.club_id = ? AND p.retired = 0 AND p.youth = 0 AND p.id <> ?', [u.game_season, other, targetId]);
+  const depth = (pos: string) => theirs.filter((x) => x.pos1 === pos && x.ovr >= eighth - 3).length;
+  const needs = ['PG', 'SG', 'SF', 'PF', 'C'].filter((p) => depth(p) < 2);
+  const NAME: Record<string, string> = { PG: 'un base', SG: 'un escolta', SF: 'un alero', PF: 'un ala-pívot', C: 'un pívot' };
+  const view = (x: (typeof mine)[number]): AskPlayer => ({ id: x.id, name: x.name, pos: x.pos2 ? `${x.pos1}/${x.pos2}` : x.pos1, ovr: x.ovr, age: u.game_season - x.b, salary: econOf(db, x.id).salary ?? 0, nationality: x.nationality });
+  const rows = mine.map((x) => {
+    const v = tradeValue(db, { give: [x.id], get: targetId, cash: 0 });
+    const cover = v.parts[0]!.counted; // lo que cubre él solo, en el dinero que piden
+    return { x, v, cover, need: needs.includes(x.pos1) || (x.pos2 !== null && needs.includes(x.pos2)) };
+  });
+  const wanted = rows[0]?.v.wanted ?? tradeValue(db, { give: [], get: targetId, cash: 1 }).wanted;
+  const hurdles = new Map<string, number>();
+  const fits = (p: TradeProposal) => { const b = tradeBlock(db, p); if (b) hurdles.set(b.message, (hurdles.get(b.message) ?? 0) + 1); return b === null; };
+  const interest = (r: (typeof rows)[number]) => Math.min(1.6, r.cover / Math.max(1, wanted)) * (r.need ? 1.3 : 1);
+  // Les encantaría tu estrella por un suplente, pero eso no es una respuesta: primero los que están en el mismo mundo que el suyo.
+  const sane = rows.filter((r) => r.cover <= 2.2 * wanted && r.cover >= 0.35 * wanted);
+  const like = [...(sane.length ? sane : rows)].sort((a, b) => (sane.length ? interest(b) - interest(a) || b.cover - a.cover : Math.abs(a.cover - wanted) - Math.abs(b.cover - wanted))).slice(0, 3).map((r) => view(r.x));
+  const offers: AskOffer[] = [];
+  const noteOf = (r: (typeof rows)[number]) => (r.need ? `Les falta ${NAME[needs.includes(r.x.pos1) ? r.x.pos1 : r.x.pos2!]}` : null);
+  // Uno por uno: los que lo cubren solos, del que menos te cuesta al que más (y si sobra mucho, lo que te darían).
+  for (const r of rows.filter((r) => r.v.offered >= wanted && r.cover <= 2.5 * wanted).sort((a, b) => a.cover - (a.need ? 0.15 * wanted : 0) - (b.cover - (b.need ? 0.15 * wanted : 0)))) {
+    if (offers.length >= 3) break;
+    const theirCash = db.rows<{ cash: number }>('SELECT cash FROM club WHERE id = ?', [other])[0]!.cash;
+    const back = -Math.min(r.v.back, Math.max(0, Math.floor((0.5 * theirCash) / 10_000) * 10_000));
+    const cash = back < 0 && fits({ give: [r.x.id], get: targetId, cash: back }) ? back : 0;
+    if (cash < 0 || fits({ give: [r.x.id], get: targetId, cash: 0 })) offers.push({ kind: 'uno', give: [view(r.x)], cash, note: noteOf(r) });
+  }
+  // Uno y dinero: los que más les interesan.
+  let n = 0;
+  for (const r of rows.filter((r) => r.v.offered < wanted).sort((a, b) => interest(b) - interest(a))) {
+    if (n >= 4) break;
+    const cash = Math.ceil((wanted - r.v.offered) / 5_000) * 5_000;
+    if (cash > cashMine || r.cover < 0.12 * wanted || !fits({ give: [r.x.id], get: targetId, cash })) continue;
+    offers.push({ kind: 'dinero', give: [view(r.x)], cash, note: noteOf(r) });
+    n++;
+  }
+  // Dos por uno: parejas que lo cubren sin que sobre demasiado.
+  const pairs: { a: (typeof rows)[number]; b: (typeof rows)[number]; sum: number }[] = [];
+  const less = rows.filter((r) => r.v.offered < wanted && r.cover > 0.1 * wanted);
+  for (let i = 0; i < less.length; i++) for (let j = i + 1; j < less.length; j++) { const a = less[i]!, b = less[j]!; const sum = Math.max(a.cover, b.cover) + 0.5 * Math.min(a.cover, b.cover); if (sum >= 0.6 * wanted) pairs.push({ a, b, sum }); }
+  n = 0;
+  const used = new Map<number, number>();
+  for (const { a, b } of pairs.sort((p, q) => Math.abs(p.sum - wanted) - Math.abs(q.sum - wanted))) {
+    if (n >= 3) break;
+    if ((used.get(a.x.id) ?? 0) >= 2 || (used.get(b.x.id) ?? 0) >= 2) continue;
+    const v = tradeValue(db, { give: [a.x.id, b.x.id], get: targetId, cash: 0 });
+    const cash = Math.max(0, Math.ceil((v.wanted - v.offered) / 5_000) * 5_000);
+    if (cash > Math.min(cashMine, 0.5 * wanted) || !fits({ give: [a.x.id, b.x.id], get: targetId, cash })) continue;
+    for (const id of [a.x.id, b.x.id]) used.set(id, (used.get(id) ?? 0) + 1);
+    offers.push({ kind: 'dos', give: [view(a.x), view(b.x)], cash, note: noteOf(a) ?? noteOf(b) });
+    n++;
+  }
+  if (wanted <= cashMine && fits({ give: [], get: targetId, cash: wanted })) offers.push({ kind: 'caja', give: [], cash: wanted, note: null });
+  return { name: t.name, club: clubName(db, other), block: null, wanted, like, offers, needs: needs.map((p) => NAME[p]!), hurdles: [...hurdles].sort((a, b) => b[1] - a[1]).slice(0, 2).map((x) => x[0]) };
 }

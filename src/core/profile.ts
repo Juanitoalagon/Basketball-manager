@@ -93,3 +93,24 @@ export function playerProfile(db: Db, id: number): ProfileView | null {
     blocks: BLOCKS.map((b) => { const score = blockScore(a, b.key); return { key: b.key, label: b.label, hint: b.hint, score, grade: gradeOf(score), pct: better((x) => blockScore(x, b.key)) }; }),
   };
 }
+
+/**
+ * v0.38: los mejores en un atributo (los profesionales de toda la partida, solo los de su puesto o solo los de una liga). Si el
+ * jugador desde el que se mira no llega a la lista, va aparte con su puesto.
+ */
+export interface AttrTopRow { rank: number; id: number; name: string; pos1: Pos; v: number; ovr: number; age: number; club: string | null; clubId: number | null; nationality: string }
+export function attrTop(db: Db, key: AttrKey | 'ovr', from: number | null, scope: 'mundo' | 'puesto' | 'liga' = 'mundo', limit = 50): { rows: AttrTopRow[]; me: AttrTopRow | null; total: number; label: string } {
+  if (key !== 'ovr' && !ATTR_KEYS.includes(key)) throw new Error('Atributo desconocido');
+  const season = db.rows<{ s: number }>('SELECT game_season AS s FROM universe')[0]!.s;
+  const me = from ? db.rows<{ pos1: Pos; comp: number | null }>('SELECT p.pos1, c.competition_id AS comp FROM player p LEFT JOIN club c ON c.id = p.club_id WHERE p.id = ?', [from])[0] : undefined;
+  const cond = scope === 'puesto' && me ? 'AND p.pos1 = ?' : scope === 'liga' && me?.comp ? 'AND c.competition_id = ?' : '';
+  const arg = cond ? [scope === 'puesto' ? me!.pos1 : me!.comp!] : [];
+  const rows = db.rows<Omit<AttrTopRow, 'rank'>>(
+    `SELECT p.id, p.name, p.pos1, a.${key} AS v, a.ovr, ? - p.birth_year AS age, c.name AS club, p.club_id AS clubId, p.nationality FROM player p
+     JOIN player_attributes a ON a.player_id = p.id AND a.season = ? LEFT JOIN club c ON c.id = p.club_id WHERE p.retired = 0 AND p.youth = 0 ${cond} ORDER BY v DESC, a.ovr DESC, p.id`,
+    [season, season, ...arg]);
+  let rank = 0;
+  const all = rows.map((r, i) => { if (i === 0 || rows[i - 1]!.v !== r.v) rank = i + 1; return { ...r, rank }; });
+  const mine = from ? all.findIndex((r) => r.id === from) : -1;
+  return { rows: all.slice(0, limit), me: mine >= limit ? all[mine]! : null, total: all.length, label: key === 'ovr' ? 'Media' : ATTRS.find((x) => x.key === key)!.label };
+}

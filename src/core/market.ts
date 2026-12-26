@@ -16,7 +16,7 @@ import { Rng, mixSeed } from './rng';
 import { dateOfDay } from './calendar';
 import { fansOnMove } from './fans';
 import { type Db, bumpRevision, getSetting, setSetting, transaction, cashReason } from './schema';
-import { getUniverse, insertPlayer, freeNumber } from './season';
+import { getUniverse, insertPlayer, freeNumber, standings } from './season';
 import { aiRefillNationals, cupoAllowsIn, cupoAllowsOut, cupoCounts } from './world';
 import { loanBlocker as loanBlockerFn, objectiveDelta, optionFee as optionFeeFn } from './club';
 import { seasonIncome } from './finance';
@@ -129,7 +129,8 @@ function logTransfer(db: Db, playerId: number, from: number | null, to: number |
   if (from !== null) aiRefillNationals(db, from);
 }
 const clubName = (db: Db, id: number | null) => (id ? db.rows<{ name: string }>('SELECT name FROM club WHERE id = ?', [id])[0]?.name ?? '¿?' : 'agente libre');
-export const eur = (x: number) => `${Math.round(x / 1000).toLocaleString('es-ES')}.000 €`;
+// v0.38: «6.450.000 €» y no «6450.000 €» (el español no separa por defecto los números de cuatro cifras).
+export const eur = (x: number) => `${Math.round(x / 1000).toLocaleString('es-ES', { useGrouping: 'always' } as unknown as Intl.NumberFormatOptions)}.000 €`;
 
 /**
  * Crea contratos, presupuestos y caja donde falten (universos nuevos o partidas de versiones anteriores).
@@ -722,7 +723,7 @@ export function finances(db: Db, clubId: number) {
   // v0.27: de dónde entra y a dónde va la caja (movimientos de tu club).
   const cashLog = db.rows<{ season: number; day: number; delta: number; cash_after: number; reason: string | null }>('SELECT season, day, delta, cash_after, reason FROM cash_log WHERE season = ? ORDER BY id DESC LIMIT 60', [u.game_season]);
   const cashBy = db.rows<{ reason: string | null; total: number; n: number }>("SELECT COALESCE(reason, 'Otros') AS reason, SUM(delta) AS total, COUNT(*) AS n FROM cash_log WHERE season = ? GROUP BY COALESCE(reason, 'Otros') ORDER BY ABS(SUM(delta)) DESC", [u.game_season]);
-  return { club, income, season: u.game_season, payroll: payroll(db, clubId), contracts, history, transfers, cashLog, cashBy, next: nextSeasonPlan(db, clubId), plan: moneyPlan(db, clubId) };
+  return { club, income, season: u.game_season, payroll: payroll(db, clubId), contracts, history, transfers, cashLog, cashBy, next: nextSeasonPlan(db, clubId), ...(() => { const plan = moneyPlan(db, clubId); return { plan, sales: salesHabit(db, clubId, u.game_season), cover: coverSale(db, clubId, -(plan[1]?.cashEnd ?? 0)), merit: seasonForecast(db, clubId, u.game_season).merit }; })() };
 }
 
 /**
@@ -746,7 +747,7 @@ export function nextSeasonPlan(db: Db, clubId: number) {
  * El presupuesto de los años siguientes es el previsto para la temporada que viene (sin lo que pones desde la caja) y la
  * taquilla, la de esta temporada llevada a todos los partidos en casa.
  */
-export interface MoneyYear { season: number; budget: number; fromCash: number; wages: number; other: number; cashEnd: number }
+export interface MoneyYear { season: number; budget: number; fromCash: number; wages: number; other: number; cashEnd: number; /** v0.38: lo que habrías sacado hasta entonces vendiendo al ritmo de siempre (no está sumado en la caja). */ habit: number }
 export function moneyPlan(db: Db, clubId: number): MoneyYear[] {
   const u = getUniverse(db)!;
   const s0 = u.game_season;
@@ -762,13 +763,72 @@ export function moneyPlan(db: Db, clubId: number): MoneyYear[] {
   const scale = f.base > 0 ? f.nextBudget / f.base : 1;
   const next = Math.round(gate + (f.sponsor - f.costs) * scale);
   let cash = f.cashEnd + gate - c.gate;
-  const out: MoneyYear[] = [{ season: s0, budget: c.budget - c.budget_extra, fromCash: c.budget_extra, wages: f.wages, other: gate + f.sponsor - f.costs, cashEnd: Math.round(cash) }];
+  const out: MoneyYear[] = [{ season: s0, budget: c.budget - c.budget_extra, fromCash: c.budget_extra, wages: f.wages, other: gate + f.sponsor - f.costs, cashEnd: Math.round(cash), habit: 0 }];
+  const sell = salesHabit(db, clubId, s0);
   for (let s = s0 + 1; s <= s0 + 4; s++) {
     const wages = rows.filter((r) => r.u >= s).reduce((a, r) => a + r.s, 0);
     cash += f.nextBudget - wages + next;
-    out.push({ season: s, budget: f.nextBudget, fromCash: 0, wages, other: next, cashEnd: Math.round(cash) });
+    out.push({ season: s, budget: f.nextBudget, fromCash: 0, wages, other: next, cashEnd: Math.round(cash), habit: sell * (s - s0) });
   }
   return out;
+}
+
+/**
+ * v0.38: lo que el club saca al año con traspasos (ventas menos compras), de media en las tres últimas temporadas contando esta. Un
+ * club que vive de vender no está en números rojos por deber sueldos que va a pagar vendiendo, como todos los años: la previsión lo dice
+ * aparte. Hace falta al menos una temporada cerrada, y como mucho cuenta el 35 % de lo que vale la plantilla.
+ */
+export function salesHabit(db: Db, clubId: number, season: number): number {
+  const years = 1 + db.rows<{ n: number }>('SELECT COUNT(*) AS n FROM club_season_finance WHERE club_id = ? AND season BETWEEN ? AND ?', [clubId, season - 2, season - 1])[0]!.n;
+  if (years < 2) return 0;
+  const net = Number(db.rows<{ s: number | null }>('SELECT SUM(CASE WHEN from_club = ? THEN fee ELSE -fee END) AS s FROM transfer WHERE fee > 0 AND (from_club = ? OR to_club = ?) AND season BETWEEN ? AND ?', [clubId, clubId, clubId, season - years + 1, season])[0]!.s ?? 0);
+  if (net <= 0) return 0;
+  const squad = squadValues(db, clubId, season).reduce((a, p) => a + p.value, 0);
+  return Math.round(Math.min(net / years, 0.35 * squad) / 50_000) * 50_000;
+}
+export interface SquadValue { id: number; name: string; pos1: string; ovr: number; salary: number; until: number; value: number }
+function squadValues(db: Db, clubId: number, season: number): SquadValue[] {
+  return db.rows<{ id: number; name: string; pos1: string; ovr: number; b: number; pot: number; morale: number; salary: number; until: number }>(
+    `SELECT p.id, p.name, p.pos1, a.ovr, p.birth_year AS b, p.potential_est AS pot, p.morale, k.salary, k.until FROM contract k JOIN player p ON p.id = k.player_id
+     JOIN player_attributes a ON a.player_id = p.id AND a.season = ? WHERE k.club_id = ? AND p.club_id = ? AND p.retired = 0`, [season, clubId, clubId])
+    .map((r) => ({ id: r.id, name: r.name, pos1: r.pos1, ovr: r.ovr, salary: r.salary, until: r.until, value: marketValue({ ovr: r.ovr, age: season - r.b, potential_est: r.pot, morale: r.morale }, r.until - season) }));
+}
+/**
+ * v0.38: a quién vender para cubrir lo que falte el año que viene: uno, dos o tres jugadores con contrato que lo tapan entre lo que
+ * valen (al 85 %) y el sueldo que te ahorras, perdiendo la menor calidad posible.
+ */
+export function coverSale(db: Db, clubId: number, gap: number): SquadValue[] | null {
+  if (gap <= 0) return null;
+  const s = getUniverse(db)!.game_season;
+  const men = squadValues(db, clubId, s).filter((p) => p.until > s && p.value > 0).map((p) => ({ ...p, relief: 0.85 * p.value + p.salary, loss: Math.pow(2, (p.ovr - 60) / 5) })).sort((a, b) => b.relief - a.relief).slice(0, 14);
+  let best: typeof men | null = null, bl = Infinity;
+  const go = (from: number, pick: typeof men, relief: number, loss: number) => {
+    if (loss >= bl) return;
+    if (relief >= gap) { best = pick; bl = loss; return; }
+    if (pick.length === 3) return;
+    for (let i = from; i < men.length; i++) go(i + 1, [...pick, men[i]!], relief + men[i]!.relief, loss + men[i]!.loss);
+  };
+  go(0, [], 0, 0);
+  return best && (best as typeof men).map(({ relief: _r, loss: _l, ...p }) => p);
+}
+/**
+ * v0.38: tu club crece con lo que gana en la pista. Antes su presupuesto fijo solo podía subir un poco cada año y un equipo que
+ * peleaba arriba seguía cobrando como uno de media tabla. Cada verano recorre, como poco, un 25 % de lo que le falta para el presupuesto
+ * medio de los clubes de ese puesto (el tuyo, el de arriba y el de abajo, ordenados por presupuesto). `next` es a lo que ya subía solo:
+ * `raise` es lo que se añade para llegar a ese mínimo.
+ */
+export function meritRaise(db: Db, clubId: number, season: number, base: number, next: number): { rank: number; target: number; raise: number } | null {
+  if (base <= 0 || getUniverse(db)?.user_club_id !== clubId) return null;
+  const comp = db.rows<{ c: number }>("SELECT competition_id AS c FROM game WHERE season = ? AND home_id = ? AND stage = 'regular' AND competition_id IN (1, 2) LIMIT 1", [season, clubId])[0]?.c;
+  if (!comp) return null;
+  const table = standings(db, season, comp);
+  const at = table.findIndex((r) => r.club_id === clubId);
+  if (at < 0 || table[at]!.gp < 8) return null;
+  const sizes = db.rows<{ b: number }>(`SELECT budget - budget_extra AS b FROM club WHERE id IN (${table.map((r) => r.club_id).join(',')}) AND id <> ? ORDER BY b DESC`, [clubId]).map((r) => r.b);
+  const near = [at - 1, at, at + 1].map((i) => sizes[i]).filter((x): x is number => x !== undefined);
+  if (!near.length) return null;
+  const target = near.reduce((a, b) => a + b, 0) / near.length;
+  return { rank: at + 1, target, raise: Math.max(0, Math.round((base + 0.25 * Math.max(0, target - base) - next) / 50_000) * 50_000) };
 }
 
 /** Premios en metálico de una temporada: título y final de cada competición y 350.000 € por jugar los playoffs ACB. */
@@ -876,7 +936,8 @@ export function seasonForecast(db: Db, clubId: number, season: number) {
   const obj = objectiveDelta(db, season, clubId);
   const net = c.gate + inc.sponsor + pz - inc.costs;
   const factor = Math.max(0.82, Math.min(1.25, 1 + (net / Math.max(1, base)) * 0.5 + obj + (cash > base * 0.9 ? 0.05 : 0) + (cash < 0 ? -0.1 : 0)));
-  return { budget: c.budget, base, wages, gate: c.gate, sponsor: inc.sponsor, costs: inc.costs, prizes: pz, cashNow: c.cash, cashEnd: cash, nextBudget: Math.round(nextBase(db, clubId, base, factor) / 50_000) * 50_000, objective: obj };
+  const merit = meritRaise(db, clubId, season, base, nextBase(db, clubId, base, factor));
+  return { budget: c.budget, base, wages, gate: c.gate, sponsor: inc.sponsor, costs: inc.costs, prizes: pz, cashNow: c.cash, cashEnd: cash, nextBudget: Math.round(nextBase(db, clubId, base, factor) / 50_000) * 50_000 + (merit?.raise ?? 0), merit, objective: obj };
 }
 
 /**
@@ -920,7 +981,18 @@ export function offseason(db: Db, oldSeason: number, newSeason: number, userClub
     // v0.21: el tamaño natural también crece (o mengua) con la temporada (ver growAnchor).
     if (c.base > 0) growAnchor(db, c.id, oldSeason, c.base);
     cashReason(db, 'Cierre de temporada (patrocinio, premios, gastos y lo que sobró del presupuesto)');
-    db.exec('UPDATE club SET cash = ?, budget = ?, budget_extra = 0, gate = 0 WHERE id = ?', [cash, c.base > 0 ? round(nextBase(db, c.id, c.base, factor), 50_000) : 0, c.id]);
+    // v0.38: y, si es el tuyo, con el sitio en el que acaba (ver meritRaise).
+    const merit = c.id === userClub ? meritRaise(db, c.id, oldSeason, c.base, nextBase(db, c.id, c.base, factor)) : null;
+    const up = merit?.raise ?? 0;
+    db.exec('UPDATE club SET cash = ?, budget = ?, budget_extra = 0, gate = 0 WHERE id = ?', [cash, c.base > 0 ? round(nextBase(db, c.id, c.base, factor), 50_000) + up : 0, c.id]);
+    if (merit && up > 0) {
+      setBudgetAnchor(db, c.id, budgetAnchor(db, c.id, c.base) + up);
+      if (up >= 200_000) {
+        const text = `El club crece: acabar ${merit.rank}.º trae socios y patrocinadores, y el presupuesto fijo sube ${eur(up)} más al año.`;
+        addNews(db, 'finanzas', text, c.id, null, { type: 'club' });
+        events.push(text);
+      }
+    }
   }
 
   // 1b. v0.13: precontratos firmados durante la temporada: el jugador llega a su nuevo club.

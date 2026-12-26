@@ -14,6 +14,7 @@ import { reviewPromises, trackUnhappiness, trackUnhappinessAI } from './promises
 import { chemistryTraits, moraleDelta } from './personality';
 import { addSkill, ATTRS, ATTR_KEYS, type AttrKey, type Attrs, POSITIONS, type Pos, overall, overallAt } from './attributes';
 import { type ArchetypeKey, archetypeKeys } from './archetype';
+import { bestAttack } from './attackplan';
 import { bestDefense, rotationMen } from './gameplan';
 import { DEFAULT_TACTICS, DEF_SYS, OFF_SYS, type DefSystem, type EnginePlayer, type EngineTeam, type OffSystem, type Pace, type Tactics, defFits, isOffAuto, offFits, ratings } from './engine';
 import { type Db, bumpRevision, cashReason, getSetting, myId, setSetting, transaction } from './schema';
@@ -220,10 +221,17 @@ export function aiGamePlan(self: EngineTeam, opp: EngineTeam): EngineTeam {
   const men = (t: EngineTeam) => rotationMen(t.players, val, (p) => ratings(p.attrs, p.height_cm, 0, p.wingspan_cm));
   const o = men(opp), m = men(self);
   const cur = { system: def.system ?? 'individual', focus: def.focus, pressure: def.pressure, special: def.special ?? null };
-  const { plan } = bestDefense(o, m, cur, isOffAuto(opp.tactics) || !opp.lineup ? null : opp.tactics?.offense ?? null, { base: cur.system, loyal: 0.5, keepPressure: true });
+  const { plan } = bestDefense(o, m, cur, isOffAuto(opp.tactics) || !opp.lineup ? null : opp.tactics?.offense ?? null, { base: cur.system, loyal: self.lineup ? 0.4 : 1.5, keepPressure: true });
   const top = (xs: typeof o) => { const v = xs.slice(0, 8).map((x) => val(x.p)); return v.reduce((a, b) => a + b, 0) / v.length; };
   const pace = !self.lineup && top(o) - top(m) >= 5 ? 'lento' : base.pace;
-  return { ...self, tactics: { ...base, pace, defense: { ...def, ...plan } } };
+  const tactics: Tactics = { ...base, pace, defense: !self.lineup || base.defAuto ? { ...def, ...plan } : def };
+  // v0.38: y por dónde atacar. El rival, si ve claro por dónde; tu segundo, el plan entero si se lo dejas.
+  if (!self.lineup || base.atkAuto) {
+    const idea = bestAttack({ mine: m, theirs: o });
+    if (idea && self.lineup) Object.assign(tactics, idea.set);
+    else if (idea && idea.way && idea.parts.way >= 0.9) Object.assign(tactics, { spacing: idea.set.spacing, shot: idea.set.shot, ...(idea.way === 'dentro' && !idea.who.length ? { focus: idea.set.focus } : {}) });
+  }
+  return { ...self, tactics };
 }
 
 /* ───────────── Objetivos de la directiva ───────────── */

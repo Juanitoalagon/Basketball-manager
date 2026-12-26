@@ -704,6 +704,8 @@ export function collegeExit(db: Db, oldSeason: number, newSeason: number, rng: R
       db.exec("INSERT INTO transfer (season, day, player_id, from_club, to_club, fee, salary, until, kind) VALUES (?,0,?,?,NULL,0,NULL,NULL,'rescision')", [newSeason, r.id, club]);
     }
   }
+  // v0.38: los que se presentan y nadie elige.
+  for (const r of out) db.exec('UPDATE player SET draft_year = ?, draft_no = 0 WHERE id = ? AND draft_no IS NULL', [newSeason, r.id]);
   const drafted = out.length - out.filter((r) => db.rows<{ c: number | null }>('SELECT club_id AS c FROM player WHERE id = ?', [r.id])[0]?.c === null).length;
   events.push(`${out.length} universitarios dejan la NCAA: ${drafted} entran en la NBA por el draft${picks.length ? ` (los primeros, ${picks.join(', ')})` : ''} y el resto sale al mercado.`);
 }

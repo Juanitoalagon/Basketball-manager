@@ -21,7 +21,7 @@ import { REAL_CLUBS } from './names';
 import { type Db, bumpRevision, getSetting, setSetting, transaction, cashReason } from './schema';
 import { Rng, mixSeed } from './rng';
 import { getUniverse } from './season';
-import { addNews, payroll, type MarketResult } from './market';
+import { addNews, budgetAnchor, payroll, setBudgetAnchor, type MarketResult } from './market';
 import { arenaOutlook } from './finance';
 import { idolHomeBoost, idolsOf } from './fans';
 
@@ -244,6 +244,19 @@ export function evolveWorld(db: Db, oldSeason: number, newSeason: number, seed: 
       const c = rng.pick(feb);
       db.exec('UPDATE club SET budget = ROUND(budget * 1.8 / 50000) * 50000, cash = cash + 3000000, reputation = MIN(99, reputation + 10), fans = MIN(100, fans + 15) WHERE id = ?', [c.id]);
       events.push(`${c.name} tiene nuevos propietarios con mucho dinero: presupuesto casi el doble y aspiraciones de ascenso.`);
+    }
+  }
+  // v0.38: y también entran inversores en otros clubes de la ACB (uno de cada diez veranos; a los más ricos, no).
+  if (rng.chance(0.1)) {
+    const acb = db.rows<{ id: number; name: string; budget: number }>('SELECT id, name, budget FROM club WHERE competition_id = 1 AND id IS NOT ? AND budget < 25000000 ORDER BY id', [userClub]);
+    if (acb.length) {
+      const c = rng.pick(acb);
+      const up = Math.round((c.budget * 0.3) / 50_000) * 50_000;
+      db.exec('UPDATE club SET budget = budget + ?, cash = cash + 2000000, reputation = MIN(99, reputation + 4) WHERE id = ?', [up, c.id]);
+      setBudgetAnchor(db, c.id, budgetAnchor(db, c.id, c.budget) + up);
+      const msg = `Un grupo inversor entra en ${c.name}: tendrá un 30 % más de presupuesto.`;
+      events.push(msg);
+      addNews(db, 'finanzas', msg, null);
     }
   }
 }

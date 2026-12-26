@@ -26,6 +26,7 @@ import { autoArenas, creditGate } from './finance';
 import { pressAfterDay } from './press';
 import { unitBonusOf } from './scouting';
 import { welcomeHome } from './legends';
+import { investorsDay, investorsSummer } from './investors';
 import { anniversary, clubRecordNews, crowdBoost, devFactor, evolveWorld, inductRetired, injuryFactor, injuryLength, recoveryBase, staffOf, updateFans } from './organization';
 import { type RosterPack, addLigaU, addRealYouth, applyPackAbroad, insertRealRoster } from './realpack';
 import { talentClass } from './talent';
@@ -285,7 +286,7 @@ export function matchTeams(db: Db, g: { home_id: number; away_id: number; compet
   const st = (g as { stage?: string }).stage;
   const big = st !== undefined && st !== 'regular' && st !== 'grupos';
   // v0.36: el tuyo también, si has elegido la defensa «Según el rival».
-  const plan = (t: EngineTeam, o: EngineTeam) => (t.clubId === userClub && !t.tactics?.defAuto ? t : aiGamePlan(t, o));
+  const plan = (t: EngineTeam, o: EngineTeam) => (t.clubId === userClub && !t.tactics?.defAuto && !t.tactics?.atkAuto ? t : aiGamePlan(t, o));
   return [{ ...plan(h, a), big }, { ...plan(a, h), big }];
 }
 /**
@@ -498,6 +499,7 @@ export function advanceDay(db: Db, opts: { interventions?: Intervention[]; liveG
     events.push(...afterDay(db, season, next, u.seed, stagesPlayed, compsPlayed));
     pressAfterDay(db, season, next, userGames.map((x) => x.id), u.user_club_id);
     anniversary(db, season, next, u.user_club_id);
+    events.push(...investorsDay(db, u.user_club_id, userGames.map((x) => (x.homePts > x.awayPts) === (names.get(u.user_club_id!) === x.home))));
     // Ligas extranjeras, NBA y NCAA: lo que toque hasta la fecha de hoy.
     if (nextDate) events.push(...progressFast(db, season, nextDate).slice(0, 4));
     // v0.27: copas de las otras ligas, Copa de la NBA y Supercopa.
@@ -506,7 +508,7 @@ export function advanceDay(db: Db, opts: { interventions?: Intervention[]; liveG
     if (userGames.length && u.user_club_id) {
       const tr = db.rows<{ data: string }>('SELECT data FROM tactics WHERE club_id = ?', [u.user_club_id])[0];
       const tt = tr ? (JSON.parse(tr.data) as Tactics) : null;
-      if (tt?.focusOnce) db.exec('UPDATE tactics SET data = ? WHERE club_id = ?', [JSON.stringify({ ...tt, focus: null, focusOnce: false }), u.user_club_id]);
+      if (tt?.focusOnce) db.exec('UPDATE tactics SET data = ? WHERE club_id = ?', [JSON.stringify({ ...tt, focus: null, focus2: null, focusOnce: false }), u.user_club_id]);
       revertAdviceOnce(db, u.user_club_id);
       // v0.20: con los partidos se va conociendo el carácter de los tuyos.
       const played = db.rows<{ player_id: number }>(`SELECT player_id FROM game_player_box WHERE game_id IN (${userGames.map((x) => x.id).join(',')}) AND club_id = ? AND sec > 0`, [u.user_club_id]).map((x) => x.player_id);
@@ -746,6 +748,8 @@ function saveGame(db: Db, g: GameRow, season: number, r: ReturnType<typeof simul
     team[side][BOX_FIELDS.indexOf('pm')] = (side === 0 ? 1 : -1) * (r.score[0] - r.score[1]);
     db.exec(`INSERT INTO game_team_box (game_id, club_id, poss, ${BOX_COLS}) VALUES (?,?,?,${BOX_FIELDS.map(() => '?').join(',')})`, [g.id, clubOf(side), r.poss[side], ...team[side]]);
   }
+  // v0.38: lo que hace cada uno en los finales igualados.
+  for (const [pid, v] of r.late) db.exec('INSERT INTO player_late (season, player_id, gp, pts, fga, fgm, fta, ftm) VALUES (?,?,1,?,?,?,?,?) ON CONFLICT(season, player_id) DO UPDATE SET gp = gp + 1, pts = pts + excluded.pts, fga = fga + excluded.fga, fgm = fgm + excluded.fgm, fta = fta + excluded.fta, ftm = ftm + excluded.ftm', [season, pid, ...v]);
   const shotData = new Int32Array(r.shots);
   db.exec('INSERT INTO game_shots (game_id, n, data) VALUES (?,?,?)', [g.id, r.shots.length / 4, new Uint8Array(shotData.buffer)]);
   const zones = new Map<string, [number, number]>();
@@ -1042,6 +1046,7 @@ export function startNewSeason(db: Db): { season: number; retired: number; prosp
     db.exec('UPDATE player SET injury = NULL WHERE injury_games = 0');
     // Agentes libres que siguen sin equipo también evolucionan (ya lo hicieron arriba si tenían atributos).
     offseason(db, old, season, u.user_club_id, events);
+    investorsSummer(db, old, u.user_club_id, events);
     settleWages(db);
     // Presupuesto de los que cambian de categoría: el recién ascendido recibe algo menos que el más modesto
     // de la ACB (y nunca menos de lo que ya tenía); el que baja pierde un 40 %.

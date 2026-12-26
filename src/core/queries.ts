@@ -7,7 +7,7 @@ import { cupoOf } from './names';
 import { ACADEMY_LABEL, academyCost, ncaaOffers, youthCategory, YOUTH_LEAVE_AGE } from './academy';
 import { inflateSync, strFromU8 } from 'fflate';
 import { ATTR_KEYS, type Attrs, naturalPenalty, overallAt, type Pos, POSITIONS } from './attributes';
-import { BOX_FIELDS, DEFAULT_TACTICS, type Tactics, ratings, shotTendencies } from './engine';
+import { BOX_FIELDS, DEFAULT_TACTICS, MARKS, type Tactics, ratings, shotTendencies } from './engine';
 import { COMP, type StandingRow, getUniverse, impactOf, loadTeam, matchTeams, standings } from './season';
 import { type Db, getSetting } from './schema';
 import { sameScale } from './worldscale';
@@ -255,14 +255,14 @@ export function allPlayers(db: Db) {
   for (const comp of [4, 5, 6, 14]) for (const l of playerLines(db, u.game_season, comp, 'all')) if (!lines.has(l.id)) lines.set(l.id, l);
   const rows = db.rows<{ id: number; name: string; club_id: number | null; club: string | null; comp: number | null; country: string | null; pos1: string; pos2: string | null; birth_year: number; height_cm: number; nationality: string; potential_est: number; morale: number; injury_games: number; ovr: number; salary: number | null; until: number | null }>(
     `SELECT p.id, p.name, p.club_id, c.short AS club, c.competition_id AS comp, c.country, p.pos1, p.pos2, p.birth_year, p.height_cm, p.nationality, p.potential_est, p.morale, p.injury_games,
-       k.salary, k.until, k.clause, (w.player_id IS NOT NULL) AS watched, p.wants_out, p.listed, p.retired AS hs, a.*
+       k.salary, k.until, k.clause, (w.player_id IS NOT NULL) AS watched, p.wants_out, p.listed, p.retired AS hs, p.draft_no, p.draft_year, a.*
      FROM player p JOIN player_attributes a ON a.player_id = p.id AND a.season = ? LEFT JOIN club c ON c.id = p.club_id LEFT JOIN contract k ON k.player_id = p.id
      LEFT JOIN watch w ON w.player_id = p.id
      WHERE p.retired IN (0, 2) AND p.youth = 0`,
     [u.game_season],
   );
   return rows.map((r0) => {
-    const r = r0 as typeof r0 & Record<string, number> & { clause: number | null; watched: number; wants_out: number; listed: number; hs: number };
+    const r = r0 as typeof r0 & Record<string, number> & { clause: number | null; watched: number; wants_out: number; listed: number; hs: number; draft_no: number | null; draft_year: number | null };
     const out = r.club_id !== null && (r.wants_out > 0 || r.listed > 0);
     const attrs = Object.fromEntries(ATTR_KEYS.map((k) => [k, Number(r[k])])) as Attrs;
     const econ = { ovr: r.ovr, age: u.game_season - r.birth_year, potential_est: r.potential_est, morale: r.morale };
@@ -278,6 +278,8 @@ export function allPlayers(db: Db) {
       out: (r.wants_out > 0 ? 1 : r.listed > 0 ? 2 : 0) as 0 | 1 | 2,
       // v0.31: reserva de instituto (no se puede fichar; solo se ve en la pestaña Instituto).
       hs: Number(r.hs) === 2,
+      // v0.38: puesto en el draft de la NBA (0 = no elegido; null = sin dato).
+      draftNo: r.draft_no, draftYear: r.draft_year,
     };
   });
 }
@@ -874,7 +876,7 @@ export function preview(db: Db, gameId?: number) {
     const f = plan?.defense?.focus;
     if (f && f !== base?.defense?.focus) out.push(f === 'pintura' ? 'cerrará la pintura' : f === 'perimetro' ? 'saldrá fuerte a tus tiradores' : 'defenderá equilibrado');
     const sp = plan?.defense?.special;
-    if (sp && sp.id !== base?.defense?.special?.id) out.push(`le negará el balón a ${db.rows<{ name: string }>('SELECT name FROM player WHERE id = ?', [sp.id])[0]?.name ?? 'tu estrella'}`);
+    if (sp && sp.id !== base?.defense?.special?.id) out.push(`marcaje especial a ${db.rows<{ name: string }>('SELECT name FROM player WHERE id = ?', [sp.id])[0]?.name ?? 'tu estrella'}: ${MARKS[sp.mode].label.toLowerCase()}`);
     if (plan?.pace && plan.pace !== base?.pace && plan.pace === 'lento') out.push('bajará el ritmo para jugar menos posesiones');
     return out;
   })();

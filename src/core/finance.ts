@@ -14,6 +14,7 @@ import { sponsorIncome } from './sponsors';
 import { clubMarketing } from './marketing';
 import { type ArenaInfo, arenaAuto, arenaCost, arenaOf, expandArena, gateAdjust, staffExtraCost, staffOf, upgradeVip, vipCost } from './organization';
 import { addNews } from './market';
+import { namingIncome } from './investors';
 
 const clamp = (x: number, a: number, b: number) => Math.max(a, Math.min(b, x));
 const STAGE: Record<string, number> = { regular: 1, grupos: 1.1, grupos_el: 0.5, playoffs: 1.4, eliminatoria: 1.5, copa: 0.6 };
@@ -66,7 +67,7 @@ export function seasonIncome(db: Db, clubId: number, season: number, base: numbe
   const deals = sponsorIncome(db, clubId, season, base, wp);
   // v0.21: el tirón mediático de los jugadores (camisetas y patrocinio extra, ver marketing.ts).
   const merch = Math.round(clubMarketing(db, clubId, season).total / 1000) * 1000;
-  return { sponsor: (deals ?? Math.round((base * (0.06 + 0.1 * wp)) / 1000) * 1000) + merch, merch, costs: Math.round((base * 0.26 + staffExtraCost(staffOf(db, clubId), base)) / 1000) * 1000, winPct: wp };
+  return { sponsor: (deals ?? Math.round((base * (0.06 + 0.1 * wp)) / 1000) * 1000) + merch + namingIncome(db, clubId, season), merch, costs: Math.round((base * 0.26 + staffExtraCost(staffOf(db, clubId), base)) / 1000) * 1000, winPct: wp };
 }
 
 /**

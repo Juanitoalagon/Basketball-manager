@@ -8,6 +8,7 @@ import { getUniverse } from './season';
 import { incomingOffers, windowState, MARKET_DEADLINE } from './transfers';
 import { leagueRoundPlayed } from './calendar';
 import { eur, moneyPlan, wageGap } from './market';
+import { investorsView } from './investors';
 import { ncaaOffers, YOUTH_LEAVE_AGE } from './academy';
 import { euroChoiceInfo } from './europe';
 import { bondOf } from './bond';
@@ -45,8 +46,12 @@ export function pending(db: Db, clubId: number): PendingItem[] {
   if (gap > 0) out.push({ key: 'gap', icon: '💸', text: `Faltan ${eur(gap)} para pagar los sueldos`, when: 'vende o baja la masa salarial', urgent: true, go: { type: 'tab', tab: 'finance' } });
   else {
     const nx = moneyPlan(db, clubId)[1];
-    if (nx && nx.cashEnd < 0) out.push({ key: 'gap1', icon: '💸', text: `Con lo firmado, el año que viene faltarían ${eur(-nx.cashEnd)} para sueldos`, when: 'tienes hasta entonces para vender', urgent: false, go: { type: 'tab', tab: 'finance' } });
+    // v0.38: si es lo que sueles sacar vendiendo cada año, no es un aviso: ya sale en la franja del dinero.
+    if (nx && nx.cashEnd + nx.habit < 0) out.push({ key: 'gap1', icon: '💸', text: `Para los sueldos del año que viene tienes que vender por ${eur(-nx.cashEnd)}${nx.habit ? ` (sueles sacar ${eur(nx.habit)} al año)` : ''}`, when: 'tienes hasta entonces', urgent: false, go: { type: 'tab', tab: 'finance' } });
   }
+  // v0.38: ofertas de inversores y patrocinadores.
+  const iv = investorsView(db, clubId);
+  if (iv.offer) out.push({ key: `iv${iv.offer.id}`, icon: '🤝', text: iv.offer.kind === 'inversor' ? `${iv.offer.name} quiere invertir en el club` : iv.offer.kind === 'reto' ? `${iv.offer.name} te propone un reto` : iv.offer.kind === 'amistoso' ? `Amistoso pagado en ${iv.offer.name}` : `${iv.offer.name} quiere dar nombre al pabellón`, when: iv.days > 1 ? `caduca en ${iv.days} días` : 'caduca ya', urgent: iv.offer.kind === 'inversor', go: { type: 'tab', tab: 'home' } });
   const w = windowState(db);
   if (w.name === 'temporada') {
     const left = MARKET_DEADLINE - leagueRoundPlayed(db, s);
