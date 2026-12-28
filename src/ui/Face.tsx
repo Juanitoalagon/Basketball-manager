@@ -10,7 +10,7 @@
 import { useEffect, useRef } from 'react';
 import type { FaceConfig, Race } from 'facesjs';
 import { Rng } from '../core/rng';
-import { portraitSvg, type Tone } from './portrait';
+import { portraitSkin, portraitSvg, type Tone } from './portrait';
 
 export type FaceStyle = 'retrato' | 'avataaars' | 'personas' | 'facesjs' | 'dorsal';
 export const FACE_STYLES: [FaceStyle, string, string][] = [
@@ -236,4 +236,22 @@ export function Face({ id, nationality, age, colors, size = 48, title, styleOver
   }, [id, ageKey, tc.join(), nationality, styleOverride]);
   const square = (styleOverride ?? style) !== 'facesjs';
   return <span ref={ref} className={`face ${square ? 'sq' : ''}`} style={{ width: size, height: square ? size * 1.1 : size * 1.5 }} title={title} aria-hidden={!title} />;
+}
+
+/**
+ * v0.40: aspecto de los muñecos del partido en 3D. Los inventados llevan el mismo tono de piel que su retrato y un peinado fijo.
+ * De los reales no se inventa nada: salen todos con el mismo aspecto neutro y se les reconoce por el dorsal, el nombre y la altura.
+ */
+export function looksOf(ps: { id: number; nationality: string; age: number; real: boolean }[]): Map<number, { piel: string; pelo: string; peinado: string; barba?: boolean }> {
+  const out = new Map<number, { piel: string; pelo: string; peinado: string; barba?: boolean }>();
+  for (const p of ps) {
+    if (p.real) { out.set(p.id, { piel: '#c99570', pelo: '#2a1f1a', peinado: 'rapado' }); continue; }
+    const race = pickRace(new Rng(p.id * 7919 + 17), p.nationality);
+    const r = new Rng(p.id * 6151 + 3);
+    const bald = p.age >= 31 && r.chance(0.2), grey = p.age >= 34 && r.chance(0.35);
+    const cut = race === 'black' ? r.pick(['rapado', 'rapado', 'corto', 'rizos', 'afro', 'cresta', 'mono']) : r.pick(['corto', 'corto', 'tupe', 'rapado', 'rizos', 'mono']);
+    const hair = grey ? '#8b8580' : race === 'white' && r.chance(0.28) ? r.pick(['#8a633d', '#b9935f', '#6e4c31']) : r.pick(['#1d1715', '#2a1f1a', '#38291f']);
+    out.set(p.id, { piel: portraitSkin(p.id, race === 'black' ? 'dark' : race === 'brown' ? 'mid' : 'light'), pelo: hair, peinado: bald ? 'calvo' : cut, barba: p.age > 22 && r.chance(0.4) });
+  }
+  return out;
 }

@@ -6,7 +6,7 @@
  * Lo visual: una pista completa donde aparecen los tiros de los dos equipos (el último, resaltado),
  * la evolución del marcador y las caras de tus cinco en pista con su cansancio y sus faltas.
  */
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { COURT, CORNER_Y } from '../core/court';
 import { type AttackPlan, type Boards, OFF_KEYS, type OffMix, isOffAuto, DEFAULT_DEFENSE, DEFAULT_TACTICS, DEF_SYS, OFF_SYS, SPACINGS, type Spacing, SUB_ROLES, type SubRole, type DefFocus, type DefSystem, type Defense, EV, type Intervention, PLAYS, type PlayKey, type Level, type OffSystem, type Pace, type Snapshot, MARKS, type MarkMode, type Special, type Tactics } from '../core/engine';
 import { call } from '../db/client';
@@ -26,8 +26,10 @@ import { HowList, VsList, bestTarget } from './playreport';
 import { Fold } from './shell';
 import { teamInk } from './ink';
 import { PlayCourt, hasPlay } from './playcourt';
+import { eventsOf, isBest } from '../core/stage';
+import { Beat, type Cam, type Pulse, RATES, newPulse, scoreAt } from './pulse';
 
-interface Person { id: number; name: string; number: number | null; pos1: string; ovr: number; nationality: string; birth_year: number; origin: string }
+interface Person { id: number; name: string; number: number | null; pos1: string; ovr: number; nationality: string; birth_year: number; origin: string; height_cm?: number | null }
 interface Info {
   game: { id: number; home_id: number; away_id: number; stage: string; day: number; competition_id: number };
   userSide: 0 | 1;
@@ -522,10 +524,23 @@ interface Warn { key: string; text: string; act?: { label: string; run: () => vo
 
 /* ───────────── Pantalla ───────────── */
 
+/** v0.40: qué jugadas se ven y cómo se dibuja la pista. */
+type Ver = 'todo' | 'mejor' | 'paradas';
+type Pista = '3d' | 'chapas' | 'no';
+const VER: [Ver, string][] = [['todo', 'Todo'], ['mejor', 'Lo mejor'], ['paradas', 'Paradas']];
+const PISTAS: [Pista, string][] = [['3d', 'En 3D'], ['chapas', 'Con chapas'], ['no', 'Sin pista']];
+const Match3D = lazy(() => import('./Match3D'));
+
 type LTab = 'jugada' | 'cambios' | 'tactica' | 'stats' | 'tiros' | 'relato' | 'previa';
 
 /** v0.34: color de un equipo como texto: acercado al de la letra para que se lea en claro y en oscuro. */
 const txt = (c: string | undefined) => (c ? `color-mix(in srgb, ${c} 55%, var(--ink))` : undefined);
+
+/** Momento clave (final igualado) al empezar una posesión, o null. */
+function momentOf(t: Snapshot): string | null {
+  const gap = Math.abs(t.score[0] - t.score[1]);
+  return t.period >= 4 && t.clock <= 24 && gap <= 3 ? `last-${t.period}` : t.period >= 4 && t.clock <= 120 && gap <= 5 ? `2min-${t.period}` : null;
+}
 
 /** v0.38: tocar a uno en «Jugar para»: lo pone, lo suma como segundo o lo quita. */
 const pickPair = (s: AtkSet, id: number): Pick<AtkSet, 'focus' | 'focus2'> => {
@@ -542,8 +557,18 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
   const [cursor, setCursor] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = usePersist('live.speed', '600');
-  const [keyMode, setKeyMode] = useSticky('live.key', true);
-  const [showCourt, setShowCourt] = usePersist('live.court2', false);
+  // v0.40: qué se ve del partido (todo, lo mejor o solo hasta cada parada) y cómo (3D, chapas o sin pista).
+  const [ver, setVer] = usePersist<Ver>('live.ver', 'todo');
+  const keyMode = ver === 'paradas';
+  const [pista, setPista] = usePersist<Pista>('live.pista', '3d');
+  const [no3d, setNo3d] = useState<string | null>(null);
+  const on3d = pista === '3d' && !no3d;
+  const showCourt = pista !== 'no' && !on3d;
+  const [rate, setRate] = usePersist('live.rate', '1');
+  const [cam, setCam] = usePersist<Cam>('live.cam', 'tv');
+  const [full, setFull] = useState(false);
+  const pulse = useRef<Pulse>(null as never);
+  if (!pulse.current) pulse.current = newPulse();
   // v0.37: ver cada jugada en la pista: el partido espera a que acabe.
   const [watchAll, setWatchAll] = usePersist('live.watch', true);
   const [seenPlay, setSeenPlay] = useState(-1);
@@ -597,8 +622,7 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
     prevCursor.current = cursor;
     if (!sim || !info || !clutchStop || cursor !== was + 1 || cursor >= sim.timeline.length - 1) return;
     const t = sim.timeline[cursor]!;
-    const gap = Math.abs(t.score[0] - t.score[1]);
-    const k = t.period >= 4 && t.clock <= 24 && gap <= 3 ? `last-${t.period}` : t.period >= 4 && t.clock <= 120 && gap <= 5 ? `2min-${t.period}` : null;
+    const k = momentOf(t);
     if (k && !seenMoments.current.has(k)) {
       seenMoments.current.add(k);
       if (k.startsWith('last')) seenMoments.current.add(`2min-${t.period}`);
@@ -673,26 +697,55 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
   }, [sim, info, tac, runStop]);
   const keys = useMemo(() => new Set([...keyInfo.stop].filter(([, rs]) => rs.some((r) => stopsCfg[r.cat] ?? DEFAULT_STOPS[r.cat])).map(([i]) => i)), [keyInfo, stopsCfg]);
 
+  // v0.40: jugadas que se ven a su ritmo; el resto pasa deprisa (o se salta, en 3D). Las que llevan a una parada y los finales
+  // igualados se ven siempre.
+  const best = useMemo(() => { const s = new Set<number>(); if (sim && ver === 'mejor') for (const t of sim.timeline) if (isBest(eventsOf(sim.pbp, t.i))) s.add(t.i); return s; }, [sim, ver]);
+  const shown = useCallback((k: number) => ver === 'todo' || keys.has(k + 1) || keyInfo.slow.has(k) || keyInfo.slow.has(k + 1) || (ver === 'mejor' && best.has(k)), [ver, keys, keyInfo, best]);
+  /** La siguiente jugada que se ve desde `k` (o el final del partido). */
+  const nextShown = useCallback((k: number) => { let j = k; while (j < last && !shown(j)) j++; return j; }, [shown, last]);
+  // Viéndolo todo solo se para entre cuartos y si se lesiona uno de los tuyos; si no, en todas las paradas elegidas.
+  const stopAt = useCallback((k: number) => keys.has(k) && (ver !== 'todo' || (keyInfo.stop.get(k) ?? []).some((r) => (r.cat === 'cuartos' || r.cat === 'lesiones') && (stopsCfg[r.cat] ?? DEFAULT_STOPS[r.cat]))), [ver, keys, keyInfo, stopsCfg]);
+  /** En 3D, la vista pregunta qué viene después de cada jugada: otra jugada o una parada. */
+  const next3d = (k: number): number | null => {
+    const nx = k + 1;
+    if (!sim || nx >= last || stopAt(nx)) return null;
+    if (clutchStop) { const m = momentOf(sim.timeline[nx]!); if (m && !seenMoments.current.has(m)) return null; }
+    const j = nextShown(nx);
+    return j >= last ? null : j;
+  };
+  const done3d = (k: number, nx: number | null) => {
+    const to = nx ?? (stopAt(k + 1) || !sim || k + 1 >= last || momentOf(sim.timeline[k + 1]!) ? k + 1 : last);
+    if (nx !== null) { startTransition(() => setCursor(to)); return; }
+    setCursor(Math.min(last, to));
+    setPlaying(false);
+    if (stopAt(to)) { setStop({ from: lastStop.current, at: to }); lastStop.current = to; }
+  };
   useEffect(() => {
     if (!playing || !sim) return;
     if (cursor >= last) {
       setPlaying(false);
       return;
     }
-    const delay = keyMode && !keys.has(cursor + 1) && !keyInfo.slow.has(cursor + 1) ? 25 : Number(speed);
+    if (on3d) {
+      // El ritmo lo lleva la vista 3D; aquí solo se salta hasta la primera jugada que toca ver.
+      const j = shown(cursor) || (pulse.current.k === cursor && pulse.current.t > 0.5) ? cursor : nextShown(cursor);
+      if (j !== cursor) setCursor(j);
+      return;
+    }
+    const delay = !shown(cursor) ? 25 : Number(speed);
     // v0.37: viendo las jugadas en la pista, se espera a que acabe la de ahora (menos cuando se pasa rápido).
     if (showCourt && watchAll && tab === 'jugada' && delay > 25) { const k = lastPlayIdx(sim.pbp, cursor); if (k >= 0 && k !== seenPlay) return; }
     const t = setTimeout(() => {
       const nx = Math.min(last, cursor + 1);
       setCursor(nx);
-      if (keyMode && keys.has(nx)) {
+      if (stopAt(nx)) {
         setPlaying(false);
         setStop({ from: lastStop.current, at: nx });
         lastStop.current = nx;
       }
     }, delay);
     return () => clearTimeout(t);
-  }, [playing, cursor, sim, speed, last, keyMode, keys, keyInfo, showCourt, watchAll, seenPlay, tab]);
+  }, [playing, cursor, sim, speed, last, shown, nextShown, stopAt, showCourt, watchAll, seenPlay, tab, on3d]);
 
   const people = useMemo(() => new Map(info?.people.map((p) => [p.id, p]) ?? []), [info]);
   const names = useMemo(() => Object.fromEntries(info?.people.map((p) => [p.id, p.name]) ?? []), [info]);
@@ -720,20 +773,26 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
   const other = (1 - side) as 0 | 1;
   const snap = sim.timeline[Math.min(cursor, last)]!;
   const finished = cursor >= last;
+  const score0 = (u: Pulse) => String(u.k >= cursor ? scoreAt(sim, u, 0) : snap.score[0]);
+  const score1 = (u: Pulse) => String(u.k >= cursor ? scoreAt(sim, u, 1) : snap.score[1]);
+  const clock3d = (u: Pulse) => clock(u.k >= cursor && u.clock !== null ? u.clock : snap.clock);
   const club = (i: 0 | 1) => info.clubs.find((c) => c.id === (i === 0 ? info.game.home_id : info.game.away_id))!;
   const ink = teamInk(club(0).colors, club(1).colors);
   const shorts: [string, string] = [club(0).short, club(1).short];
+  /** v0.40: con la jugada a medias, lo que ordenes vale desde la siguiente (la que se está viendo no cambia). */
+  const midPlay = () => on3d && !finished && pulse.current.k === cursor && pulse.current.t > 0.5;
   const add = (iv: Omit<Intervention, 'at' | 'side'>) => {
     setPlaying(false);
-    setIvs((xs) => [...xs, { ...(iv as Intervention), at: cursor, side }]);
+    setIvs((xs) => [...xs, { ...(iv as Intervention), at: midPlay() ? cursor + 1 : cursor, side }]);
   };
   const def = tac.defense!;
   // v0.36: con la defensa «Según el rival», tocar un emparejamiento no la apaga; elegir sistema, prioridad o marcaje, sí.
   const setDefense = (d: Defense, keepAuto = false) => { const a = keepAuto && !!tac.defAuto; setTac({ ...tac, defense: d, defAuto: a }); add({ kind: 'defense', defense: d, auto: a } as Intervention); };
   const setDefAuto = () => { setTac({ ...tac, defAuto: true, defense: { ...def, special: null } }); add({ kind: 'defense', defense: { ...def, special: null }, auto: true } as Intervention); };
   const setAttack = (target: AttackPlan) => putSet({ ...mySet, attack: target });
-  const court = snap.court[side];
-  const opp = snap.court[other];
+  const line = (midPlay() ? sim.timeline[Math.min(cursor + 1, last)] : snap) ?? snap;
+  const court = line.court[side];
+  const opp = line.court[other];
   const pickSlot = pick !== null ? court.indexOf(pick) : -1;
   // Banquillo: si has elegido a quién cambiar, primero los de su posición (por su media en ese puesto) y luego el resto por media.
   const pickPos = pick !== null ? [people.get(pick)?.pos1, info.meta[pick]?.pos2].filter(Boolean) as string[] : [];
@@ -763,7 +822,7 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
     return -1;
   })();
   const lastEv = lastEvIdx >= 0 ? { k: lastEvIdx, e: pbpUpTo[lastEvIdx]! } : null;
-  const fastNow = keyMode && playing;
+  const fastNow = keyMode && playing && !on3d;
   const recent = (fastNow ? pbpUpTo.filter(isHighlight) : pbpUpTo.filter((e) => e[0] !== EV.SUB || e[3] === side)).slice(-8).reverse();
   const periodLabel = snap.period <= 4 ? `${snap.period}º C` : snap.period === 5 ? 'Prór.' : `${snap.period - 4}ª prór.`;
   const age = (p: Person) => info.season - p.birth_year;
@@ -956,11 +1015,11 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
         <div className="lh-top">
           <button className="back" onClick={() => { if (finished || (ivs.length === 0 && cursor === 0) || confirm('Si sales ahora no se guarda nada: el partido se simulará normal al avanzar. ¿Salir?')) nav.back(); }}>‹</button>
           <div className={`lh-team ${side === 0 ? 'me' : ''}`}><span className="sw" style={{ background: ink[0] }} />{shorts[0]}<span className="tos">{'•'.repeat(snap.tLeft[0])}</span></div>
-          <div className="lh-score">{snap.score[0]}<span>-</span>{snap.score[1]}</div>
+          <div className="lh-score">{on3d && !finished ? <><Beat pulse={pulse.current} show={score0} /><span>-</span><Beat pulse={pulse.current} show={score1} /></> : <>{snap.score[0]}<span>-</span>{snap.score[1]}</>}</div>
           <div className={`lh-team r ${side === 1 ? 'me' : ''}`}><span className="tos">{'•'.repeat(snap.tLeft[1])}</span>{shorts[1]}<span className="sw" style={{ background: ink[1] }} /></div>
         </div>
         <div className="lh-sub">
-          {finished ? 'Final' : `${periodLabel} · ${clock(snap.clock)}`} · faltas {snap.teamFouls[0]}-{snap.teamFouls[1]}
+          {finished ? 'Final' : <>{periodLabel} · {on3d ? <Beat pulse={pulse.current} show={clock3d} /> : clock(snap.clock)}</>} · faltas {snap.teamFouls[0]}-{snap.teamFouls[1]}
           {snap.run[0] >= 6 && <b className="runb" style={{ color: txt(ink[0]) }}> · parcial {snap.run[0]}-0</b>}
           {snap.run[1] >= 6 && <b className="runb" style={{ color: txt(ink[1]) }}> · parcial 0-{snap.run[1]}</b>}
         </div>
@@ -980,21 +1039,27 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
             <button className="sec" onClick={nextKey} title="Saltar a la siguiente jugada clave">⏭ Clave</button>
             <button className="sec" onClick={() => { setPlaying(false); toPeriodEnd(); }}>Fin cuarto</button>
             <details className="stopcfg">
-              <summary>Paradas ▾</summary>
+              <summary>Ajustes ▾</summary>
               <div className="stopcfg-pop">
-              <label className="kmode"><input type="checkbox" checked={keyMode} onChange={(e) => setKeyMode(e.target.checked)} /> Rápido hasta cada parada</label>
+              <label className="kmode">Qué se ve{' '}
+                <select value={ver} onChange={(e) => setVer(e.target.value as Ver)} aria-label="Qué se ve">{VER.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
+              </label>
               {(Object.keys(STOP_LABEL) as StopCat[]).map((k) => (
                 <label key={k} className="kmode"><input type="checkbox" checked={stopsCfg[k] ?? DEFAULT_STOPS[k]} onChange={(e) => setStopsCfg({ ...DEFAULT_STOPS, ...stopsCfg, [k]: e.target.checked })} /> {STOP_LABEL[k]}</label>
               ))}
+              {ver === 'todo' && <span className="muted small">Viéndolo todo, solo para por lesiones, en los momentos clave y, si lo marcas, entre cuartos.</span>}
               <label className="kmode">Parar con un parcial de{' '}
                 <select value={runStop} onChange={(e) => setRunStop(Number(e.target.value))} aria-label="Tamaño del parcial">
                   {[6, 7, 8, 9, 10, 12, 14].map((n) => <option key={n} value={n}>{n}-0</option>)}
                 </select>
               </label>
               <label className="kmode"><input type="checkbox" checked={clutchStop} onChange={(e) => setClutchStop(e.target.checked)} /> Momento clave en los finales</label>
+              <label className="kmode">La pista{' '}
+                <select value={on3d || pista !== '3d' ? pista : 'chapas'} onChange={(e) => { setNo3d(null); setPista(e.target.value as Pista); }} aria-label="Cómo se ve la pista">{PISTAS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
+              </label>
               <label className="kmode">Velocidad{' '}
-                <select value={speed} onChange={(e) => setSpeed(e.target.value)} aria-label="Velocidad">
-                  {SPEEDS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                <select value={on3d ? rate : speed} onChange={(e) => (on3d ? setRate(e.target.value) : setSpeed(e.target.value))} aria-label="Velocidad">
+                  {(on3d ? RATES : SPEEDS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
                 </select>
               </label>
               </div>
@@ -1094,6 +1159,22 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
 
       {curTab === 'previa' && <PreviewView gameId={info.game.id} nav={nav} onApplied={(t) => loadTactics(t, t.defense ?? def)} />}
 
+      {on3d && !finished && curTab !== 'previa' && (
+        <Suspense fallback={curTab === 'jugada' ? <div className="m3 wait"><span className="muted small">Abriendo la pista…</span></div> : null}>
+          <Match3D key={gameId ?? info.game.id} tape={sim} k={cursor} playing={playing && !moment} rate={RATES.find(([v]) => v === rate)?.[2] ?? 1.25} cam={cam} visible={curTab === 'jugada'}
+            people={people} roster={info.roster} season={info.season} colors={ink} second={[parseColors(club(0).colors)[1], parseColors(club(1).colors)[1]]} shorts={shorts} pulse={pulse.current}
+            next={next3d} onDone={done3d} onFail={(w) => { setNo3d(w); setFull(false); }} full={full} onFull={setFull} onPlay={() => { setStop(null); setPlaying(!playing); }} onCam={setCam}
+            onRate={() => setRate(RATES[(RATES.findIndex(([v]) => v === rate) + 1) % RATES.length]![0])} rateLabel={RATES.find(([v]) => v === rate)?.[1] ?? 'Normal'}
+            notice={stop && stop.at === cursor ? (keyInfo.stop.get(stop.at) ?? []).filter((x) => stopsCfg[x.cat] ?? DEFAULT_STOPS[x.cat]).map((x) => x.text).join(' · ') || null : null} />
+          {curTab === 'jugada' && (
+            <div className="m3-opts">
+              <Tabs<Ver> small value={ver} onChange={setVer} options={VER} />
+              <button className="sec" onClick={() => setRate(RATES[(RATES.findIndex(([v]) => v === rate) + 1) % RATES.length]![0])} title="Velocidad" aria-label="Velocidad">{RATES.find(([v]) => v === rate)?.[1] ?? 'Normal'}</button>
+            </div>
+          )}
+        </Suspense>
+      )}
+
       {curTab === 'jugada' && (
         <>
           <LiveSummary box={box} roster={info.roster} people={people} snap={snap} side={side} shorts={shorts} ink={ink} pbp={pbpUpTo} />
@@ -1144,7 +1225,7 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
               </section>
             ) : null;
           })()}
-          <section className="hero playbox">
+          {!on3d && <section className="hero playbox">
             {showCourt && (() => {
               const k = lastPlayIdx(sim.pbp, cursor);
               return k >= 0 && !fastNow || k >= 0 && keyInfo.slow.has(cursor)
@@ -1152,12 +1233,14 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
                 : <PlayView ev={lastEv} ink={ink} side={side} people={people} snap={snap} shorts={shorts} />;
             })()}
             <div className="row tight">
-              <button className="link small" onClick={() => setShowCourt(!showCourt)}>{showCourt ? 'Ocultar la pista' : 'Ver la jugada en la pista'}</button>
+              <button className="link small" onClick={() => setPista(pista === 'no' ? '3d' : 'no')}>{showCourt ? 'Ocultar la pista' : 'Ver el partido en 3D'}</button>
+              {showCourt && !no3d && <button className="link small" onClick={() => setPista('3d')}>Ver en 3D</button>}
+              {no3d && <span className="muted small">Este móvil no ha podido abrir la pista en 3D.</span>}
               {showCourt && <label className="chk small"><input type="checkbox" checked={watchAll} onChange={(e) => setWatchAll(e.target.checked)} /> Esperar a que acabe cada jugada</label>}
             </div>
             <p className="lastplay">{lastEv ? <><span className="muted">{clock(lastEv.e[2]!)} · {shorts[lastEv.e[3]!]}</span> {pbpText(lastEv.e, names)}</> : <span className="muted">Aún no ha empezado.</span>}</p>
             <p className="lastplay how">{lastEv ? <PlaySteps e={lastEv.e} names={names} /> : null}</p>
-          </section>
+          </section>}
           <section>
             {fastNow && <p className="muted small">Lo más destacado mientras pasa rápido</p>}
             <ul className="pbp mini">

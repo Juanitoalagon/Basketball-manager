@@ -106,3 +106,39 @@ dl { grid-template-columns: minmax(6.2em, 34%) minmax(0, 1fr); gap: 5px 10px; al
 .asks button > small .good { display: block; }
 .seg3 .segs { display: flex; } .seg3 .segs button { flex: 1 1 auto; }
 .investor .deal li { padding: 2px 0; border: 0; } .investor > p { margin: 4px 0; }
+
+/* v0.40: el partido en 3D */
+.m3 { position: relative; width: 100%; aspect-ratio: 1.12; max-height: 64vh; margin: 0 0 6px; border-radius: 8px; overflow: hidden; background: #15171c; user-select: none; -webkit-user-select: none; }
+.m3[hidden] { display: none; }
+.m3.wait { display: grid; place-items: center; }
+.m3 canvas { display: block; width: 100%; height: 100%; touch-action: pan-y; }
+.m3-cap { position: absolute; left: 0; right: 0; bottom: 0; padding: 14px 10px 7px; font-size: 13px; line-height: 1.25; font-weight: 600; color: #fff; text-align: center; background: linear-gradient(transparent, rgba(10, 11, 14, 0.78)); pointer-events: none; }
+.m3-cap:empty { display: none; }
+.m3-tag { position: absolute; left: 0; top: 0; padding: 1px 6px; border-radius: 4px; font-size: 11px; font-weight: 700; color: #fff; background: rgba(12, 13, 17, 0.72); white-space: nowrap; pointer-events: none; will-change: transform; }
+.m3-big { position: absolute; left: 0; right: 0; top: 17%; text-align: center; font-family: var(--display, inherit); font-size: clamp(26px, 9vw, 44px); font-weight: 800; letter-spacing: 0.01em; color: #fff; opacity: 0; pointer-events: none; text-shadow: 0 2px 0 rgba(0, 0, 0, 0.55), 0 0 14px rgba(0, 0, 0, 0.5); }
+.m3-big.on { animation: m3big 1.25s ease-out; }
+.m3-big.bien { color: color-mix(in srgb, var(--tc, #fff) 45%, #fff); }
+@keyframes m3big { 0% { opacity: 0; transform: scale(0.7); } 14% { opacity: 1; transform: scale(1.06); } 24% { transform: scale(1); } 74% { opacity: 1; } 100% { opacity: 0; } }
+.m3-fade { position: absolute; inset: 0; background: #0f1014; opacity: 0; pointer-events: none; }
+.m3-fade.on { animation: m3fade 0.45s ease-out; }
+@keyframes m3fade { 0% { opacity: 1; } 100% { opacity: 0; } }
+.m3-btns { position: absolute; top: 6px; right: 6px; display: flex; gap: 6px; }
+.m3-btns button { width: 38px; height: 38px; min-height: 0; padding: 0; display: grid; place-items: center; border-radius: 8px; background: rgba(18, 20, 25, 0.62); color: #fff; border: none; }
+.m3-opts { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; }
+.m3-opts .tabs { flex: 1 1 auto; margin: 0; }
+.m3-opts > button.sec { flex: none; min-width: 104px; padding: 6px 10px; }
+.m3.full { position: fixed; inset: 0; z-index: 90; width: auto; height: auto; aspect-ratio: auto; max-height: none; margin: 0; border-radius: 0; }
+.m3-score { position: absolute; top: calc(8px + env(safe-area-inset-top)); left: 10px; display: flex; align-items: center; gap: 8px; padding: 5px 10px; border-radius: 8px; background: rgba(14, 15, 19, 0.8); color: #fff; font-size: 15px; font-variant-numeric: tabular-nums; }
+.m3-score b { border-bottom: 3px solid; line-height: 1.2; }
+.m3-score .n { font-size: 21px; font-weight: 800; }
+.m3-score .q { font-size: 12px; color: #c9ced8; min-width: 52px; text-align: center; }
+.m3.full .m3-btns { top: calc(8px + env(safe-area-inset-top)); right: 10px; }
+.m3-bar { position: absolute; left: 0; right: 0; bottom: 0; display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; padding: 8px 12px calc(12px + env(safe-area-inset-bottom)); background: rgba(10, 11, 14, 0.78); }
+.m3-bar .play { min-width: 130px; }
+.m3-bar .sec { background: #2b2f38; color: #fff; border-color: transparent; }
+.m3-note { flex: 1 1 100%; text-align: center; color: #fff; font-size: 13px; font-weight: 600; }
+.m3.full .m3-cap { bottom: calc(66px + env(safe-area-inset-bottom)); background: none; text-shadow: 0 1px 3px #000, 0 0 8px #000; font-size: 15px; }
+.m3.full .m3-tag { font-size: 13px; }
+@media (min-width: 700px), (orientation: landscape) { .m3 { aspect-ratio: 16 / 9; max-height: 60vh; } }
+@media (prefers-reduced-motion: reduce) { .m3-big.on, .m3-fade.on { animation-duration: 0.01s; } .m3-big.on { opacity: 1; } }
+@media (orientation: landscape) and (max-height: 520px) { .m3:not(.full) { aspect-ratio: auto; height: max(190px, calc(100vh - 205px)); max-height: none; } }

@@ -1348,3 +1348,24 @@ Los llevan el entrenador rival y tu ayudante (si está activo y no has dado tú 
 - Liga ACB simulada entera (306 partidos): 91,7 puntos por equipo y partido (antes 87,9; en la realidad, 92,1), 18,1 asistencias (18,5 en la realidad) y 2,3 tapones (2,7). Arriba quedan Real Madrid, Barça, Valencia y Baskonia.
 - Media de la liga: ACB 66,6 (antes 66,3) y Primera FEB 55,5 (igual).
 
+## Versión 0.40
+
+### El partido en 3D
+
+- La escena de cada posesión (`src/core/stage.ts`) sale del jugada a jugada: quién ataca, los bloqueos, las ayudas, los pases, quién tira y desde dónde, quién tapona, quién rebotea, quién roba, las faltas y los tiros libres. No cambia nada del resultado ni de las estadísticas: solo lo enseña.
+- Lo que el motor no apunta se rellena, siempre igual para la misma posesión: quién sube el balón (el del primer o segundo hueco de la alineación), por dónde corre cada uno, si un pase es picado o bombeado, y si una pérdida sin robo es un mal pase o un balón que se escapa.
+- Mate o bandeja (solo canastas bajo el aro, sin falta): probabilidad según la altura y la jugada. Con 2,03 m o más: 75 % en contraataque o recibiendo al continuar o cortar, 40 % en una entrada y 30 % tras rebote. Entre 1,95 y 2,02: 50 % en contraataque, 35 % al recibir y 20 % en una entrada. Más bajos: 16 %, 35 % y 5 %. En las estadísticas cuentan igual.
+- Movimiento: 30 pasos por segundo. Velocidad máxima de unos 7,7 m/s para un jugador de 1,85 m y algo menos cuanto más alto (−0,018 por cm); acelerar o frenar, hasta 17 m/s². Los cuerpos se separan a 0,98 m de centro a centro.
+- Defensa: entre su hombre y el aro, a 1,3 m si tiene el balón; sin balón, más metido cuanto más lejos esté. En zona guarda su sitio y bascula con el balón. En un bloqueo, el defensor del que lleva el balón va al 22 % de su velocidad durante 0,75 s.
+- Balón: parábola con gravedad de 11 m/s² y vuelo de 0,42 s + 0,105 s por metro (hasta 1,3 s). El rechace va a las manos del que lo coge; si está a más de 4,6 m, bota antes.
+- Los muñecos van un 12 % más grandes que la pista para que se vean en el móvil, y el aro sube en la misma proporción (3,42 m). La altura de cada jugador es la suya.
+- Una posesión dura unos 11 segundos a velocidad real (la vista «Normal» va a 1,25 veces; «Rápido», 1,9; «Muy rápido», 3; «Lento», 0,85). Los ratos muertos (saques de banda, colocarse para los libres) pasan entre 1,6 y 1,7 veces más deprisa.
+- «Lo mejor»: posesiones con triple metido, tapón, robo, contraataque acabado en canasta, canasta y falta, canasta tras rebote en ataque, o canasta bajo el aro de quien continúa o corta (unas cuatro de cada diez; a velocidad normal, unos 9 minutos de partido en vez de 23). Los finales igualados y las jugadas que llevan a una parada se ven siempre.
+- Una orden dada con la jugada a medias vale desde la siguiente: la que se está viendo no cambia.
+- Aspecto: los jugadores inventados llevan el tono de piel de su retrato. De los reales no se inventa nada: todos salen con el mismo aspecto neutro.
+
+### Rendimiento
+
+- Los diez jugadores y los dos árbitros son una sola malla: unos 25.000 triángulos en toda la escena y 22 llamadas de dibujo. Calcular una imagen cuesta 0,07 ms en un ordenador y 0,3 ms con el procesador frenado a la cuarta parte.
+- Se dibuja a 60 imágenes por segundo como mucho, y a menos en pausa. Si el móvil va justo, baja la resolución y, si no basta, quita las sombras.
+- La parte 3D (three.js 0.170, licencia MIT) se carga aparte, la primera vez que se abre un partido: 550 KB, 150 comprimidos. Queda guardada para jugar sin conexión.

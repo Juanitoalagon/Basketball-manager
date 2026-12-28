@@ -40,6 +40,9 @@ function curve(p: P[], closed = false, start = true): string {
 }
 const mir = (p: P[]): P[] => p.map(([x, y]) => [200 - x, y] as P).reverse();
 
+/** El tono de piel del retrato de ese jugador (lo usan los muñecos del partido para parecerse a su cara). */
+export const portraitSkin = (id: number, tone: Tone): string => { const r = new Rng(id * 104729 + 7); return r.pick(SKINS[tone]); };
+
 export function portraitSvg(id: number, tone: Tone, age: number, colors: [string, string, string], lightHair = false): string {
   const r = new Rng(id * 104729 + 7);
   const v = (a: number, b: number) => a + (b - a) * ((r.next() + r.next()) / 2);

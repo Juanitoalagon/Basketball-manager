@@ -69,3 +69,12 @@
 - (Hecho en 0.39: medias y perfiles revisados con la temporada 2026-27, plantillas reales de la EuroCup y la Champions League, Liga U completa y mercado de otoño.) Falta: altura y edad con fuente de 11 clubes de la Champions League, y plantillas reales del resto de las ligas europeas.
 - (Hecho en 0.37 para «Mi jugador»: eliges lado, el que está cerca ayuda o no, y decides.) Falta poder hacerlo como entrenador en el último ataque de un partido.
 - Siguiente: ver el partido con chapas, como en FutSim, dibujando los pasos de cada jugada. Cuando FutSim esté terminado y subido.
+
+## Después de la 0.40
+
+- El mismo 3D en los partidos de «Mi jugador» y al repasar una jugada en la hoja del partido (ahora siguen con chapas).
+- Repetición de la última canasta, y celebración al final del partido.
+- Banquillo con los suplentes sentados y entrenador en la banda.
+- Que se note en el gesto quién es quién: forma de tirar, zurdos, mates distintos.
+- Sonido de pabellón (bote, red, bocina y público), con su botón para quitarlo.
+

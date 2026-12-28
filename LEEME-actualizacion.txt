@@ -1,57 +1,47 @@
-BASKETBALL MANAGER ADVANCED · ACTUALIZACIÓN 0.39.0
-Se aplica encima de la 0.38, la que ya tienes puesta.
+BASKETBALL MANAGER ADVANCED · 0.40.0 · EL PARTIDO EN 3D
 
 CÓMO APLICARLA
 1. Exporta tu partida desde la app (Club > Ajustes > Exportar partida) y guarda el archivo.
-2. Descomprime el zip y sube a GitHub las carpetas y archivos tal cual, sustituyendo los que ya existan.
-3. Borra los archivos de la lista de abajo (si no los borras no pasa nada, solo ocupan).
-4. Abre la app; si sigue saliendo la versión antigua, ciérrala y ábrela otra vez.
+2. Descomprime el zip y sube a GitHub las carpetas docs, src y tests y el resto de archivos, sustituyendo los que ya existan.
+3. Espera un par de minutos, abre la app con internet, ciérrala del todo y vuelve a abrirla.
+4. No borres los datos de la aplicación ni del sitio: ahí están tus partidas.
 
-BORRAR (ya no se usan)
-- docs/assets/build-B1bi0P2D.js
-- docs/assets/index-Clb4-3dq.js
-- docs/assets/lib-CeBGQ38h.js
-- docs/assets/lib-DFhE64kR.js
-- docs/assets/lib-ZmJs63Jh.js
-- docs/assets/worker-DxxAGKc6.js
+Este zip lleva la carpeta docs entera, así que vale aunque te hayas saltado alguna versión.
 
-ARCHIVOS NUEVOS
-- docs/assets/build-BmlwJ1dA.js
-- docs/assets/index-C_7qllbG.js
-- docs/assets/lib-C6jrmafT.js
-- docs/assets/lib-CuHqk_AJ.js
-- docs/assets/lib-DjA5PTHX.js
-- docs/assets/worker-sF7BxT4k.js
-- src/core/import1226.ts
-- src/data/review039.ts
-- src/data/rosters039.ts
-- tests/v039.test.ts
+ARCHIVOS NUEVOS (fuera de docs)
+- src/core/stage.ts
+- src/ui/Match3D.tsx
+- src/ui/match3d/clips.ts
+- src/ui/match3d/huesos.ts
+- src/ui/match3d/personajes.d.ts
+- src/ui/match3d/personajes.js
+- src/ui/match3d/vista.ts
+- src/ui/pulse.tsx
+- tests/v040.test.ts
 
-ASÍ TIENE QUE QUEDAR docs/assets
-- build-BmlwJ1dA.js
+OPCIONAL
+En docs/assets puedes borrar todo lo que no salga en esta lista:
+- Match3D-QVoo3mgq.js
+- build-DDYZsqbY.js
 - ibm-plex-sans-condensed-latin-700-normal-D8r4s4aS.woff2
 - ibm-plex-sans-latin-400-normal-CDDApCn2.woff2
 - ibm-plex-sans-latin-600-normal-CuJfVYMP.woff2
 - ibm-plex-sans-latin-700-normal-Bxkt5Cjx.woff2
 - ibm-plex-sans-latin-ext-400-normal-C5H60-Va.woff2
 - ibm-plex-sans-latin-ext-600-normal-DOrvGEcy.woff2
-- index-C_7qllbG.js
-- index-u3Bdbu-a.css
-- lib-C6jrmafT.js
-- lib-CuHqk_AJ.js
-- lib-DjA5PTHX.js
+- index-BVvYC-H0.js
+- index-_91mFRpr.css
+- lib-Ba0RyD7q.js
+- lib-CTCp2aSh.js
+- lib-DXj7h_bY.js
+- rolldown-runtime-XKyaHtl9.js
 - sqlite3-k2cTanUO.wasm
 - sqlite3-opfs-async-proxy-DeAec6oc.js
 - sqlite3-worker1-BnPkHvZV.js
 - workbox-window.prod.es5-Bd17z0YL.js
-- worker-sF7BxT4k.js
+- worker-C9RrJd-t.js
 
 NOTAS
-- En docs/assets puedes borrar todo lo que no salga en la lista de arriba.
-- Los datos nuevos entran al crear una partida nueva (Mundo real 2026-27) o en una que siga en la temporada 2026-27.
-- Tu partida de 2029 se abre igual y no cambia: allí cada jugador ya ha evolucionado por su cuenta.
-- Si una partida sigue en 2026-27, a tu club no se le quita ni se le mete a nadie.
-- En el proyecto no van las tablas de estadísticas de ninguna web, solo la media y el nivel que calcula el juego.
-- Una partida abierta con la 0.39 ya no se puede abrir con la 0.38.
-
-Las fórmulas y las fuentes están en FORMULAS.md, apartado «Versión 0.39».
+- Vale con tu partida actual: no cambia ningún dato, solo cómo se ve el partido en directo.
+- En el partido, Ajustes: la pista (3D, chapas o sin pista), qué se ve y la velocidad.
+- Si tu móvil no puede abrir el 3D, el partido sigue solo con las chapas de antes.

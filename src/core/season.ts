@@ -410,8 +410,8 @@ export function prepareLive(db: Db, gameId?: number) {
   if (!g) return null;
   const [home, away] = matchTeams(db, g, u.game_season, u.user_club_id);
   const ids = [...home.players, ...away.players].map((p) => p.id);
-  const people = db.rows<{ id: number; name: string; number: number | null; pos1: string; ovr: number; nationality: string; birth_year: number; origin: string }>(
-    `SELECT p.id, p.name, p.number, p.pos1, a.ovr, p.nationality, p.birth_year, p.origin FROM player p JOIN player_attributes a ON a.player_id = p.id AND a.season = ? WHERE p.id IN (${ids.join(',') || 0})`,
+  const people = db.rows<{ id: number; name: string; number: number | null; pos1: string; ovr: number; nationality: string; birth_year: number; origin: string; height_cm: number | null }>(
+    `SELECT p.id, p.name, p.number, p.pos1, a.ovr, p.nationality, p.birth_year, p.origin, p.height_cm FROM player p JOIN player_attributes a ON a.player_id = p.id AND a.season = ? WHERE p.id IN (${ids.join(',') || 0})`,
     [u.game_season],
   );
   const clubs = db.rows<{ id: number; name: string; short: string; colors: string | null }>('SELECT id, name, short, colors FROM club WHERE id IN (?, ?)', [g.home_id, g.away_id]);
