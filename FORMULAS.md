@@ -1356,13 +1356,10 @@ El partido en 3D se retiró en la 0.41. No cambiaba ningún resultado.
 
 ### El ayudante durante el partido
 
-- Repasa el plan al empezar cada cuarto (desde el segundo) y al bajar de 5:00 en cada uno (`src/core/assist.ts`). «Me los propone»: el partido se para solo si cambiaría algo. «Los hace él»: lo cambia el motor en esos mismos momentos y en los tiempos muertos. «Nada»: solo quedan los avisos.
-- Ataque: la cuenta del plan de ataque de la 0.38, con lo que lleva cada uno, los puntos por jugada que sacáis al atacar a cada rival (desde 4 jugadas) y si hoy entra más de fuera o de dentro.
-- Defensa: la que menos puntos espera dejar con los que están en pista. Un rival fino cuenta como mejor tirador: 15 × (puntos por jugada − 1,05) × jugadas / (jugadas + 7), entre −6 y +8 puntos de atributo. Solo se propone si ahorra 1 punto por partido o más.
-- «Os buscan a…»: uno de los tuyos en pista con 6 o más jugadas en contra y 1,25 puntos por jugada o más.
-- El motivo que se enseña sale del partido: el tipo de jugada con más puntos por encima de 1,05 por jugada (desde 5 jugadas y 1,15).
-- Lo que rechazas o dejas sin contestar no se vuelve a proponer en ese partido. Cada aviso (faltas, rival con rachas, triples) para una sola vez.
-- Medido con partidos de la ACB con las mismas plantillas: sin ayudante, +0,6 puntos de margen medio; llevándolo él como en la 0.40, +2,6 (1.836 partidos); con el repaso a mitad de cuarto y lo que está funcionando, +3,5 (3.672 partidos, error ±0,2). Los rivales siguen repasando como antes.
+- Si le dejas el ataque o la defensa, los repasa al empezar cada cuarto, en los tiempos muertos y, desde la 0.41, también al bajar de 5:00 en cada cuarto.
+- En el ataque cuenta lo que lleva cada uno, los puntos por jugada que sacáis al atacar a cada rival (desde 4 jugadas) y si hoy entra más de fuera o de dentro.
+- Medido con partidos de la ACB con las mismas plantillas: sin ayudante, +0,6 puntos de margen medio; como en la 0.40, +2,6 (1.836 partidos); con el repaso a mitad de cuarto, +3,5 (3.672 partidos, error ±0,2). Los rivales siguen repasando como antes.
+- Las propuestas que paraban el partido y los dos modos de verlo se retiraron en la 0.42.
 
 ### Renovar
 
@@ -1377,3 +1374,8 @@ El partido en 3D se retiró en la 0.41. No cambiaba ningún resultado.
 
 - Ismaila Diagne (63, potencial 75, libre: su universidad no está en el juego), Shannon Evans (71, Burgos), Nelson Weidemann (64, Lleida) y Amida Brimah (60, Granada). Las medias las estima el juego. Los tres últimos solo entran en partidas que sigan en 2026-27; Diagne, en todas, con los años que toquen.
 - Los universitarios de fuera de EE. UU. que el juego tenía como estadounidenses se corrigen en cualquier temporada (los datos son los de la 0.39).
+
+## Versión 0.42
+
+- Directo: el de la 0.39. La jugada anterior a una parada pasa igual de deprisa que las demás (25 ms), así que el mensaje sale nada más pararse. Cada aviso (jugador en racha, faltas, triples) para el partido una vez; los parciales, siempre.
+- Cesiones: la competición europea de un club sale de sus partidos de esta temporada (EuroLeague, EuroCup, Champions League o NBA Europe). «Eliminado»: no le quedan partidos y ya no puede volver a jugarla (perdió su eliminatoria, no pasó de la fase de grupos o hay otro campeón).

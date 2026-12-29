@@ -2,7 +2,9 @@
 
 Simulador y gestión de baloncesto para móvil. Todo se guarda en el dispositivo; no hay servidor.
 
-**Estado: versión 0.41.** El partido vuelve a ir hasta lo importante, con el ayudante metido en él. Novedades de la 0.41: se quita el 3D; dos formas de verlo (hasta lo clave o poco a poco) que paran en los mismos avisos; el ayudante propone cambios de ataque y defensa con lo que está funcionando, o los hace él solo; informe del rival en la mitad de texto y sin repetir; pestaña «Contrato» en la ficha y los puestos, otra vez en el resumen; renovar por lo mismo o menos cabe siempre; «Continuar» va directo a tu siguiente partido; caras de cubos para los jugadores inventados; Shannon Evans, Weidemann, Brimah e Ismaila Diagne, e Izan Almansa como español en todas las partidas.
+**Estado: versión 0.42.** El partido en directo, como en la 0.39: ▶ hasta la siguiente parada, «Clave», «Fin cuarto» y «Paradas». Al ceder a un jugador se ve qué competición europea juega cada club y si sigue vivo en ella, y se puede filtrar.
+
+**Versión 0.41.** El partido vuelve a ir hasta lo importante, con el ayudante metido en él. Novedades de la 0.41: se quita el 3D; dos formas de verlo (hasta lo clave o poco a poco) que paran en los mismos avisos; el ayudante propone cambios de ataque y defensa con lo que está funcionando, o los hace él solo; informe del rival en la mitad de texto y sin repetir; pestaña «Contrato» en la ficha y los puestos, otra vez en el resumen; renovar por lo mismo o menos cabe siempre; «Continuar» va directo a tu siguiente partido; caras de cubos para los jugadores inventados; Shannon Evans, Weidemann, Brimah e Ismaila Diagne, e Izan Almansa como español en todas las partidas.
 
 **Versión 0.40.** El partido en directo, en 3D (retirado en la 0.41). Novedades de la 0.40: los muñecos «Bloques» juegan cada posesión con sus gestos (bote, bloqueos, pases, entradas, bandejas, mates, ganchos, tiros en suspensión, tapones, rebotes, robos y tiros libres), sin cortes entre jugadas; el marcador y el reloj van al momento; tres cámaras y pantalla completa; «Todo», «Lo mejor» o «Paradas», y cuatro velocidades. Las chapas siguen en Ajustes.
 
