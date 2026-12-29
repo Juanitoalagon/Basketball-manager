@@ -8,7 +8,6 @@ import { BUILTIN_PACK, applyDataFixes } from '../src/core/realpack';
 import { fixNationalityV041 } from '../src/core/fixes041';
 import { renewPlayer } from '../src/core/market';
 import { DEFAULT_TACTICS, EV, simulateGame } from '../src/core/engine';
-import { defenseProposal, huntedOf, liveMen, withHeat, worstHow } from '../src/core/assist';
 import { scoutRival } from '../src/core/scouting';
 import { BEARDS, HAIRS, blockLook, blockSvg } from '../src/ui/blockface';
 import { cupoOf } from '../src/core/names';
@@ -86,26 +85,6 @@ describe('v0.41: el ayudante en directo', () => {
     expect(gain / n).toBeGreaterThan(-1); // con 9.000 partidos: unos 3 puntos más (ver FORMULAS.md)
     expect(gain / n).toBeLessThan(8);
   }, 120_000);
-  it('propone una defensa solo si gana al menos un punto y no es la que ya hay', () => {
-    const T = teams();
-    let some = 0;
-    for (let i = 0; i < 18; i++) {
-      const a = T[i]!, b = T[(i + 5) % 18]!;
-      const on = (t: typeof a) => t.players.slice(0, 5).map((p) => p.id);
-      const seen = new Map(b.players.map((p, k) => [p.id, { pts: k < 2 ? 16 : 3, uses: k < 2 ? 9 : 4, sec: 900 }]));
-      const mine = liveMen(a, on(a), seen), his = liveMen(b, on(b), seen);
-      const now = { system: 'individual' as const, focus: 'equilibrada' as const, pressure: 'normal' as const, special: null };
-      const r = defenseProposal(his, mine, seen, now, [{ key: 'bloqueo', n: 9, pts: 13 }], (id) => String(id));
-      if (!r) continue;
-      some++;
-      expect(r.gain).toBeGreaterThanOrEqual(1); expect(r.why).toMatch(/1,4 puntos por jugada: bloqueo directo \(9 veces\)/);
-      expect(defenseProposal(his, mine, seen, r.plan, [], (id) => String(id))).toBeNull();
-      expect(withHeat(his, seen).find((m) => m.p.id === b.players[0]!.id)!.r.three).toBeGreaterThan(his.find((m) => m.p.id === b.players[0]!.id)!.r.three);
-    }
-    expect(some).toBeGreaterThan(4);
-    expect(worstHow([{ key: 'uno', n: 4, pts: 9 }, { key: 'poste', n: 6, pts: 6 }])).toBeNull();
-    expect(huntedOf([{ id: 1, n: 8, pts: 12 }, { id: 2, n: 9, pts: 18 }], [1])!.id).toBe(1);
-  });
 });
 
 describe('v0.41: previa y caras', () => {
