@@ -455,4 +455,37 @@ export function afterDayEuroV3(db: Db, season: number, day: number, seed: number
   return ev;
 }
 
+/** v0.42: qué competición europea juega un club esta temporada y si ya está eliminado (null: ninguna). */
+export interface EuroStatus { comp: number; name: string; out: boolean; champion: boolean }
+export function euroStatus(db: Db, clubId: number, season: number): EuroStatus | null {
+  const g = db.rows<{ comp: number; pend: number }>(
+    `SELECT competition_id AS comp, SUM(status = 'pendiente') AS pend FROM game
+     WHERE season = ? AND competition_id IN (4, 5, 6, 14) AND (home_id = ? OR away_id = ?) GROUP BY competition_id ORDER BY pend DESC, comp LIMIT 1`,
+    [season, clubId, clubId],
+  )[0];
+  if (!g) return null;
+  const { comp } = g;
+  const res = (out: boolean, champion = false): EuroStatus => ({ comp, name: COMP_INFO[comp]!.name.replace('Basketball ', ''), out, champion });
+  const champ = db.rows<{ c: number | null }>('SELECT champion_id AS c FROM season_result WHERE season = ? AND competition_id = ?', [season, comp])[0]?.c ?? null;
+  if (champ) return res(champ !== clubId, champ === clubId);
+  if (g.pend > 0) return res(false);
+  const all = db.rows<S>('SELECT * FROM playoff_series WHERE season = ? AND competition_id = ? ORDER BY round, slot', [season, comp]);
+  if (!all.length) return res(false);
+  const round = Math.max(...all.map((s) => s.round));
+  const mine = all.filter((s) => s.high_id === clubId || s.low_id === clubId).at(-1);
+  if (mine) {
+    // Quien pierde el 7.º-8.º del play-in de la EuroLeague tiene otro partido.
+    if (mine.winner_id && mine.winner_id !== clubId) return res(!(comp === 4 && round === 1 && mine.slot === 0));
+    // Ganó su eliminatoria: sigue, salvo en la Champions si ya se han jugado los grupos de octavos y no pasó.
+    return res(comp === 6 && mine.round === 1 && round > 1);
+  }
+  // Sin eliminatoria: solo siguen los que entran más tarde (los 6 primeros de la EuroLeague y los primeros de grupo de la Champions).
+  if (comp === 4 && round < 3) {
+    const ids = db.rows<{ club_id: number }>('SELECT club_id FROM comp_group WHERE season = ? AND competition_id = 4', [season]).map((r) => r.club_id);
+    return res(tableOf(db, season, 4, ids, 0, 99).findIndex((r) => r.club_id === clubId) > 5);
+  }
+  if (comp === 6 && round < 2) return res(!(JSON.parse(getSetting(db, `euro.w1.${season}.6`) ?? '[]') as number[]).includes(clubId));
+  return res(true);
+}
+
 export { euroV3 };

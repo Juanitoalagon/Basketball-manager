@@ -23,6 +23,7 @@ import { addNews, eur, payroll, wageGap, wageLimit, type MarketResult } from './
 import { aiRefillNationals, cupoAllowsIn } from './world';
 import { sellerWants, windowState } from './transfers';
 import { leagueRoundPlayed } from './calendar';
+import { euroStatus, type EuroStatus } from './europe';
 import { Rng, mixSeed } from './rng';
 
 /* ───────────── Rol, minutos y moral ───────────── */
@@ -384,11 +385,11 @@ function roster(db: Db, clubId: number, season: number) {
   );
 }
 /** Clubes (España y ligas europeas) que aceptarían a tu jugador cedido, con el rol que tendría allí. */
-export function loanOptions(db: Db, playerId: number) {
+export function loanOptions(db: Db, playerId: number, full = false) {
   const u = getUniverse(db)!;
   const p = db.rows<{ ovr: number; nationality: string; pos1: string; club_id: number | null }>('SELECT a.ovr, p.nationality, p.pos1, p.club_id FROM player p JOIN player_attributes a ON a.player_id = p.id AND a.season = ? WHERE p.id = ?', [u.game_season, playerId])[0];
   if (!p) return [];
-  const out: { club_id: number; name: string; comp: number; compShort: string; rank: number; role: RoleKey; minutes: number; share: number; teamOvr: number }[] = [];
+  const out: { club_id: number; name: string; comp: number; compShort: string; rank: number; role: RoleKey; minutes: number; share: number; teamOvr: number; euro: EuroStatus | null }[] = [];
   // v0.25: también clubes de las ligas europeas (Francia, Italia, Alemania, Turquía y Grecia), no solo España.
   for (const c of db.rows<{ id: number; name: string; competition_id: number; country: string; short: string }>(
     "SELECT c.id, c.name, c.competition_id, c.country, k.short FROM club c JOIN competition k ON k.id = c.competition_id WHERE c.competition_id IN (1, 2, 7, 8, 9, 10, 11) AND c.id <> ? ORDER BY c.competition_id, c.reputation DESC",
@@ -401,12 +402,15 @@ export function loanOptions(db: Db, playerId: number) {
     const role = expectedRole(rank, 25);
     const top = r.slice(0, 8);
     const teamOvr = top.length ? top.reduce((a, x) => a + x.ovr, 0) / top.length : 0;
-    out.push({ club_id: c.id, name: c.name, comp: c.competition_id, compShort: c.short, rank: rank + 1, role, minutes: ROLE_INFO[role].min, share: rank < 5 ? 1 : rank < 8 ? 0.75 : 0.5, teamOvr: Math.round(teamOvr * 10) / 10 });
+    out.push({ club_id: c.id, name: c.name, comp: c.competition_id, compShort: c.short, rank: rank + 1, role, minutes: ROLE_INFO[role].min, share: rank < 5 ? 1 : rank < 8 ? 0.75 : 0.5, teamOvr: Math.round(teamOvr * 10) / 10, euro: null });
   }
   // v0.26: arriba los que le darían más minutos en el equipo de más nivel (un minuto vale lo que 1 punto de media del
   // equipo); ya no van primero los españoles.
   const score = (o: (typeof out)[number]) => o.minutes + (o.teamOvr - 65);
-  return out.sort((a, b) => score(b) - score(a)).slice(0, 20);
+  out.sort((a, b) => score(b) - score(a));
+  if (!full) return out.slice(0, 20);
+  // v0.42: para el formulario, todos, con la competición europea que juega cada uno.
+  return out.map((o) => ({ ...o, euro: euroStatus(db, o.club_id, u.game_season) }));
 }
 /**
  * v0.26: los clubes de la IA también ceden: con el mercado abierto, un joven (23 años o menos) que en su club no entra
@@ -452,7 +456,7 @@ export function loanOut(db: Db, playerId: number, toClub: number, option = false
   if (!p || p.club_id !== u.user_club_id) return { ok: false, message: 'Solo puedes ceder a jugadores de tu plantilla.' };
   if (db.rows('SELECT 1 FROM loan WHERE player_id = ?', [playerId]).length) return { ok: false, message: 'Ya está cedido.' };
   if (roster(db, p.club_id!, u.game_season).length <= 10) return { ok: false, message: 'No puedes quedarte con menos de 10 jugadores.' };
-  const opt = loanOptions(db, playerId).find((o) => o.club_id === toClub);
+  const opt = loanOptions(db, playerId, true).find((o) => o.club_id === toClub);
   if (!opt) return { ok: false, message: 'Ese club ya no lo quiere.' };
   const club = db.rows<{ name: string }>('SELECT name FROM club WHERE id = ?', [toClub])[0]!.name;
   transaction(db, () => {
@@ -564,7 +568,7 @@ export function loansOf(db: Db, clubId: number) {
   return rows.map((r) => {
     const games = db.rows<{ id: number }>("SELECT id FROM game WHERE season = ? AND status = 'jugado' AND (home_id = ? OR away_id = ?) ORDER BY day DESC, id DESC LIMIT 5", [u.game_season, r.club_id, r.club_id]).map((g) => g.id);
     const last = games.map((g) => db.rows<{ sec: number }>('SELECT sec FROM game_player_box WHERE game_id = ? AND player_id = ?', [g, r.player_id])[0]?.sec ?? 0);
-    return { ...r, last5: games.length ? last.reduce((a, b) => a + b, 0) / 60 / games.length : null, mine: r.owner_id === clubId };
+    return { ...r, last5: games.length ? last.reduce((a, b) => a + b, 0) / 60 / games.length : null, mine: r.owner_id === clubId, euro: euroStatus(db, r.club_id, u.game_season) };
   });
 }
 
