@@ -56,7 +56,7 @@ export function LoansView({ clubId, nav }: { clubId: number; nav: Nav }) {
       <Toast text={msg?.message} ok={msg?.ok ?? true} />
       <section>
         <h3>Tus cedidos</h3>
-        {out.length ? <ul className="plain loans">{out.map((l) => card(l, true))}</ul> : <p className="muted small">No tienes jugadores cedidos. Puedes ceder a uno desde su ficha (Contrato y mercado).</p>}
+        {out.length ? <ul className="plain loans">{out.map((l) => card(l, true))}</ul> : <p className="muted small">No tienes jugadores cedidos. Puedes ceder a uno desde su ficha (pestaña Contrato).</p>}
         <p className="muted small">Si alguien apenas juega en su club de cesión, recupéralo (solo con el mercado abierto). «Valoración»: su valoración media por partido en su club de cesión esta temporada.</p>
       </section>
       {inn.length > 0 && (

@@ -115,7 +115,7 @@ export function TopBar({ adv, nav, onHome, home, day }: { adv: Advance; nav: Nav
       <Crest colors={data.club.colors} />
       <div className="who tap" onClick={onHome}><h1>{data.club.name}</h1><div>{adv.busy && adv.progress ? `Simulando · ${adv.progress.stage === 'playoffs' ? 'playoffs' : `día ${adv.progress.day}`}${adv.progress.record ? ` · ${adv.progress.record}` : ''}` : when}</div></div>
       {adv.busy ? <button className="go sec" onClick={cancelLoad}>Detener</button>
-        : playing ? (today ? <button className="go" onClick={nav.live}>Jugar</button> : <button className="go" onClick={() => { if (!home) onHome(); void adv.go(data.next ? 'mine' : 'day'); }}>Continuar</button>)
+        : playing ? (today ? <button className="go" onClick={nav.live}>Jugar</button> : <button className="go" onClick={() => { if (!home) onHome(); void adv.go('mine'); }}>Continuar</button>)
         : !home && <button className="go sec" onClick={onHome}>Inicio</button>}
     </header>
   );

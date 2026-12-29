@@ -606,7 +606,12 @@ export function renewPlayer(db: Db, playerId: number, salary: number, years: num
   if (lim.block) return { ok: false, message: lim.block };
   if (Math.round(years) > lim.maxYears) return { ok: false, message: `Como mucho puede ampliar ${lim.maxYears} ${lim.maxYears === 1 ? 'año' : 'años'}: ningún contrato pasa de cinco temporadas.` };
   const budget = wageLimit(db, e.club_id);
-  if (payroll(db, e.club_id) - (e.salary ?? 0) + salary > budget * 1.02) return { ok: false, message: 'Ese sueldo no cabe en tu presupuesto salarial.' };
+  // v0.41: si no cobra más que ahora, siempre cabe: ese dinero ya se lo estás pagando (aunque vayas pasado de presupuesto).
+  const rest = payroll(db, e.club_id) - (e.salary ?? 0);
+  if (salary > (e.salary ?? 0) && rest + salary > budget * 1.02) {
+    const top = Math.max(e.salary ?? 0, Math.floor((budget * 1.02 - rest) / 5_000) * 5_000);
+    return { ok: false, message: `Esa subida no cabe en tu presupuesto salarial: como mucho puedes pagarle ${eur(top)}${top === (e.salary ?? 0) ? ', lo que cobra ahora' : ''}.` };
+  }
   years = Math.max(1, Math.min(4, Math.round(years)));
   const say = playerDecision(db, playerId, e.club_id, { salary, years, clause, promise }, true);
   if (!say.ok) return say;

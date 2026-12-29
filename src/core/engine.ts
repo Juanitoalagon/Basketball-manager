@@ -14,7 +14,7 @@ import { type ShotKind, sampleShot, zoneOf } from './court';
 import { META, ST } from './plays';
 import { SPOT, helpNear, isCorner, passNear, placeFive, sideOf } from './spots';
 import { type CoachMan, type DefPlan, FOCUS_MAKE, FOCUS_W, LINE, PRESS, bestDefense } from './gameplan';
-import { type AtkSet, type AtkSeen, FREE, attackIdeas, sameSet, valueOfSet } from './attackplan';
+import { type AtkSet, type AtkSeen, FREE, attackIdeas, sameSet, todayLean, valueOfSet } from './attackplan';
 import { type AtkShape, approachGain, approachOf, counterOf, defShape, shapeOf } from './counters';
 import { Rng } from './rng';
 
@@ -2523,11 +2523,14 @@ export function simulateGame(home: EngineTeam, away: EngineTeam, seed: number, o
   const atkSince = [0, 0];
   const setNow = (o: 0 | 1): AtkSet => ({ attack: atkPlan[o]!, focus: focusOn[o] ?? null, focus2: pairOn[o] ?? null, spacing: spacings[o]!, shot: plans[o]! });
   const putSet = (o: 0 | 1, x: AtkSet) => { atkPlan[o] = x.attack; focusOn[o] = x.focus; pairOn[o] = x.focus2; spacings[o] = x.spacing; plans[o] = { ...x.shot }; atkSince[o] = possIdx; };
+  /** v0.41: tu ayudante cuenta además con lo que está funcionando: lo que sacáis al atacar a cada uno y si hoy entra más de fuera o de dentro. */
+  const hitting = (o: 0 | 1) => { const t = (k: number) => sides[o].all.reduce((a, l) => a + l.box[k]!, 0); return todayLean(t(F.fgm2), t(F.fga2), t(F.fgm3), t(F.fga3)); };
+  let midDone = 0;
   const reviewAttack = (o: 0 | 1) => {
     if (!atkAuto[o] || garbage()) return;
     const mine = men(sides[o]), theirs = men(sides[1 - o]!);
     const seen = new Map<number, AtkSeen>(mine.map((m) => { const l = sides[o].all.find((q) => q.p.id === m.p.id)!; return [m.p.id, { pts: l.box[F.pts]!, uses: m.seen!.uses, sec: m.seen!.sec }]; }));
-    const x = { mine, theirs, seen, period, foes: new Map(sides[1 - o]!.court.map((l) => [l.p.id, { fouls: l.fouls, energy: l.energy }])), court: new Set(sides[o].court.map((l) => l.p.id)), oppCourt: new Set(sides[1 - o]!.court.map((l) => l.p.id)) };
+    const x = { mine, theirs, seen, period, foes: new Map(sides[1 - o]!.court.map((l) => { const f = isAI[o] ? undefined : foe[o].get(l.p.id); return [l.p.id, { fouls: l.fouls, energy: l.energy, ...(f ? { n: f[0]!, pts: f[1]! } : {}) }]; })), ...(isAI[o] ? {} : { today: hitting(o) }), court: new Set(sides[o].court.map((l) => l.p.id)), oppCourt: new Set(sides[1 - o]!.court.map((l) => l.p.id)) };
     const eye = () => (isAI[o] ? (rng.next() - 0.5) * 1.6 : 0); // el rival no siempre acierta
     const best = attackIdeas(x).slice(0, 6).map((i) => ({ i, v: i.gain + eye() })).sort((a, b) => b.v - a.v)[0];
     const now = setNow(o);
@@ -2611,6 +2614,11 @@ export function simulateGame(home: EngineTeam, away: EngineTeam, seed: number, o
         }
       }
       autoTimeouts(o);
+      // v0.41: si lo lleva tu ayudante, también repasa a mitad de cada cuarto (no espera al siguiente ni a un tiempo muerto).
+      if (midDone < period && period <= 4 && clock <= 300) {
+        midDone = period;
+        for (const d of [0, 1] as const) if (!isAI[d]) { if (defAuto[d]) review(d); if (atkAuto[d]) reviewAttack(d); }
+      }
       // v0.31: el lesionado sale en cuanto acaba la jugada, aunque no haya parada.
       for (const s of sides) if (s.court.some((l) => l.injured)) autoSubs(s, o);
       if (timeline) {

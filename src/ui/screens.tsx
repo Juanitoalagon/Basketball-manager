@@ -137,13 +137,13 @@ export function HomeScreen({ nav, adv, log, day }: { nav: Nav; adv: Advance; log
             </>
           );
         })() : (
-          <p className="muted">{u.phase === 'fin' ? 'La temporada ha terminado.' : u.phase === 'playoffs' ? 'Tu equipo no juega estos playoffs. Puedes seguir simulando.' : 'Sin partidos pendientes.'}</p>
+          <p className="muted">{u.phase === 'fin' ? 'La temporada ha terminado.' : u.phase === 'playoffs' ? 'Tu equipo no juega estos playoffs: «Seguir» va hasta el final de la temporada.' : 'Sin partidos pendientes.'}</p>
         )}
         {playing && (
           <div className="ps-act">
             {data.next && data.nextDay === data.next.day
               ? <><button disabled={!!busy} onClick={nav.live}>Jugar en directo</button><button className="sec" disabled={!!busy} onClick={() => void go('day')}>Simular</button></>
-              : <button disabled={!!busy || data.nextDay === null && u.phase !== 'regular'} onClick={() => void go('day')}>Siguiente día</button>}
+              : <button disabled={!!busy || data.nextDay === null && u.phase !== 'regular'} onClick={() => void go('mine')}>{data.next ? 'Ir al siguiente partido' : 'Seguir'}</button>}
             <div className="ps-skip" role="group" aria-label="Avanzar más">
               <span>Avanzar</span>
               <button className="sec" disabled={!!busy} onClick={() => void go('week')}>5 jornadas</button>
@@ -486,11 +486,12 @@ function PositionEditor({ id, pos1, pos2, posOvr, onDone }: { id: number; pos1: 
 }
 
 type PlayerData = ReturnType<typeof Q.playerDetail>;
-type PTab = 'res' | 'attr' | 'tend' | 'ana' | 'evo' | 'stats' | 'log' | 'map' | 'cmp' | 'real';
-/** v0.35: la ficha en cinco apartados (antes, nueve pestañas en una fila que no cabía). */
-type PGroup = 'res' | 'attr' | 'num' | 'jue' | 'his';
+type PTab = 'res' | 'con' | 'attr' | 'tend' | 'ana' | 'evo' | 'stats' | 'log' | 'map' | 'cmp' | 'real';
+/** v0.35: la ficha en apartados (antes, nueve pestañas en una fila que no cabía). v0.41: el contrato, en el segundo. */
+type PGroup = 'res' | 'con' | 'attr' | 'num' | 'jue' | 'his';
 const PG0: [PGroup, string, string, [PTab, string][]][] = [
   ['res', 'Resumen', 'perfil', [['res', 'Resumen']]],
+  ['con', 'Contrato', 'mercado', [['con', 'Contrato']]],
   ['attr', 'Atributos', 'quintetos', [['attr', 'Atributos']]],
   ['num', 'Números', 'liga', [['stats', 'Temporadas'], ['ana', 'Análisis'], ['map', 'Tiro'], ['log', 'Partidos']]],
   ['jue', 'Juego', 'tactica', [['tend', 'Tendencias']]],
@@ -554,7 +555,8 @@ export function PlayerScreen({ id, nav, myClub, onChanged, viewer = false }: { i
   const reg = cur.length ? sumLines(cur.map((c) => c.line)) : undefined;
   // v0.34: fuera del resumen, cabecera corta: antes ocupaba una pantalla entera en cada pestaña.
   const full = tab === 'res';
-  const PGROUPS = data.player.origin === 'real' && String(data.player.ext_ids ?? '').includes('supermanager') ? PG0.map((g) => (g[0] === 'his' ? [g[0], g[1], g[2], [...g[3], ['real', 'Datos reales']]] as typeof g : g)) : PG0;
+  const PG1 = viewer ? PG0.filter((g) => g[0] !== 'con') : PG0;
+  const PGROUPS = data.player.origin === 'real' && String(data.player.ext_ids ?? '').includes('supermanager') ? PG1.map((g) => (g[0] === 'his' ? [g[0], g[1], g[2], [...g[3], ['real', 'Datos reales']]] as typeof g : g)) : PG1;
   return (
     <div>
       <Back onBack={nav.back} />
@@ -616,7 +618,13 @@ export function PlayerScreen({ id, nav, myClub, onChanged, viewer = false }: { i
             </div>
           ) : <p className="muted">Todavía no ha jugado esta temporada.</p>}
           <ImpactCard id={id} />
-          {!viewer && <ContractCard id={id} myClub={myClub} nav={nav} injury={(p.injury as string | null) ?? null} onChanged={() => { reload(); onChanged(); }} />}
+          <h3>Dónde rinde mejor</h3>
+          <div className="chips">
+            {data.posOvr.map((x) => (
+              <span key={x.pos} className={x.pos === p.pos1 ? 'on' : ''}>{x.pos} {x.ovr}</span>
+            ))}
+          </div>
+          {data.mine && <PositionEditor id={id} pos1={p.pos1 as Pos} pos2={(p.pos2 as Pos | null) ?? null} posOvr={data.posOvr} onDone={() => { reload(); onChanged(); }} />}
           {(data.awards.length > 0 || data.months.length > 0 || data.gameMvps > 0) && (
             <>
               <h3>Palmarés individual</h3>
@@ -633,21 +641,13 @@ export function PlayerScreen({ id, nav, myClub, onChanged, viewer = false }: { i
         </section>
       )}
 
+      {tab === 'con' && !viewer && <section><ContractCard id={id} myClub={myClub} nav={nav} injury={(p.injury as string | null) ?? null} onChanged={() => { reload(); onChanged(); }} /></section>}
+
       {tab === 'tend' && (
         <>
           <section>
           <h3>Tendencias de tiro</h3>
           <Tendencies natural={data.tendencies.natural} real={data.tendencies.real} shots={data.tendencies.shots} />
-          </section>
-          <section>
-          <h3>Media en cada posición</h3>
-          <div className="chips">
-            {data.posOvr.map((x) => (
-              <span key={x.pos} className={x.pos === p.pos1 ? 'on' : ''}>{x.pos} {x.ovr}</span>
-            ))}
-          </div>
-          <p className="muted small">La media de cada puesto es fija: no cambia si le pones otro puesto principal. Los partidos los deciden los atributos concretos.</p>
-          {data.mine && <PositionEditor id={id} pos1={p.pos1 as Pos} pos2={(p.pos2 as Pos | null) ?? null} posOvr={data.posOvr} onDone={() => { reload(); onChanged(); }} />}
           </section>
           <section><h3>Acciones en ataque</h3><ActionsEditor id={id} /></section>
           <Fold title="Ajustar tendencias" hint="Cuánto busca cada cosa, de 1 a 99"><TendencyEditor id={id} attrs={data.attrs} /></Fold>

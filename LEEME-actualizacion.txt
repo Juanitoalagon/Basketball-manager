@@ -1,4 +1,4 @@
-BASKETBALL MANAGER ADVANCED · 0.40.0 · EL PARTIDO EN 3D
+BASKETBALL MANAGER ADVANCED · 0.41.0
 
 CÓMO APLICARLA
 1. Exporta tu partida desde la app (Club > Ajustes > Exportar partida) y guarda el archivo.
@@ -9,6 +9,13 @@ CÓMO APLICARLA
 Este zip lleva la carpeta docs entera, así que vale aunque te hayas saltado alguna versión.
 
 ARCHIVOS NUEVOS (fuera de docs)
+- src/core/assist.ts
+- src/core/fixes041.ts
+- src/ui/blockface.ts
+- tests/v041.test.ts
+
+OPCIONAL: ARCHIVOS QUE YA NO SE USAN
+Eran del partido en 3D. La app funciona igual si los dejas:
 - src/core/stage.ts
 - src/ui/Match3D.tsx
 - src/ui/match3d/clips.ts
@@ -19,29 +26,26 @@ ARCHIVOS NUEVOS (fuera de docs)
 - src/ui/pulse.tsx
 - tests/v040.test.ts
 
-OPCIONAL
 En docs/assets puedes borrar todo lo que no salga en esta lista:
-- Match3D-QVoo3mgq.js
-- build-DDYZsqbY.js
+- build-B6K31n8a.js
 - ibm-plex-sans-condensed-latin-700-normal-D8r4s4aS.woff2
 - ibm-plex-sans-latin-400-normal-CDDApCn2.woff2
 - ibm-plex-sans-latin-600-normal-CuJfVYMP.woff2
 - ibm-plex-sans-latin-700-normal-Bxkt5Cjx.woff2
 - ibm-plex-sans-latin-ext-400-normal-C5H60-Va.woff2
 - ibm-plex-sans-latin-ext-600-normal-DOrvGEcy.woff2
-- index-BVvYC-H0.js
-- index-_91mFRpr.css
-- lib-Ba0RyD7q.js
-- lib-CTCp2aSh.js
-- lib-DXj7h_bY.js
-- rolldown-runtime-XKyaHtl9.js
+- index-CgD40mdU.css
+- index-JKWiU0QQ.js
+- lib-BBaEMMo6.js
+- lib-BsTY7Ygf.js
+- lib-CzjfSfrt.js
 - sqlite3-k2cTanUO.wasm
 - sqlite3-opfs-async-proxy-DeAec6oc.js
 - sqlite3-worker1-BnPkHvZV.js
 - workbox-window.prod.es5-Bd17z0YL.js
-- worker-C9RrJd-t.js
+- worker-zOGx_MAg.js
 
 NOTAS
-- Vale con tu partida actual: no cambia ningún dato, solo cómo se ve el partido en directo.
-- En el partido, Ajustes: la pista (3D, chapas o sin pista), qué se ve y la velocidad.
-- Si tu móvil no puede abrir el 3D, el partido sigue solo con las chapas de antes.
+- Vale con tu partida actual.
+- Al abrirla, los universitarios de fuera de EE. UU. que salían como estadounidenses (Izan Almansa y otros) pasan a tener su nacionalidad, e Ismaila Diagne sale como agente libre.
+- Shannon Evans, Weidemann y Brimah solo entran en partidas que sigan en 2026-27.

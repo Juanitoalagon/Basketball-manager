@@ -1,5 +1,5 @@
 /**
- * v0.35 «Retrato»: estilo de cara propio del juego (por defecto). Ilustración plana con proporciones de cara de verdad:
+ * v0.35 «Retrato»: estilo de cara propio del juego (el de por defecto hasta la v0.41). Ilustración plana con proporciones de cara de verdad:
  * ojos a media altura, nariz y boca en su sitio, cuello de deportista y sombra a un solo lado. Siempre el mismo dibujo
  * para el mismo jugador (semilla = id). La procedencia orienta el tono y el tipo de pelo; la edad pone canas,
  * entradas, arrugas y barba. Coordenadas internas: 200 × 220, cara centrada en x = 100.
@@ -39,9 +39,6 @@ function curve(p: P[], closed = false, start = true): string {
   return closed ? `${d}Z` : d;
 }
 const mir = (p: P[]): P[] => p.map(([x, y]) => [200 - x, y] as P).reverse();
-
-/** El tono de piel del retrato de ese jugador (lo usan los muñecos del partido para parecerse a su cara). */
-export const portraitSkin = (id: number, tone: Tone): string => { const r = new Rng(id * 104729 + 7); return r.pick(SKINS[tone]); };
 
 export function portraitSvg(id: number, tone: Tone, age: number, colors: [string, string, string], lightHair = false): string {
   const r = new Rng(id * 104729 + 7);

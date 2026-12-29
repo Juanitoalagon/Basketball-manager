@@ -6,6 +6,7 @@ import type { Tactics } from '../core/engine';
 import { call } from '../db/client';
 import { Face } from './Face';
 import { Loading, type Nav, f1, pc, shortName, useData } from './kit';
+import { Fold } from './shell';
 
 type PreviewData = NonNullable<ReturnType<typeof Q.preview>>;
 type TeamP = PreviewData['home'];
@@ -47,10 +48,6 @@ function TeamCard({ t, nav }: { t: TeamP; nav: Nav }) {
   return (
     <section>
       <h3 className="tap" onClick={() => nav.club(t.club.id)}>{t.club.name}</h3>
-      <div className="muted small">
-        {t.record ? `${t.record.w}-${t.record.l} · ${t.record.pos}º en ${t.compName}` : t.compName}
-        {t.recent.length > 0 && <> · últimos: {t.recent.map((r, i) => <b key={i} className={r === 'G' ? 'good' : 'bad'}>{r}</b>)}</>}
-      </div>
       <p className="small">{style(t).join(' · ')}.</p>
       <div className={`oncourt three ${t.top.some((p) => p.origin !== 'real') ? '' : 'noface'}`}>
         {t.top.map((p) => (
@@ -64,31 +61,25 @@ function TeamCard({ t, nav }: { t: TeamP; nav: Nav }) {
           </div>
         ))}
       </div>
-      <div className="small" style={{ marginTop: 6 }}>
-        {t.leaders.pts && <div>Máximo anotador: <b className="tap" onClick={() => nav.player(t.leaders.pts!.id)}>{shortName(t.leaders.pts.name)}</b> ({f1(t.leaders.pts.value)})</div>}
-        {t.leaders.reb && <div>Reboteador: <b className="tap" onClick={() => nav.player(t.leaders.reb!.id)}>{shortName(t.leaders.reb.name)}</b> ({f1(t.leaders.reb.value)})</div>}
-        {t.leaders.ast && <div>Asistente: <b className="tap" onClick={() => nav.player(t.leaders.ast!.id)}>{shortName(t.leaders.ast.name)}</b> ({f1(t.leaders.ast.value)})</div>}
-        {t.injured.length > 0 && <div className="bad">Bajas: {t.injured.map((x) => `${shortName(x.name)} (${x.games})`).join(', ')}</div>}
-      </div>
     </section>
   );
 }
 
 type Report = NonNullable<ReturnType<typeof SC.scoutRival>>;
-function TipList({ title, tips, onApply, empty, cls }: { title: string; tips: SC.Tip[]; onApply: (a: { text: string; advice: SC.Advice }) => void; empty: string; cls: string }) {
+/** v0.41: cada consejo, en una línea (el porqué, solo en «Qué haría yo»). */
+function TipList({ title, tips, onApply, cls }: { title: string; tips: SC.Tip[]; onApply: (a: { text: string; advice: SC.Advice }) => void; cls: string }) {
+  if (!tips.length) return null;
   return (
     <div className={`tips ${cls}`}>
       <h4>{title}</h4>
-      {tips.length === 0 ? <p className="muted small">{empty}</p> : (
-        <ul className="plain advice">
-          {tips.map((t, i) => (
-            <li key={i}>
-              <span>{t.why ? <><b>{t.text}</b><small className="why">{t.why}</small></> : t.text}</span>
-              {t.advice && <button className="sec" onClick={() => onApply({ text: t.text, advice: t.advice! })}>Aplicar</button>}
-            </li>
-          ))}
-        </ul>
-      )}
+      <ul className="plain advice">
+        {tips.map((t, i) => (
+          <li key={i}>
+            <span>{t.why ? <><b>{t.text}</b><small className="why">{t.why}</small></> : t.text}</span>
+            {t.advice && <button className="sec" onClick={() => onApply({ text: t.text, advice: t.advice! })}>Aplicar</button>}
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
@@ -112,22 +103,19 @@ export function RivalReport({ gameId, nav, onApplied }: { gameId: number; nav: N
     onApplied?.(t);
     reload();
   };
+  const quiet = data.advice.length === 0;
   return (
     <section className="report">
-      <h3>Informe del ayudante: {data.oppName}</h3>
-      <div className="kv small">
-        <span>Ataque</span><b>{data.offense}</b>
-        <span>Ritmo</span><b>{data.pace === 'rapido' ? 'Rápido' : data.pace === 'lento' ? 'Lento' : 'Normal'}</b>
-        <span>Triples</span><b>{data.three === null ? '—' : `${Math.round(data.three * 100)} % de sus tiros`}{data.leagueThree !== null && <span className="muted"> (liga {Math.round(data.leagueThree * 100)} %)</span>}{data.threePct !== null && <> · acierto {Math.round(data.threePct * 100)} %{data.leagueThreePct !== null && <span className="muted"> (liga {Math.round(data.leagueThreePct * 100)} %)</span>}</>}</b>
-      </div>
-      <p className="tap" onClick={() => nav.player(data.danger.id)}>
-        Su peligro: <b>{data.danger.name}</b> <span className="muted">{data.danger.pos} · {data.danger.archetype}{data.danger.ppg !== null ? ` · ${f1(data.danger.ppg)} puntos por partido` : ''}</span> ›
+      <h3>Informe del ayudante</h3>
+      <p className="tap small" onClick={() => nav.player(data.danger.id)}>
+        Su peligro: <b>{data.danger.name}</b> <span className="muted">{data.danger.pos}{data.danger.ppg !== null ? ` · ${f1(data.danger.ppg)} puntos` : ` · ${data.danger.archetype}`}</span> ›
       </p>
-      <TipList title="Qué haría yo" cls="" tips={data.advice} onApply={(a) => void apply(a)} empty={data.defAuto ? `Nada más. La defensa ya va según el rival: ${data.defPlan.text}.${data.atkAuto ? ' El ataque lo lleva tu segundo.' : ''}` : data.atkAuto ? 'Nada más. El ataque lo lleva tu segundo.' : 'Nada: tu plan ya encaja con este rival.'} />
-      <TipList title="Cómo hacerles daño" cls="hurt" tips={data.hurt} onApply={(a) => void apply(a)} empty="Sin puntos flojos claros: jugad a lo vuestro." />
-      <TipList title="Cómo os harán daño" cls="risk" tips={data.risk} onApply={(a) => void apply(a)} empty="Nada en lo que destaquen sobre la liga." />
+      {quiet ? <p className="small">{data.defAuto && data.atkAuto ? 'El ataque y la defensa los lleva tu ayudante.' : data.defAuto ? `La defensa la lleva tu ayudante: ${data.defPlan.text}.` : data.atkAuto ? 'El ataque lo lleva tu ayudante.' : 'Tu plan ya encaja con este rival: no cambiaría nada.'}</p>
+        : <TipList title="Qué haría yo" cls="" tips={data.advice} onApply={(a) => void apply(a)} />}
       {undo && <p className="small">✓ Aplicado: {undo.text} <button className="link" onClick={() => void revert()}>Deshacer</button></p>}
-      <p className="muted small">Lo que apliques vale solo para el próximo partido; después vuelve tu táctica de siempre.</p>
+      {(!quiet || undo) && <p className="muted small">Vale solo para este partido.</p>}
+      <TipList title="Sus puntos flojos" cls="hurt" tips={data.hurt} onApply={(a) => void apply(a)} />
+      <TipList title="Cuidado con" cls="risk" tips={data.risk} onApply={(a) => void apply(a)} />
     </section>
   );
 }
@@ -144,14 +132,16 @@ export function PreviewView({ gameId, nav, onApplied }: { gameId?: number; nav: 
       <section className="hero">
         <div className="muted small">{data.compName} · día {data.game.day}</div>
         <h2>{home.club.short} vs {away.club.short}</h2>
+        {[home, away].map((t) => (
+          <div key={t.club.id} className="small"><b>{t.club.short}</b>{t.record ? ` ${t.record.w}-${t.record.l} · ${t.record.pos}º` : ''}{t.recent.length > 0 && <span className="muted"> · {t.recent.map((r, i) => <b key={i} className={r === 'G' ? 'good' : 'bad'}>{r}</b>)}</span>}{t.injured.length > 0 && <span className="bad"> · Bajas: {t.injured.map((x) => shortName(x.name)).join(', ')}</span>}</div>
+        ))}
         {data.h2h.length > 0 && (
-          <p className="small">Esta temporada: {data.h2h.map((h) => `${h.home_id === home.club.id ? home.club.short : away.club.short} ${h.home_pts}-${h.away_pts}`).join(' · ')}</p>
+          <p className="small muted">Ya jugado: {data.h2h.map((h) => `${h.home_id === home.club.id ? home.club.short : away.club.short} ${h.home_pts}-${h.away_pts}`).join(' · ')}</p>
         )}
       </section>
-      {data.userSide !== null && data.rivalPlan.length > 0 && <p className="small">El rival contra ti: {data.rivalPlan.join('; ')}.</p>}
       {data.userSide !== null && <RivalReport gameId={data.game.id} nav={nav} onApplied={onApplied} />}
       <section>
-        <h3>Quintetos iniciales (probables)</h3>
+        <h3>Quintetos probables</h3>
         <div className="tbl">
           <table>
             <thead><tr><th className="l">Puesto</th><th className="l">{home.club.short}</th><th className="l">{away.club.short}</th></tr></thead>
@@ -165,10 +155,9 @@ export function PreviewView({ gameId, nav, onApplied }: { gameId?: number; nav: 
             </tbody>
           </table>
         </div>
-        <p className="muted small">Tus titulares fijos si los has elegido; en el resto de puestos, el que mejor rinde ahí (sin lesionados).</p>
+        {data.userSide !== null && data.rivalPlan.length > 0 && <p className="small">Contra ti, el rival {data.rivalPlan.join(' y ')}.</p>}
       </section>
-      <section>
-        <h3>Cara a cara</h3>
+      <Fold title="Números y jugadores" hint="Cara a cara, y los mejores de cada equipo">
         <div className="tbl">
           <table>
             <thead><tr><th className="l">Estadística</th><th>{home.club.short}</th><th>{away.club.short}</th><th>Liga</th></tr></thead>
@@ -189,10 +178,9 @@ export function PreviewView({ gameId, nav, onApplied }: { gameId?: number; nav: 
             </tbody>
           </table>
         </div>
-        <p className="muted small">Toda la temporada en su competición principal. En verde, quién está mejor en cada cosa.</p>
-      </section>
       <TeamCard t={home} nav={nav} />
       <TeamCard t={away} nav={nav} />
+      </Fold>
     </div>
   );
 }

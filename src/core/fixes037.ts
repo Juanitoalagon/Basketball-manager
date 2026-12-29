@@ -44,14 +44,14 @@ export function keepRatingsV037(db: Db): number {
 export const PORZINGIS_SOURCE = 'RealGM, ESPN y StatMuse (12-2026): 2,18 m, 109 kg, nacido el 2-8-1995; 2025-26 con los Hawks y los Warriors: 32 partidos, 16,7 pts, 5,2 reb y 1,2 tapones en 24 min, 33,8 % en triples y 84,2 % en libres. En la realidad sigue con contrato en Golden State, pero lleva apartado toda la 2026-27 por enfermedad y no hay fecha de vuelta; en el juego sale libre por decisión del usuario';
 export const RIOUX_SOURCE = 'Sports Reference y RealGM (12-2026): 2,36 m, 138 kg, nacido el 2-2-2006 en Terrebonne (Canadá); 2026-27: 10 partidos, 8,7 pts, 8,5 reb y 1,2 tapones en 18,6 min, 63,8 % en tiros y 48,1 % en libres. En la realidad juega en UC Irvine, que no está en el juego; aquí va a Florida, donde estuvo hasta la primavera de 2026';
 
-export type Extra = { row: RealRow; birth: number; weight: number; set: Partial<Attrs>; pot: number; source: string };
+export type Extra = { row: RealRow; birth: number; weight: number; set: Partial<Attrs>; pot: number; source: string; /** v0.41: el perfil es una orientación: se sube o baja entero hasta llegar a la media (solo se respetan los valores muy bajos). */ soft?: boolean };
 export function addExtra(db: Db, x: Extra, clubId: number | null, season: number): void {
   const [, name, pos, h, , , , target] = x.row;
   insertRealRoster(db, new Rng(0x2512 + x.birth), clubId, [x.row], season, new Set(), x.source);
   const id = db.rows<{ id: number }>('SELECT id FROM player WHERE name = ? ORDER BY id DESC LIMIT 1', [name])[0]!.id;
   const row = db.rows<Record<string, number>>('SELECT * FROM player_attributes WHERE player_id = ? AND season = ?', [id, season])[0]!;
   const base = { ...(Object.fromEntries(ATTR_KEYS.map((k) => [k, row[k]!])) as Attrs), ...x.set };
-  const a = refit(base, pos, h, target, new Set(Object.keys(x.set)));
+  const a = refit(base, pos, h, target, new Set(Object.entries(x.set).filter(([, v]) => !x.soft || v! <= 30).map(([k]) => k)));
   const o = overall(a, pos, h);
   db.exec(`UPDATE player_attributes SET ${ATTR_KEYS.map((k) => `${k} = ?`).join(', ')}, ovr = ? WHERE player_id = ? AND season = ?`, [...ATTR_KEYS.map((k) => a[k]), o, id, season]);
   const pot = Math.max(o, x.pot);

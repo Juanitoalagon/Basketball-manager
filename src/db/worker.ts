@@ -9,7 +9,9 @@ import { APP_VERSION, ENGINE_VERSION, TABLES, analyzeDb, bumpRevision, getSettin
 import { assignClauses, ensureEconomy, ensureFreeAgentPool, rescaleEconomy } from '../core/market';
 import * as PR from '../core/promises';
 import * as SC from '../core/scouting';
-import { defTable, menOf } from '../core/deftable';
+import { defTable } from '../core/deftable';
+import { defenseProposal, liveMen } from '../core/assist';
+import type { PlaySummary } from '../core/plays';
 import * as AP from '../core/attackplan';
 import { rivalForm } from '../core/rivalform';
 import { surnameOf } from '../ui/shortname';
@@ -335,7 +337,8 @@ async function loadTest(seasons: number): Promise<LoadResult> {
 
 /** Avanza jornadas guardando cada una por separado; se puede detener entre jornadas. */
 /**
- * Avanzar: 'day' = el siguiente día con partidos; 'mine' = hasta jugar tu próximo partido;
+ * Avanzar: 'day' = el siguiente día con partidos (solo para simular el tuyo); 'mine' = hasta el día de tu próximo partido, sin jugarlo
+ * (o hasta el final si ya no te queda ninguno);
  * 'week' = cinco jornadas de liga; 'regular' = hasta los playoffs; 'season' = hasta el final.
  */
 async function advance(mode: 'day' | 'mine' | 'week' | 'regular' | 'season'): Promise<AdvanceResult> {
@@ -601,11 +604,7 @@ const ops: Record<string, (a: any) => unknown> = {
     const names = new Map(live.people.map((p) => [p.id, surnameOf(p.name)]));
     const name = (id: number) => names.get(id) ?? '';
     const seen = new Map(x.seen.map(([id, pts, uses, sec]) => [id, { pts, uses, sec }]));
-    const total = Math.max(1, ...x.seen.map((s) => s[3]));
-    // Cuentan los que están en pista y lo que ha jugado cada uno.
-    const men = (t: EngineTeam, on: number[]) => menOf(t).concat().map((m) => ({ ...m, m: on.includes(m.p.id) ? 0.9 : 0.35 * m.m + 0.3 * Math.min(1, (seen.get(m.p.id)?.sec ?? 0) / total) }));
-    const all = (t: EngineTeam, on: number[]) => { const xs = men(t, on); for (const id of on) if (!xs.some((m) => m.p.id === id)) { const p = t.players.find((q) => q.id === id); if (p) xs.push({ p, r: ratings(p.attrs, p.height_cm, 0, p.wingspan_cm), m: 0.9 }); } return xs; };
-    const input: AP.AtkInput = { mine: all(my, x.court), theirs: all(his, x.opp), seen, foes: new Map(x.foes.map(([id, fouls, energy, n, pts]) => [id, { fouls, energy, n, pts }])), court: new Set(x.court), oppCourt: new Set(x.opp), period: x.period, today: x.today, allowed: liveForm.lean, now: x.now };
+    const input: AP.AtkInput = { mine: liveMen(my, x.court, seen), theirs: liveMen(his, x.opp, seen), seen, foes: new Map(x.foes.map(([id, fouls, energy, n, pts]) => [id, { fouls, energy, n, pts }])), court: new Set(x.court), oppCourt: new Set(x.opp), period: x.period, today: x.today, allowed: liveForm.lean, now: x.now };
     const v = AP.attackVerdict(input);
     const inside = x.now?.set.focus && x.now.set.focus > 0 ? ['PF', 'C'].includes(my.players.find((p) => p.id === x.now!.set.focus)?.pos1 ?? '') : false;
     return {
@@ -613,6 +612,15 @@ const ops: Record<string, (a: any) => unknown> = {
       title: v.idea ? AP.setTitle(v.idea.set, name) : null, lines: v.idea ? AP.ideaWhy(v.idea, input, name, liveForm.three ? { three: liveForm.three.pct, rank: liveForm.three.rank, n: liveForm.three.n } : null) : [],
       now: x.now ? AP.setTitle(x.now.set, name, { inside }) : null,
     };
+  },
+  /** v0.41: la defensa que pondría el ayudante ahora mismo (assist.ts). */
+  defenseNow: (x: { court: number[]; opp: number[]; seen: [number, number, number, number][]; now: DefPlan; his: PlaySummary['how'] }) => {
+    if (!live) return null;
+    const { home, away, userSide } = live;
+    const my = userSide === 0 ? home : away, his = userSide === 0 ? away : home;
+    const names = new Map(live.people.map((p) => [p.id, surnameOf(p.name)]));
+    const seen = new Map(x.seen.map(([id, pts, uses, sec]) => [id, { pts, uses, sec }]));
+    return defenseProposal(liveMen(his, x.opp, seen), liveMen(my, x.court, seen), seen, x.now, x.his, (id) => names.get(id) ?? '');
   },
   liveSim: ({ interventions }: { interventions: Intervention[] }) => {
     if (!live) throw new Error('No hay partido en directo preparado.');

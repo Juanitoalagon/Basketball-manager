@@ -876,7 +876,7 @@ export function preview(db: Db, gameId?: number) {
     const f = plan?.defense?.focus;
     if (f && f !== base?.defense?.focus) out.push(f === 'pintura' ? 'cerrará la pintura' : f === 'perimetro' ? 'saldrá fuerte a tus tiradores' : 'defenderá equilibrado');
     const sp = plan?.defense?.special;
-    if (sp && sp.id !== base?.defense?.special?.id) out.push(`marcaje especial a ${db.rows<{ name: string }>('SELECT name FROM player WHERE id = ?', [sp.id])[0]?.name ?? 'tu estrella'}: ${MARKS[sp.mode].label.toLowerCase()}`);
+    if (sp && sp.id !== base?.defense?.special?.id) out.push(`marcará a ${db.rows<{ name: string }>('SELECT name FROM player WHERE id = ?', [sp.id])[0]?.name ?? 'tu estrella'} (${MARKS[sp.mode].label.toLowerCase()})`);
     if (plan?.pace && plan.pace !== base?.pace && plan.pace === 'lento') out.push('bajará el ritmo para jugar menos posesiones');
     return out;
   })();

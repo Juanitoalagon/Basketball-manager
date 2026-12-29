@@ -1,7 +1,9 @@
 /**
  * Caras generadas para los jugadores inventados. Siempre la misma cara para el mismo jugador
- * (la semilla es su id); no se guarda nada en la partida. Tres estilos, a elegir en Datos › Ajustes:
- *  - «avataaars» (por defecto): diseño de Pablo Stanley, libre para uso personal y comercial (DiceBear, MIT).
+ * (la semilla es su id); no se guarda nada en la partida. Estilos, a elegir en Datos › Ajustes:
+ *  - «bloques» (por defecto desde la v0.41): cubos, propio del juego (blockface.ts).
+ *  - «retrato»: dibujo plano, propio del juego (portrait.ts).
+ *  - «avataaars»: diseño de Pablo Stanley, libre para uso personal y comercial (DiceBear, MIT).
  *  - «personas»: diseño de Draftbit, licencia CC BY 4.0 (DiceBear, MIT).
  *  - «facesjs»: el estilo de las versiones anteriores (Apache-2.0).
  * La nacionalidad orienta el tono de piel, la edad pone canas y entradas, y la camiseta lleva los colores del club.
@@ -10,11 +12,13 @@
 import { useEffect, useRef } from 'react';
 import type { FaceConfig, Race } from 'facesjs';
 import { Rng } from '../core/rng';
-import { portraitSkin, portraitSvg, type Tone } from './portrait';
+import { portraitSvg, type Tone } from './portrait';
+import { blockSvg } from './blockface';
 
-export type FaceStyle = 'retrato' | 'avataaars' | 'personas' | 'facesjs' | 'dorsal';
+export type FaceStyle = 'bloques' | 'retrato' | 'avataaars' | 'personas' | 'facesjs' | 'dorsal';
 export const FACE_STYLES: [FaceStyle, string, string][] = [
-  ['retrato', 'Retrato', 'Dibujo con proporciones reales, propio del juego (por defecto)'],
+  ['bloques', 'Bloques', 'Caras de cubos, propias del juego: 22 peinados y 11 barbas (por defecto)'],
+  ['retrato', 'Retrato', 'Dibujo con proporciones reales, el de versiones anteriores'],
   ['dorsal', 'Sin cara', 'Solo la camiseta del club, sin dibujar caras'],
   ['avataaars', 'Ilustración', 'Avataaars de Pablo Stanley (libre uso)'],
   ['personas', 'Plano moderno', 'Personas de Draftbit (CC BY 4.0)'],
@@ -22,11 +26,11 @@ export const FACE_STYLES: [FaceStyle, string, string][] = [
 ];
 let style: FaceStyle = (() => {
   try {
-    // v0.24: el estilo nuevo pasa a ser el de todos (el que tenía guardado el estilo anterior por defecto, también).
-    const v = localStorage.getItem('faceStyle2') as FaceStyle | null;
-    return v ?? 'retrato';
+    // v0.41: las caras de cubos pasan a ser las de todos, menos si habías elegido «Sin cara».
+    const v = localStorage.getItem('faceStyle3') as FaceStyle | null;
+    return v ?? (localStorage.getItem('faceStyle2') === 'dorsal' ? 'dorsal' : 'bloques');
   } catch {
-    return 'retrato';
+    return 'bloques';
   }
 })();
 const listeners = new Set<() => void>();
@@ -36,7 +40,7 @@ export function getFaceStyle() {
 export function setFaceStyle(s: FaceStyle) {
   style = s;
   try {
-    localStorage.setItem('faceStyle2', s);
+    localStorage.setItem('faceStyle3', s);
   } catch {
     /* sin almacenamiento: vale para esta sesión */
   }
@@ -186,7 +190,7 @@ const fresh = (svg: string, id: number) => svg.replaceAll(`p${id}_`, `p${id}_${+
 export function Face({ id, nationality, age, colors, size = 48, title, styleOverride }: { id: number; nationality: string; age: number; colors?: string | null; size?: number; title?: string; styleOverride?: FaceStyle }) {
   const tc = parseColors(colors);
   const ref = useRef<HTMLSpanElement>(null);
-  const ageKey = age >= 30 ? Math.min(age, 40) : age <= 21 ? 'j' : 'a';
+  const ageKey = Math.min(age, 40);
   useEffect(() => {
     let alive = true;
     const draw = () => {
@@ -200,11 +204,11 @@ export function Face({ id, nationality, age, colors, size = 48, title, styleOver
         return;
       }
       el.innerHTML = '';
-      if (st === 'retrato' || st === 'dorsal') {
+      if (st === 'bloques' || st === 'retrato' || st === 'dorsal') {
         const rng = new Rng(id * 7919 + 17);
         const race = pickRace(rng, nationality);
         const tone: Tone = race === 'black' ? 'dark' : race === 'brown' ? 'mid' : 'light';
-        const svg = st === 'retrato' ? portraitSvg(id, tone, age, tc, true) : jerseySvg(tc);
+        const svg = st === 'bloques' ? blockSvg(id, tone, Math.min(age, 40), tc) : st === 'retrato' ? portraitSvg(id, tone, age, tc, true) : jerseySvg(tc);
         if (svgCache.size > 800) svgCache.clear();
         svgCache.set(key, svg);
         el.innerHTML = fresh(svg, id);
@@ -236,22 +240,4 @@ export function Face({ id, nationality, age, colors, size = 48, title, styleOver
   }, [id, ageKey, tc.join(), nationality, styleOverride]);
   const square = (styleOverride ?? style) !== 'facesjs';
   return <span ref={ref} className={`face ${square ? 'sq' : ''}`} style={{ width: size, height: square ? size * 1.1 : size * 1.5 }} title={title} aria-hidden={!title} />;
-}
-
-/**
- * v0.40: aspecto de los muñecos del partido en 3D. Los inventados llevan el mismo tono de piel que su retrato y un peinado fijo.
- * De los reales no se inventa nada: salen todos con el mismo aspecto neutro y se les reconoce por el dorsal, el nombre y la altura.
- */
-export function looksOf(ps: { id: number; nationality: string; age: number; real: boolean }[]): Map<number, { piel: string; pelo: string; peinado: string; barba?: boolean }> {
-  const out = new Map<number, { piel: string; pelo: string; peinado: string; barba?: boolean }>();
-  for (const p of ps) {
-    if (p.real) { out.set(p.id, { piel: '#c99570', pelo: '#2a1f1a', peinado: 'rapado' }); continue; }
-    const race = pickRace(new Rng(p.id * 7919 + 17), p.nationality);
-    const r = new Rng(p.id * 6151 + 3);
-    const bald = p.age >= 31 && r.chance(0.2), grey = p.age >= 34 && r.chance(0.35);
-    const cut = race === 'black' ? r.pick(['rapado', 'rapado', 'corto', 'rizos', 'afro', 'cresta', 'mono']) : r.pick(['corto', 'corto', 'tupe', 'rapado', 'rizos', 'mono']);
-    const hair = grey ? '#8b8580' : race === 'white' && r.chance(0.28) ? r.pick(['#8a633d', '#b9935f', '#6e4c31']) : r.pick(['#1d1715', '#2a1f1a', '#38291f']);
-    out.set(p.id, { piel: portraitSkin(p.id, race === 'black' ? 'dark' : race === 'brown' ? 'mid' : 'light'), pelo: hair, peinado: bald ? 'calvo' : cut, barba: p.age > 22 && r.chance(0.4) });
-  }
-  return out;
 }
