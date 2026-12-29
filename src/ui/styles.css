@@ -754,13 +754,6 @@ details.stopcfg { position: relative; } details.stopcfg summary { cursor: pointe
 details.stopcfg summary::-webkit-details-marker { display: none; }
 .stopcfg-pop { position: absolute; right: 0; top: 42px; z-index: 30; width: min(300px, 86vw); background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 8px 10px; box-shadow: 0 8px 24px rgba(0,0,0,0.45); }
 .lh-ctl { flex-wrap: nowrap; }
-.lh-ctl .playb { flex: 1 1 0; min-width: 0; padding: 0 6px; font-size: 0.86rem; white-space: nowrap; }
-.lh-ctl .playb span { font-size: 0.8em; letter-spacing: -0.1em; margin-right: 2px; }
-.stopcfg-pop .wide { width: 100%; }
-/* Con la tarjeta de una parada puede no caber entera: que se desplace con la página. */
-.live2 .livehead.stopped { position: static; }
-.helpmsg { display: grid; gap: 3px; padding: 7px 0 8px; border-top: 1px solid var(--line); margin-top: 6px; }
-.helpmsg button { min-height: 38px; }
 details.stopcfg label.kmode { display: flex; margin: 4px 0; }
 .pending ul li { padding: 5px 0; border-bottom: 1px solid var(--line, rgba(127,127,127,0.15)); }
 .pending ul li.urgent { border-left: 3px solid var(--warn); padding-left: 6px; }
@@ -818,3 +811,6 @@ details.stopcfg label.kmode { display: flex; margin: 4px 0; }
 .ovr.grade.low { background: #e2685f; }
 /* v0.33: titular en azul (el amarillo parecía un aviso) y barra inferior opaca */
 .fchip.start { color: var(--accent2); border-color: color-mix(in srgb, var(--accent2) 45%, transparent); background: color-mix(in srgb, var(--accent2) 14%, transparent); }
+
+/* v0.42: competición europea del club en las cesiones (gris si ya está eliminado) */
+.pill.euout { background: none; box-shadow: inset 0 0 0 1px var(--line); color: var(--muted); }

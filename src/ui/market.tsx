@@ -19,23 +19,42 @@ export const eur = (x: number | null | undefined) =>
   x === null || x === undefined ? '—' : Math.abs(x) < 500 ? '0 €' : Math.abs(x) >= 1e6 ? `${(x / 1e6).toLocaleString('es-ES', { maximumFractionDigits: 2 })} M€` : `${Math.round(x / 1000).toLocaleString('es-ES')} mil €`;
 const untilLabel = (y: number | null) => (y === null ? '—' : seasonLabel(y));
 
-type LoanOpt = { club_id: number; name: string; comp: number; compShort: string; rank: number; role: string; minutes: number; share: number; teamOvr: number };
+type Euro = { comp: number; name: string; out: boolean; champion: boolean } | null;
+/** v0.42: la competición europea de un club, a la vista. */
+export function EuroTag({ euro }: { euro: Euro }) {
+  if (!euro) return <span className="muted small">No juega en Europa</span>;
+  return <span className={`pill ${euro.out ? 'euout' : ''}`}>{euro.name}{euro.champion ? ' · campeón' : euro.out ? ' · eliminado' : ''}</span>;
+}
+
+type LoanOpt = { club_id: number; name: string; comp: number; compShort: string; rank: number; role: string; minutes: number; share: number; teamOvr: number; euro: Euro };
 /** Ceder a un jugador: clubes españoles que lo quieren y el papel que tendría allí. */
 function LoanOutPanel({ id, onDone, onCancel }: { id: number; onDone: (r: Result) => void; onCancel: () => void }) {
   const { data, error } = useData<LoanOpt[]>('loanOptions', { id }, [id]);
   const { data: fee } = useData<number>('optionFee', { id }, [id]);
   const [busy, setBusy] = useState(false);
   const [option, setOption] = useState(false);
+  const [eu, setEu] = useState<number | 'si' | ''>('');
   if (!data) return <Loading error={error} />;
+  const alive = data.filter((o) => o.euro && !o.euro.out);
+  const comps = [...new Map(alive.map((o) => [o.euro!.comp, o.euro!.name])).entries()].sort((a, b) => a[0] - b[0]);
+  const list = (eu === '' ? data : alive.filter((o) => eu === 'si' || o.euro!.comp === eu)).slice(0, 20);
   return (
     <div className="card">
-      <p className="small">Cesión hasta final de temporada a un club donde juegue (España o las ligas europeas). Los menores de 24 que juegan 20 minutos o más mejoran algo más cada verano; los que no juegan, se estancan. Lo puedes recuperar con el mercado abierto. Arriba, donde jugaría más minutos en un equipo de más nivel.</p>
+      <p className="small">Hasta final de temporada. Los menores de 24 que juegan 20 minutos o más mejoran algo más; los que no juegan, se estancan. Lo puedes recuperar con el mercado abierto. Arriba, donde jugaría más en un equipo de más nivel.</p>
       {data.length === 0 && <p className="muted">Ningún club lo quiere ahora mismo (o no le cabe en el cupo o la plantilla).</p>}
       {data.length > 0 && <label className="check"><input type="checkbox" checked={option} onChange={(e) => setOption(e.target.checked)} /> Con opción de compra{fee ? ` por ${eur(fee)}` : ''} (si le va bien allí, lo compran al acabar la temporada)</label>}
+      {comps.length > 0 && (
+        <label className="small" style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '8px 0' }}>Competición europea
+          <select value={String(eu)} onChange={(e) => setEu(e.target.value === '' || e.target.value === 'si' ? e.target.value : Number(e.target.value))}>
+            <option value="">da igual</option><option value="si">que juegue en Europa</option>
+            {comps.map(([k, n]) => <option key={k} value={k}>{n}</option>)}
+          </select>
+        </label>
+      )}
       <ul className="plain">
-        {data.map((o) => (
+        {list.map((o) => (
           <li key={o.club_id} className="row tight" style={{ justifyContent: 'space-between' }}>
-            <span><b>{o.name}</b> <span className="muted small">{o.compShort} · media del equipo {o.teamOvr.toFixed(1).replace('.', ',')} · sería su {o.rank}º · {o.role} (~{o.minutes} min) · paga el {Math.round(o.share * 100)} %</span></span>
+            <span><b>{o.name}</b> <EuroTag euro={o.euro} /><br /><span className="muted small">{o.compShort} · media del equipo {o.teamOvr.toFixed(1).replace('.', ',')} · sería su {o.rank}º · {o.role.replace('rotacion', 'rotación')} (~{o.minutes} min) · paga el {Math.round(o.share * 100)} %</span></span>
             <button className="sec" disabled={busy} onClick={async () => { setBusy(true); onDone(await call<Result>('loanOut', { id, clubId: o.club_id, option })); setBusy(false); }}>Ceder</button>
           </li>
         ))}

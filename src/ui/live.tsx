@@ -14,8 +14,7 @@ import { Face, parseColors } from './Face';
 import { Loading, type Nav, Tabs, clock, f1, shortName, surnameOf, useData, usePersist, useSticky } from './kit';
 import { BoardsPicker, DEF_HELP, FOCUS, OffensePicker, PACES, PRESSURE, SystemPicker, SystemStats, offWhy } from './tactics';
 import { DefensePanel, MarkSelect, useDefTable } from './defense';
-import { AttackCard, type AttackNow, FREE_SET, isFree, useAttackNow } from './attack';
-import { type DefProposal, huntedOf } from '../core/assist';
+import { AttackCard, FREE_SET, isFree, useAttackNow } from './attack';
 import { type AtkSet, setOf, todayLean } from '../core/attackplan';
 import { PreviewView } from './preview';
 import type * as SC from '../core/scouting';
@@ -42,11 +41,6 @@ interface Info {
 interface Sim { score: [number, number]; ot: number; pbp: number[][]; timeline: Snapshot[] }
 
 type StopCat = 'parciales' | 'faltas' | 'cuartos' | 'tiempos' | 'avisos' | 'lesiones';
-/** v0.41: qué hace el ayudante con lo que está funcionando: te lo propone, lo cambia él solo o nada. */
-type Adj = 'avisa' | 'solo' | 'no';
-const ADJ_LABEL: [Adj, string][] = [['avisa', 'Me los propone'], ['solo', 'Los hace él'], ['no', 'Nada']];
-/** Lo que propone en una parada. */
-interface Prop { key: string; title: string; why: string; set?: AtkSet; plan?: DefPlan; sit?: number }
 const STOP_LABEL: Record<StopCat, string> = { parciales: 'Parciales en contra o a favor', faltas: '4ª falta de los tuyos', cuartos: 'Inicio de cada cuarto', tiempos: 'Tiempos muertos', avisos: 'Avisos del ayudante', lesiones: 'Lesiones de los tuyos' };
 // v0.25: los tiempos muertos ya no paran por defecto.
 const DEFAULT_STOPS: Record<StopCat, boolean> = { parciales: true, faltas: true, cuartos: false, tiempos: false, avisos: true, lesiones: true };
@@ -59,7 +53,7 @@ function isHighlight(e: number[]): boolean {
   if (t === EV.TOV) return !!e[5];
   return false;
 }
-const SPEEDS: [string, string][] = [['3600', 'Lento'], ['2200', 'Normal'], ['1100', 'Rápido']];
+const SPEEDS: [string, string][] = [['1400', 'Lento'], ['600', 'Normal'], ['150', 'Rápido']];
 const KIND: [keyof Tactics['shot'], string][] = [['three', 'Triples'], ['mid', 'Media'], ['paint', 'Pintura'], ['rim', 'Aro']];
 
 /* ───────────── Pista completa ───────────── */
@@ -101,7 +95,6 @@ function CourtMarks() {
   );
 }
 
-const c2 = (x: number) => x.toFixed(1).replace('.', ',');
 interface ShotEv { k: number; side: number; x: number; y: number; made: boolean; period: number; who: number; pts: number }
 
 function LiveCourt({ shots, ink, period, shorts, names }: { shots: ShotEv[]; ink: [string, string]; period: number; shorts: [string, string]; names: Record<number, string> }) {
@@ -548,19 +541,8 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
   const [sim, setSim] = useState<Sim | null>(null);
   const [cursor, setCursor] = useState(0);
   const [playing, setPlaying] = useState(false);
-  const [speed, setSpeed] = usePersist('live.vel', '2200');
-  // v0.41: dos formas de verlo, con la misma parada en los avisos: deprisa hasta lo importante o jugada a jugada.
-  const [mode, setMode] = usePersist<'claves' | 'poco'>('live.modo', 'claves');
-  const keyMode = mode === 'claves';
-  const [adj, setAdj] = usePersist<Adj>('live.ajustes', 'avisa');
-  /** Preguntando al ayudante en un repaso (el partido espera la respuesta). */
-  const [asking, setAsking] = useState(false);
-  const [props, setProps] = useState<{ at: number; xs: Prop[] } | null>(null);
-  const asked = useRef(new Set<number>());
-  const refused = useRef(new Set<string>());
-  /** Avisos que ya has visto en una parada: no se repiten en la siguiente. */
-  const seenWarns = useRef(new Set<string>());
-  const [done, setDone] = useState<string[]>([]);
+  const [speed, setSpeed] = usePersist('live.speed', '600');
+  const [keyMode, setKeyMode] = useSticky('live.key', true);
   const [showCourt, setShowCourt] = usePersist('live.court2', false);
   // v0.37: ver cada jugada en la pista: el partido espera a que acabe.
   const [watchAll, setWatchAll] = usePersist('live.watch', true);
@@ -609,12 +591,6 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
     setMoment(null);
     setStop(null);
     lastStop.current = 0;
-    setProps(null);
-    setAsking(false);
-    asked.current = new Set();
-    refused.current = new Set();
-    seenWarns.current = new Set();
-    setDone([]);
   }, [gameId]);
   useEffect(() => {
     const was = prevCursor.current;
@@ -643,13 +619,6 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
   useEffect(() => { setAsk(`${gameId}|${playing ? Math.floor(cursor / 6) : cursor}|${ivs.length}`); }, [gameId, cursor, playing, ivs.length]);
   const last = sim ? sim.timeline.length - 1 : 0;
   // v0.13: al llegar al final el partido se guarda solo y se abre su hoja de estadísticas.
-  const auto0 = useRef<number | null>(null);
-  const startRef = useRef<(() => void) | null>(null);
-  useEffect(() => {
-    if (!info || !tac || !sim || auto0.current === info.game.id) return;
-    auto0.current = info.game.id;
-    if (adj === 'solo' && !(tac.atkAuto && tac.defAuto)) startRef.current?.();
-  }, [info, tac, sim, adj]);
   const saveRef = useRef<(() => Promise<void>) | null>(null);
   const autoSaved = useRef(false);
   useEffect(() => {
@@ -666,9 +635,7 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
   const keyInfo = useMemo(() => {
     const stop = new Map<number, { cat: StopCat; text: string }[]>();
     const slow = new Set<number>();
-    /** v0.41: cuándo repasa el ayudante: al empezar cada cuarto y a la mitad (menos al final, que ya está el momento clave). */
-    const checks = new Set<number>();
-    if (!sim || !info) return { stop, slow, checks };
+    if (!sim || !info) return { stop, slow };
     const push = (i: number, cat: StopCat, text: string) => stop.set(i, [...(stop.get(i) ?? []), { cat, text }]);
     const sh = [info.clubs.find((c) => c.id === info.game.home_id)?.short ?? '', info.clubs.find((c) => c.id === info.game.away_id)?.short ?? ''];
     const nm = (id: number) => shortName(info.people.find((p) => p.id === id)?.name ?? '');
@@ -677,7 +644,6 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
     for (const t of sim.timeline) {
       const margin = Math.abs(t.score[0] - t.score[1]);
       if (t.period >= 4 && t.clock <= 150 && margin <= 8) slow.add(t.i);
-      if (prev && t.i >= 16 && t.period <= 4 && (t.period !== prev.period || (t.clock <= 300 && prev.clock > 300))) checks.add(t.i);
       if (prev) {
         for (const s2 of [0, 1] as const) if (t.run[s2] >= runStop && prev.run[s2] < runStop) push(t.i, 'parciales', `Parcial ${t.run[s2]}-0 de ${sh[s2]}`);
         if (t.period !== prev.period) push(t.i, 'cuartos', t.period === 3 ? 'Vuelta del descanso' : t.period <= 4 ? `Empieza el ${t.period}º cuarto` : 'Empieza la prórroga');
@@ -690,21 +656,21 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
     for (const e of sim.pbp) if (e[0] === EV.INJ && e[3] === side) push(e[7]! + 1, 'lesiones', `${nm(e[4]!)} se ha lesionado y no puede seguir`);
     // v0.13: también para cuando el ayudante tiene un aviso nuevo.
     let before = new Set<string>();
-    const said = new Set<string>(); // los avisos, una vez cada uno
+    const said = new Set<string>(); // los avisos de acierto, una vez cada uno
     for (const t of sim.timeline) {
       if (t.i === 0) continue;
       const now = warnKeys(t, liveBox(sim, t.i), info.roster, side, tac?.defense?.special?.id ?? null, tac?.defense?.focus, runStop);
       // v0.32: solo paran los avisos que piden una decisión (nunca el cansancio), y diciendo cuál.
       for (const k of now) {
-        if (before.has(k) || k.startsWith('e') || said.has(k) || (tac?.defAuto && adj === 'solo' && /^(hot|t)/.test(k))) continue;
-        said.add(k === 'run' ? `run${t.i}` : k); // v0.41: cada aviso, una vez (el mismo jugador no para el partido cada vez que vuelve a pista)
+        if (before.has(k) || k.startsWith('e') || said.has(k)) continue;
+        if (k !== 'run') said.add(k); // v0.42: cada aviso para una vez (el mismo jugador no lo hace cada vez que vuelve a pista)
         const why = k.startsWith('hot') ? `${nm(Number(k.slice(3)))} está on fire` : k.startsWith('f') ? `${nm(Number(k.slice(1)))} se carga de faltas` : k === 'run' ? 'Parcial en contra' : k === 't3' || k === 't3+' ? `El rival está acertado de tres (${tally(sim, t.i, side, true)})` : k === 't2' ? `El rival anota mucho de dos (${tally(sim, t.i, side, false)})` : k === 'tov' ? 'Demasiadas pérdidas' : '';
         if (why) { push(t.i, 'avisos', `Aviso del ayudante: ${why}`); break; }
       }
       before = now;
     }
-    return { stop, slow, checks };
-  }, [sim, info, tac, runStop, adj]);
+    return { stop, slow };
+  }, [sim, info, tac, runStop]);
   const keys = useMemo(() => new Set([...keyInfo.stop].filter(([, rs]) => rs.some((r) => stopsCfg[r.cat] ?? DEFAULT_STOPS[r.cat])).map(([i]) => i)), [keyInfo, stopsCfg]);
 
   useEffect(() => {
@@ -713,42 +679,21 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
       setPlaying(false);
       return;
     }
-    if (asking) return;
-    const delay = keyMode && !keys.has(cursor + 1) && !keyInfo.slow.has(cursor + 1) ? 25 : Number(speed);
+    // v0.42: la última jugada antes de una parada pasa igual de deprisa: el mensaje sale nada más pararse.
+    const delay = keyMode && !keyInfo.slow.has(cursor + 1) ? 25 : Number(speed);
     // v0.37: viendo las jugadas en la pista, se espera a que acabe la de ahora (menos cuando se pasa rápido).
     if (showCourt && watchAll && tab === 'jugada' && delay > 25) { const k = lastPlayIdx(sim.pbp, cursor); if (k >= 0 && k !== seenPlay) return; }
     const t = setTimeout(() => {
       const nx = Math.min(last, cursor + 1);
       setCursor(nx);
-      if (adj === 'avisa' && keyInfo.checks.has(nx) && !asked.current.has(nx)) { asked.current.add(nx); setAsking(true); }
-      if (keys.has(nx)) {
+      if (keyMode && keys.has(nx)) {
         setPlaying(false);
         setStop({ from: lastStop.current, at: nx });
         lastStop.current = nx;
       }
     }, delay);
     return () => clearTimeout(t);
-  }, [playing, cursor, sim, speed, last, keyMode, keys, keyInfo, showCourt, watchAll, seenPlay, tab, asking, adj]);
-  // El ayudante contesta con el partido parado en esa jugada: si propone algo, se queda la tarjeta; si no, sigue.
-  const consult = useRef<(() => Promise<Prop[]>) | null>(null);
-  useEffect(() => {
-    if (!asking) return;
-    let alive = true;
-    const at = cursor;
-    void (consult.current?.() ?? Promise.resolve([])).catch(() => [] as Prop[]).then((xs) => {
-      if (!alive) return;
-      const fresh = xs.filter((x) => !refused.current.has(x.key));
-      if (fresh.length) {
-        setPlaying(false);
-        setProps({ at, xs: fresh });
-        setStop({ from: Math.min(lastStop.current, at), at });
-        lastStop.current = at;
-      }
-      setAsking(false);
-    });
-    return () => { alive = false; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [asking]);
+  }, [playing, cursor, sim, speed, last, keyMode, keys, keyInfo, showCourt, watchAll, seenPlay, tab]);
 
   const people = useMemo(() => new Map(info?.people.map((p) => [p.id, p]) ?? []), [info]);
   const names = useMemo(() => Object.fromEntries(info?.people.map((p) => [p.id, p.name]) ?? []), [info]);
@@ -787,15 +732,6 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
   // v0.36: con la defensa «Según el rival», tocar un emparejamiento no la apaga; elegir sistema, prioridad o marcaje, sí.
   const setDefense = (d: Defense, keepAuto = false) => { const a = keepAuto && !!tac.defAuto; setTac({ ...tac, defense: d, defAuto: a }); add({ kind: 'defense', defense: d, auto: a } as Intervention); };
   const setDefAuto = () => { setTac({ ...tac, defAuto: true, defense: { ...def, special: null } }); add({ kind: 'defense', defense: { ...def, special: null }, auto: true } as Intervention); };
-  const handOver = () => {
-    const d: Defense = { ...def, special: null };
-    setTac({ ...tac, atkAuto: true, defAuto: true, defense: d });
-    add({ kind: 'atkset', set: FREE_SET, auto: true } as Intervention);
-    add({ kind: 'defense', defense: d, auto: true } as Intervention);
-  };
-  startRef.current = handOver;
-  /** Órdenes que no has dado tú (las del ayudante al empezar). */
-  const untouched = cursor === 0 && ivs.every((iv) => (iv.kind === 'atkset' || iv.kind === 'defense') && iv.auto);
   const setAttack = (target: AttackPlan) => putSet({ ...mySet, attack: target });
   const court = snap.court[side];
   const opp = snap.court[other];
@@ -837,6 +773,12 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
     const nxt = sim.timeline.find((t) => t.i > cursor && t.period > snap.period);
     setCursor(nxt ? nxt.i : last);
   };
+  const nextKey = () => {
+    const nk = [...keys].filter((k) => k > cursor).sort((a, b) => a - b)[0];
+    setPlaying(false);
+    setCursor(nk ?? last);
+    if (nk !== undefined) { setStop({ from: lastStop.current, at: nk }); lastStop.current = nk; }
+  };
   const save = async () => {
     setSaving(true);
     try {
@@ -875,7 +817,7 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
       const m = { ...(def.matchups ?? {}) };
       for (const [k, v] of Object.entries(m)) if (v === a.defender) delete m[Number(k)];
       m[a.attacker] = a.defender;
-      setDefense({ ...def, matchups: m, special: a.special ? { id: a.attacker, mode: a.special } : def.special ?? null }, !a.special);
+      setDefense({ ...def, matchups: m, special: a.special ? { id: a.attacker, mode: a.special } : def.special ?? null });
     } else if (a.kind === 'focus') setDefense({ ...def, focus: a.focus });
     else if (a.kind === 'system') setDefense({ ...def, system: a.system });
     else if (a.kind === 'defense') setDefense({ ...def, system: a.plan.system, focus: a.plan.focus, special: a.plan.special });
@@ -926,53 +868,6 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
     foes: opp.map((id) => { const v = mineSum.vs.find((q) => q.id === id); return [id, snap.fouls[id] ?? 0, snap.energy[id] ?? 1, v?.n ?? 0, v?.pts ?? 0]; }),
     now: isFree(mySet) ? null : { set: mySet, n: planRun.n, pts: planRun.pts, avg: planRun.avg || 1.08 },
   };
-  /** v0.41: lo que cambiaría el ayudante con lo que está funcionando (ataque, defensa y uno de los tuyos al que buscan). */
-  const hisSum = playSummary(pbpUpTo, other);
-  const seenOf = (ids: number[]) => ids.filter((id) => box.has(id)).map((id) => { const b = box.get(id)!; return [id, b.pts, b.a2 + b.a3 + 0.44 * b.fta + b.tov, b.sec]; });
-  const nowDef = snap.defs?.[side] as DefPlan | undefined;
-  consult.current = async () => {
-    const out: Prop[] = [];
-    const [a, d] = await Promise.all([
-      atkArgs.current ? call<AttackNow | null>('attackNow', atkArgs.current) : null,
-      tac.defAuto || !nowDef ? null : call<DefProposal | null>('defenseNow', { court, opp, seen: seenOf(info.roster[other]), now: { system: nowDef.system, focus: nowDef.focus, pressure: nowDef.pressure, special: nowDef.special, line: nowDef.line }, his: hisSum.how }),
-    ]);
-    if (a?.kind === 'cambiar') {
-      if (a.set) out.push({ key: `a:${a.title}`, title: `Ataque: ${a.title ? a.title[0]!.toLowerCase() + a.title.slice(1) : ''}`, why: a.lines[0] ?? '', set: a.set });
-      else out.push({ key: `a:libre${cursor}`, title: 'Ataque: quitar el plan que llevas', why: 'No está dando: que cada uno lea el partido.', set: FREE_SET });
-    }
-    if (d) out.push({ key: `d:${d.title}`, title: `Defensa: ${d.title[0]!.toLowerCase()}${d.title.slice(1)}`, why: d.why, plan: d.plan });
-    const h = huntedOf(hisSum.vs, court);
-    if (h && !d) out.push({ key: `h:${h.id}`, title: `Os buscan a ${shortName(people.get(h.id)?.name ?? '')}`, why: `${h.n} jugadas contra él y ${c2(h.pts / h.n)} puntos por jugada.`, sit: h.id });
-    return out;
-  };
-  const doProp = (x: Prop) => {
-    if (x.set) putSet(x.set);
-    else if (x.plan) setDefense({ ...def, system: x.plan.system, focus: x.plan.focus, special: x.plan.special, line: x.plan.line ?? def.line });
-    else if (x.sit) { setPick(x.sit); setTab('cambios'); }
-    if (!x.sit) setDone((d) => [...d, x.title]);
-    dropProp(x);
-  };
-  const dropProp = (x: Prop) => { refused.current.add(x.key); setProps((p) => (p ? { ...p, xs: p.xs.filter((q) => q.key !== x.key) } : p)); };
-  /** Cerrar la parada: lo que no has contestado cuenta como un no, y los avisos ya están dados. */
-  const leaveStop = () => {
-    for (const x of props?.xs ?? []) refused.current.add(x.key);
-    for (const w of warns) seenWarns.current.add(w.key);
-    setDone([]);
-    setStop(null);
-  };
-  /** Quién lleva los ajustes: si pasan a ser suyos, ataque y defensa van solos desde ahora; si no, se queda lo que hay puesto. */
-  const chooseAdj = (v: Adj) => {
-    setAdj(v);
-    setProps(null);
-    if (finished) return;
-    if (v === 'solo') handOver();
-    else if (adj === 'solo' && tac.atkAuto && tac.defAuto) {
-      const d: Defense = nowDef ? { ...def, system: nowDef.system, focus: nowDef.focus, pressure: nowDef.pressure, special: nowDef.special, line: nowDef.line } : def;
-      setTac({ ...tac, atkAuto: false, defAuto: false, defense: d, attack: mySet.attack, focus: mySet.focus, focus2: mySet.focus2, spacing: mySet.spacing, shot: mySet.shot });
-      add({ kind: 'atkset', set: mySet, auto: false } as Intervention);
-      add({ kind: 'defense', defense: d, auto: false } as Intervention);
-    }
-  };
   /** Pone el plan entero (y quita el automático). */
   const putSet = (x: AtkSet) => { setTac({ ...tac, atkAuto: false, attack: x.attack, focus: x.focus, focus2: x.focus2, spacing: x.spacing, shot: x.shot }); setLater(-99); add({ kind: 'atkset', set: x, auto: false } as Intervention); };
   const setAtkAuto = (on: boolean) => { setTac({ ...tac, ...(on ? {} : { attack: FREE_SET.attack, focus: null, focus2: null, spacing: FREE_SET.spacing, shot: FREE_SET.shot }), atkAuto: on }); add({ kind: 'atkset', set: FREE_SET, auto: on } as Intervention); };
@@ -1004,14 +899,14 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
       // (lo metiste a mano o es un final ajustado) o si los cambios los haces tú.
       if (auto ? e < 0.42 : e < 0.6) warns.push({ key: `e${id}`, text: `${shortName(people.get(id)!.name)} está fundido (energía ${Math.round(e * 100)} %).`, act: { label: 'Cambiarlo', run: () => { setPick(id); setTab('cambios'); } } });
       const f = snap.fouls[id] ?? 0;
-      if (f >= 4 || (f >= 3 && snap.period <= 2)) warns.push({ key: `f${id}${f >= 4 ? '+' : ''}`, text: `${shortName(people.get(id)!.name)} tiene ${f} faltas.`, act: { label: 'Sentarlo', run: () => { setPick(id); setTab('cambios'); } } });
+      if (f >= 4 || (f >= 3 && snap.period <= 2)) warns.push({ key: `f${id}`, text: `${shortName(people.get(id)!.name)} tiene ${f} faltas.`, act: { label: 'Sentarlo', run: () => { setPick(id); setTab('cambios'); } } });
     }
     if (snap.run[other] >= runStop) warns.push({ key: 'run', text: `Parcial ${snap.run[other]}-0 de ${shorts[other]}.`, act: snap.tLeft[side] > 0 ? { label: `Tiempo muerto (${snap.tLeft[side]})`, run: timeout } : undefined });
     // v0.32: el que está on fire y en pista (12 o más con la mitad de tiros dentro). Si hay varios, el que más lleva.
     const hot = hotOnCourt(snap.court[other], box);
     const hb = hot !== undefined ? box.get(hot) : undefined;
     if (hot !== undefined && hb && !def.hotDouble && def.special?.id !== hot) {
-      warns.push({ key: `hot${hot}`, text: `${shortName(people.get(hot)!.name)} está on fire: ${hb.pts} puntos (${hb.m2 + hb.m3}/${hb.a2 + hb.a3}).`, act: { label: '2x1 al que esté on fire', run: () => setDefense({ ...def, hotDouble: true, special: def.special?.mode === 'flotar' ? null : def.special ?? null }) } });
+      warns.push({ key: 'hot', text: `${shortName(people.get(hot)!.name)} está on fire: ${hb.pts} puntos (${hb.m2 + hb.m3}/${hb.a2 + hb.a3}).`, act: { label: '2x1 al que esté on fire', run: () => setDefense({ ...def, hotDouble: true, special: def.special?.mode === 'flotar' ? null : def.special ?? null }) } });
     }
     const o3a = sum(info.roster[other], (b) => b.a3);
     const o3m = sum(info.roster[other], (b) => b.m3);
@@ -1026,15 +921,12 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
     // a qué cerrar, sino de defender más fuerte y cortar el ritmo.
     if (hot3 && hot2) {
       if (def.pressure !== 'mas' || def.system !== 'switch') warns.push({ key: 't23', text: `${shorts[other]} anota de todo: ${o3m}/${o3a} de tres y ${o2m}/${o2a} de dos.`, act: { label: 'Presión alta y cambios', run: () => setDefense({ ...def, pressure: 'mas', system: 'switch', focus: 'equilibrada' }) } });
-    } else if (alone && def.special?.id !== alone.id && def.special2?.id !== alone.id) warns.push({ key: `t3${hotThree(o3m, o3a)}`, text: `${shortName(people.get(alone.id)?.name ?? '')} lleva ${alone.b.m3}/${alone.b.a3} de tres.`, act: { label: 'Negarle el balón', run: () => setSpecial(alone.id, 'negar') } });
-    else if (hot3 && !alone && def.focus !== 'perimetro') warns.push({ key: `t3${hotThree(o3m, o3a)}`, text: `${shorts[other]} mete ${o3m}/${o3a} de tres.`, act: { label: 'Salir a tiradores', run: () => setDefense({ ...def, focus: 'perimetro' }) } });
+    } else if (alone && def.special?.id !== alone.id && def.special2?.id !== alone.id) warns.push({ key: 't3', text: `${shortName(people.get(alone.id)?.name ?? '')} lleva ${alone.b.m3}/${alone.b.a3} de tres.`, act: { label: 'Negarle el balón', run: () => setSpecial(alone.id, 'negar') } });
+    else if (hot3 && !alone && def.focus !== 'perimetro') warns.push({ key: 't3', text: `${shorts[other]} mete ${o3m}/${o3a} de tres.`, act: { label: 'Salir a tiradores', run: () => setDefense({ ...def, focus: 'perimetro' }) } });
     else if (hot2 && def.focus !== 'pintura') warns.push({ key: 't2', text: `${shorts[other]} anota ${o2m}/${o2a} de dos.`, act: { label: 'Cerrar la pintura', run: () => setDefense({ ...def, focus: 'pintura' }) } });
     const myTov = sum(info.roster[side], (b) => b.tov);
     if (myTov >= 10 && snap.period <= 3) warns.push({ key: 'tov', text: `Llevas ${myTov} pérdidas: el ataque sufre.`, act: tac.pace !== 'lento' ? { label: 'Ritmo lento', run: () => { setTac({ ...tac, pace: 'lento' }); add({ kind: 'offense', offense: tac.offense ?? 'equilibrado', pace: 'lento', auto: isOffAuto(tac) } as Intervention); } } : undefined });
   }
-
-  // v0.41: si el ataque y la defensa los lleva el ayudante, esos avisos ya son cosa suya.
-  if (adj === 'solo' && tac.defAuto) for (let i = warns.length - 1; i >= 0; i--) if (/^(hot|t)/.test(warns[i]!.key)) warns.splice(i, 1);
 
   const tabs: [LTab, string][] = [
     ...(cursor === 0 ? [['previa', 'Previa'] as [LTab, string]] : []),
@@ -1061,9 +953,9 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
 
   return (
     <div className="live2">
-      <div className={`livehead ${stop && stop.at === cursor && !finished ? 'stopped' : ''}`}>
+      <div className="livehead">
         <div className="lh-top">
-          <button className="back" onClick={() => { if (finished || untouched || confirm('Si sales ahora no se guarda nada: el partido se simulará normal al avanzar. ¿Salir?')) nav.back(); }}>‹</button>
+          <button className="back" onClick={() => { if (finished || (ivs.length === 0 && cursor === 0) || confirm('Si sales ahora no se guarda nada: el partido se simulará normal al avanzar. ¿Salir?')) nav.back(); }}>‹</button>
           <div className={`lh-team ${side === 0 ? 'me' : ''}`}><span className="sw" style={{ background: ink[0] }} />{shorts[0]}<span className="tos">{'•'.repeat(snap.tLeft[0])}</span></div>
           <div className="lh-score">{snap.score[0]}<span>-</span>{snap.score[1]}</div>
           <div className={`lh-team r ${side === 1 ? 'me' : ''}`}><span className="tos">{'•'.repeat(snap.tLeft[1])}</span>{shorts[1]}<span className="sw" style={{ background: ink[1] }} /></div>
@@ -1085,17 +977,13 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
         </div>
         {!finished ? (
           <div className="lh-ctl">
-            {([['claves', 'Hasta lo clave'], ['poco', 'Poco a poco']] as const).map(([m, l]) => (
-              <button key={m} className={`playb ${playing && mode === m ? '' : 'sec'}`} aria-pressed={playing && mode === m} onClick={() => { if (playing && mode === m) setPlaying(false); else { setMode(m); leaveStop(); setPlaying(true); } }}><span aria-hidden="true">{playing && mode === m ? '❚❚' : m === 'claves' ? '▶▶' : '▶'}</span> {l}</button>
-            ))}
+            <button onClick={() => setPlaying(!playing)}>{playing ? '❚❚' : '▶'}</button>
+            <button className="sec" onClick={nextKey} title="Saltar a la siguiente jugada clave">⏭ Clave</button>
+            <button className="sec" onClick={() => { setPlaying(false); toPeriodEnd(); }}>Fin cuarto</button>
             <details className="stopcfg">
-              <summary aria-label="Ajustes del directo">⚙</summary>
+              <summary>Paradas ▾</summary>
               <div className="stopcfg-pop">
-              <button className="sec wide" onClick={() => { setPlaying(false); setStop(null); toPeriodEnd(); }}>Saltar al final del cuarto</button>
-              <label className="kmode">Cambios del ayudante{' '}
-                <select value={adj} onChange={(e) => chooseAdj(e.target.value as Adj)} aria-label="Cambios del ayudante">{ADJ_LABEL.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
-              </label>
-              <b className="small">Parar con</b>
+              <label className="kmode"><input type="checkbox" checked={keyMode} onChange={(e) => setKeyMode(e.target.checked)} /> Rápido hasta cada parada</label>
               {(Object.keys(STOP_LABEL) as StopCat[]).map((k) => (
                 <label key={k} className="kmode"><input type="checkbox" checked={stopsCfg[k] ?? DEFAULT_STOPS[k]} onChange={(e) => setStopsCfg({ ...DEFAULT_STOPS, ...stopsCfg, [k]: e.target.checked })} /> {STOP_LABEL[k]}</label>
               ))}
@@ -1105,7 +993,7 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
                 </select>
               </label>
               <label className="kmode"><input type="checkbox" checked={clutchStop} onChange={(e) => setClutchStop(e.target.checked)} /> Momento clave en los finales</label>
-              <label className="kmode">Velocidad, poco a poco{' '}
+              <label className="kmode">Velocidad{' '}
                 <select value={speed} onChange={(e) => setSpeed(e.target.value)} aria-label="Velocidad">
                   {SPEEDS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
                 </select>
@@ -1121,9 +1009,7 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
         {/* Un aviso cada vez y en un hueco de altura fija: así la pantalla no salta al aparecer o desaparecer. */}
         {!finished && !(stop && stop.at === cursor && !moment) && (
           <div className="warns">
-            {fastNow || asking ? (
-              <div className="warn-row calm"><span className="muted">Se parará cuando haya algo que decidir</span></div>
-            ) : warns[0] ? (
+            {warns[0] ? (
               <div key={warns[0].key} className="warn-row">
                 <span>{warns[0].text}{warns.length > 1 && <span className="muted"> (+{warns.length - 1})</span>}</span>
                 {warns[0].act && <button className="sec" onClick={warns[0].act.run}>{warns[0].act.label}</button>}
@@ -1134,12 +1020,7 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
           </div>
         )}
         {stop && stop.at === cursor && !moment && !finished && (() => {
-          const mine = props && props.at === stop.at ? props.xs : [];
-          const why = (keyInfo.stop.get(stop.at) ?? []).filter((r) => stopsCfg[r.cat] ?? DEFAULT_STOPS[r.cat]);
-          // El aviso entero va abajo, con su botón: arriba, solo lo que no se repite.
-          // Con una propuesta de defensa sobran los avisos de cerrar o de salir: ya la tienen en cuenta.
-          const news = warns.filter((w) => !seenWarns.current.has(w.key) && !(w.key.startsWith('t') && w.key !== 'tov' && mine.some((x) => x.plan))).slice(0, 2);
-          const reasons = why.filter((r) => !(r.cat === 'faltas' && news.some((w) => w.key.startsWith('f')))).filter((r) => r.cat !== 'avisos' || !(news.length || mine.length || done.length)).map((r) => r.text.replace('Aviso del ayudante: ', ''));
+          const reasons = (keyInfo.stop.get(stop.at) ?? []).filter((r) => stopsCfg[r.cat] ?? DEFAULT_STOPS[r.cat]).map((r) => r.text);
           const evs = sim.pbp.filter((e) => e[7]! >= stop.from && e[7]! < stop.at);
           const pts: [number, number] = [0, 0];
           const by = new Map<number, number>();
@@ -1154,23 +1035,14 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
           const bo = best(other);
           return (
             <div className="stopcard">
-              <div className="mhead"><b>{reasons.join(' · ') || 'Tu ayudante'}</b><button className="link close" onClick={leaveStop} aria-label="Cerrar">✕</button></div>
+              <div className="mhead"><b>{reasons.join(' · ') || 'Parada'}</b><button className="link close" onClick={() => setStop(null)} aria-label="Cerrar">✕</button></div>
               <div className="small">
                 Desde la última parada: <b>{shorts[side]} {pts[side]}-{pts[other]} {shorts[other]}</b>
                 {bm !== undefined && <> · {shortName(people.get(bm)?.name ?? '')} {by.get(bm)}</>}
                 {bo !== undefined && <span className="muted"> · {shortName(people.get(bo)?.name ?? '')} {by.get(bo)} ({shorts[other]})</span>}
               </div>
               {/* v0.23: los avisos van aquí (la barra de avisos se oculta mientras está la tarjeta), con su botón al lado. */}
-              {mine.map((x) => (
-                <div key={x.key} className="helpmsg">
-                  <b>{x.title}</b>
-                  {x.why && <span className="small">{x.why}</span>}
-                  <div className="row tight"><button onClick={() => doProp(x)}>{x.sit ? 'Cambiarlo' : 'Hacerlo'}</button><button className="sec" onClick={() => dropProp(x)}>No</button></div>
-                </div>
-              ))}
-              {mine.some((x) => x.set || x.plan) && <button className="link small" onClick={() => chooseAdj('solo')}>Que lo haga él solo desde ahora</button>}
-              {done.map((d) => <p key={d} className="small good">✓ {d}</p>)}
-              {news.map((w) => (
+              {warns.slice(0, 2).map((w) => (
                 <div key={w.key} className="warn-row">
                   <span className="small">{w.text}</span>
                   {/* v0.25: el tiempo muerto ya tiene su botón abajo: no se repite. */}
@@ -1178,15 +1050,15 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
                 </div>
               ))}
               {/* v0.37: y lo primero que cambiaría en ataque. */}
-              {atkTips[0] && !mine.length && !done.length && (
+              {atkTips[0] && (
                 <div className="warn-row">
                   <span className="small">{atkTips[0].text}</span>
                   <button className="sec" onClick={() => { applyAdvice(atkTips[0]!.advice); hideTip(atkTips[0]!.key); }}>{atkTips[0].button}</button>
                 </div>
               )}
               <div className="row mbtns">
-                {snap.tLeft[side] > 0 && <button className="sec" onClick={() => { timeout(); leaveStop(); }}>Tiempo muerto ({snap.tLeft[side]})</button>}
-                <button onClick={() => { leaveStop(); setPlaying(true); }}>Seguir ▶</button>
+                {snap.tLeft[side] > 0 && <button className="sec" onClick={() => { timeout(); setStop(null); }}>Tiempo muerto ({snap.tLeft[side]})</button>}
+                <button onClick={() => { setStop(null); setPlaying(true); }}>Seguir ▶</button>
               </div>
             </div>
           );
@@ -1214,7 +1086,7 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
           onNever={() => { setClutchStop(false); setMoment(null); setPlaying(true); }}
         />
       )}
-      {info.options.length > 1 && untouched && (
+      {info.options.length > 1 && cursor === 0 && ivs.length === 0 && (
         <div className="gamepick">
           <span className="muted small">Hoy juegas {info.options.length} partidos. Elige cuál ver en directo (el otro se simula):</span>
           {info.options.map((id, n) => <button key={id} className={id === info.game.id ? '' : 'sec'} onClick={() => setGameId(id)}>{id === info.game.id ? '✓ ' : ''}Partido {n + 1}</button>)}
@@ -1226,7 +1098,8 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
       {curTab === 'jugada' && (
         <>
           <LiveSummary box={box} roster={info.roster} people={people} snap={snap} side={side} shorts={shorts} ink={ink} pbp={pbpUpTo} />
-          {!playing && !(stop && stop.at === cursor) && <><Plan full={false} /><AtkTips max={1} /></>}
+          <Plan full={false} />
+          <AtkTips max={1} />
           {snap.defs && (() => {
             // v0.25: cómo te defiende el rival ahora mismo.
             const d = snap.defs[other];
@@ -1263,13 +1136,12 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
             );
           })()}
           {(() => {
-            // v0.16: lo que va cambiando cada equipo. v0.41: y los avisos del ayudante, para que no se pierda ninguno.
-            const said = [...keyInfo.stop].filter(([i]) => i <= cursor).flatMap(([i, rs]) => rs.filter((r) => r.cat === 'avisos' || r.cat === 'faltas' || r.cat === 'lesiones').map((r) => ({ i, text: r.text.replace('Aviso del ayudante: ', '') })));
-            const log = [...pbpUpTo.filter((e) => e[0] === EV.ADJUST).map((e) => ({ i: e[7]!, s: e[3]! as 0 | 1, text: pbpText(e, names) })), ...said.map((x) => ({ i: x.i, s: null, text: x.text }))].sort((a, b) => b.i - a.i).slice(0, 5);
-            return log.length ? (
+            // v0.16: lo que va cambiando el rival (y tu defensa) durante el partido, a la vista.
+            const adj = pbpUpTo.filter((e) => e[0] === EV.ADJUST).slice(-4).reverse();
+            return adj.length ? (
               <section className="adjbox">
-                <h3>Avisos y cambios</h3>
-                <ul className="plain small">{log.map((x, k) => { const t = sim.timeline[Math.min(x.i, last)]!; return <li key={k}>{x.s !== null && <b style={{ color: txt(ink[x.s]) }}>{shorts[x.s]} </b>}<span className="muted">{t.period <= 4 ? `${t.period}º` : 'P'} {clock(t.clock)}</span> · {x.text}</li>; })}</ul>
+                <h3>Ajustes en el partido</h3>
+                <ul className="plain small">{adj.map((e, i) => <li key={i}><b style={{ color: txt(ink[e[3]!]) }}>{shorts[e[3]!]}</b> <span className="muted">{clock(e[2]!)} {e[1]}º</span> · {pbpText(e, names)}</li>)}</ul>
               </section>
             ) : null;
           })()}
@@ -1277,7 +1149,7 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
             {showCourt && (() => {
               const k = lastPlayIdx(sim.pbp, cursor);
               return k >= 0 && !fastNow || k >= 0 && keyInfo.slow.has(cursor)
-                ? <PlayCourt key={k} e={sim.pbp[k]!} name={(id) => surnameOf(people.get(id)?.name ?? '')} num={(id) => String(people.get(id)?.number ?? '')} colors={sim.pbp[k]![3] === 0 ? ink : [ink[1], ink[0]]} speed={speed === '1100' ? 2 : speed === '3600' ? 0.85 : 1.2} onEnd={() => setSeenPlay(k)} />
+                ? <PlayCourt key={k} e={sim.pbp[k]!} name={(id) => surnameOf(people.get(id)?.name ?? '')} num={(id) => String(people.get(id)?.number ?? '')} colors={sim.pbp[k]![3] === 0 ? ink : [ink[1], ink[0]]} speed={speed === '150' ? 2 : speed === '1400' ? 0.85 : 1.2} onEnd={() => setSeenPlay(k)} />
                 : <PlayView ev={lastEv} ink={ink} side={side} people={people} snap={snap} shorts={shorts} />;
             })()}
             <div className="row tight">
@@ -1423,11 +1295,6 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
           </section>
           </>)}
           {tacTab === 'mas' && (<>
-          <section>
-            <h3>Cambios con el partido en marcha</h3>
-            <Tabs<Adj> small value={adj} onChange={chooseAdj} options={ADJ_LABEL} />
-            <p className="muted small">{adj === 'avisa' ? 'Al empezar cada cuarto y a la mitad mira qué está funcionando; si cambiaría algo, el partido se para y te lo pregunta.' : adj === 'solo' ? 'Cambia el ataque y la defensa según lo que está funcionando, en cada cuarto, a la mitad y en los tiempos muertos. Lo que cambie sale en «Avisos y cambios».' : 'No propone cambios de plan. Los avisos de faltas, rachas y parciales siguen.'}</p>
-          </section>
           <LivePresets clubId={info.userSide === 0 ? info.game.home_id : info.game.away_id} disabled={finished} onApply={(t) => {
             const d: Defense = { ...def, ...t.defense, matchups: def.matchups ?? {}, special: def.special ?? null };
             loadTactics({ ...tac, ...t }, d);
@@ -1489,7 +1356,7 @@ export function LiveScreen({ nav, onDone }: { nav: Nav; onDone: (gameId: number)
               </li>
             ))}
           </ul>
-          {pbpUpTo.length === 0 && <p className="muted">Aún no ha empezado.</p>}
+          {pbpUpTo.length === 0 && <p className="muted">Pulsa «▶» para empezar.</p>}
         </section>
       )}
     </div>

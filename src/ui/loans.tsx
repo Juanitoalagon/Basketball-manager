@@ -5,7 +5,7 @@ import type * as M from '../core/market';
 import { call } from '../db/client';
 import { CupoTag, Loading, type Nav, Tabs, Toast, f1, shortName, useData, useSticky } from './kit';
 import { cupoOf } from '../core/names';
-import { MoneyInput, eur } from './market';
+import { EuroTag, MoneyInput, eur } from './market';
 
 type Loan = ReturnType<typeof CL.loansOf>[number];
 type Res = { ok: boolean; message: string; counter?: number };
@@ -35,7 +35,7 @@ export function LoansView({ clubId, nav }: { clubId: number; nav: Nav }) {
           <span className="tap" onClick={() => nav.player(l.player_id)}><b>{shortName(l.name)}</b> <small className="muted">{l.pos1} · {l.ovr} · {l.age} años</small></span>
           <span className={`pill ${mpg !== null && mpg < 12 ? 'bad' : ''}`}>{verdict}</span>
         </div>
-        <div className="small muted">{mine ? `En ${l.club}` : `De ${l.owner}`} · pagas el {Math.round((mine ? 1 - l.share : l.share) * 100)} % de su sueldo{l.option_fee ? ` · opción de compra: ${eur(l.option_fee)}` : ''}</div>
+        <div className="small muted">{mine ? <>En {l.club}{l.euro ? <EuroTag euro={l.euro} /> : ' (no juega en Europa)'}</> : `De ${l.owner}`} · pagas el {Math.round((mine ? 1 - l.share : l.share) * 100)} % de su sueldo{l.option_fee ? ` · opción de compra: ${eur(l.option_fee)}` : ''}</div>
         <div className="loan-stats">
           <span><b>{l.gp ?? 0}</b><small>partidos</small></span>
           <span><b>{mpg === null ? '—' : f1(mpg)}</b><small>min/partido</small></span>
