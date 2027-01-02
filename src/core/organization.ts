@@ -4,7 +4,8 @@
  * efemérides).
  *
  * Cuerpo técnico: tres puestos con nivel 1-5 (3 = normal). Cada nivel por encima de 3:
- *  - segundo entrenador: +8 % de progresión en el entrenamiento de equipo;
+ *  - entrenador (v0.43, antes «segundo entrenador»): su nivel sale de su apartado de desarrollo (ver coaches.ts): 80 = nivel 3 y
+ *    un nivel cada 9 puntos; +8 % de progresión en el entrenamiento de equipo;
  *  - preparador físico: el cansancio se recupera más rápido (×0,72 → ×0,69 por nivel) y −8 % de riesgo de lesión;
  *  - médico: las lesiones duran un 10 % menos.
  * Por debajo de 3, lo contrario. Coste: con todo a 3 va incluido en los gastos fijos; cada nivel de más cuesta un 1,5 %
@@ -30,12 +31,21 @@ import { idolHomeBoost, idolsOf } from './fans';
 export type StaffRole = 'assistant' | 'fitness' | 'doctor';
 export type Staff = Record<StaffRole, number>;
 export const STAFF_INFO: Record<StaffRole, { label: string; effect: string }> = {
-  assistant: { label: 'Segundo entrenador', effect: '+8 % de progresión en los entrenamientos por cada nivel por encima de 3' },
+  assistant: { label: 'Entrenador', effect: '+8 % de progresión en los entrenamientos por cada nivel por encima de 3' },
   fitness: { label: 'Preparador físico', effect: 'Recuperan antes el cansancio y se lesionan un 8 % menos por nivel' },
   doctor: { label: 'Médico', effect: 'Las lesiones duran un 10 % menos por nivel' },
 };
+/** v0.43: lo que desarrolla a los jugadores el entrenador principal, en niveles (con decimales). Cada ayudante de la cantera suma 0,25. */
+function coachLevel(db: Db, clubId: number): number | null {
+  const r = db.rows<{ dev: number | null; n: number }>("SELECT MAX(CASE WHEN role = 'jefe' THEN dev END) AS dev, SUM(role = 'cantera') AS n FROM coach WHERE club_id = ?", [clubId])[0];
+  return r?.dev ? Math.max(1, Math.min(5, 3 + (r.dev - 80) / 9 + 0.25 * Number(r.n ?? 0))) : null;
+}
 export function staffOf(db: Db, clubId: number | null): Staff {
   if (!clubId) return { assistant: 3, fitness: 3, doctor: 3 };
+  const s = staffBase(db, clubId);
+  return { ...s, assistant: coachLevel(db, clubId) ?? s.assistant };
+}
+function staffBase(db: Db, clubId: number): Staff {
   const r = db.rows<{ staff: string | null; reputation: number }>('SELECT staff, reputation FROM club WHERE id = ?', [clubId])[0];
   if (r?.staff) return { assistant: 3, fitness: 3, doctor: 3, ...(JSON.parse(r.staff) as Partial<Staff>) };
   // Sin definir: según la reputación del club (los grandes, mejor cuerpo técnico).
@@ -43,7 +53,8 @@ export function staffOf(db: Db, clubId: number | null): Staff {
   return { assistant: lvl, fitness: lvl, doctor: lvl };
 }
 export function setStaff(db: Db, clubId: number, role: StaffRole, level: number): MarketResult {
-  const s = staffOf(db, clubId);
+  if (role === 'assistant') return { ok: false, message: 'El entrenador se cambia en Mercado › Entrenadores.' };
+  const s = staffBase(db, clubId);
   const lvl = Math.max(1, Math.min(5, Math.round(level)));
   if (lvl === s[role]) return { ok: false, message: 'Ya tiene ese nivel.' };
   const c = db.rows<{ cash: number; budget: number; budget_extra: number }>('SELECT cash, budget, budget_extra FROM club WHERE id = ?', [clubId])[0]!;
@@ -69,7 +80,7 @@ export function setStaff(db: Db, clubId: number, role: StaffRole, level: number)
   return { ok: true, message: `${STAFF_INFO[role].label}: nivel ${lvl}${fee ? ` (fichaje: ${Math.round(fee / 1000)} mil €)` : ''}${refund ? ` (te devuelven ${Math.round(refund / 1000)} mil € del fichaje de esta temporada)` : ''}.` };
 }
 /** Coste anual del cuerpo técnico por encima (o por debajo) del normal, que ya está en los gastos fijos. */
-export const staffExtraCost = (s: Staff, base: number) => Math.round(base * 0.015 * (s.assistant + s.fitness + s.doctor - 9));
+export const staffExtraCost = (s: Staff, base: number) => Math.round(base * 0.015 * (s.fitness + s.doctor - 6));
 export const devFactor = (s: Staff) => 1 + 0.08 * (s.assistant - 3);
 export const injuryFactor = (s: Staff) => 1 - 0.08 * (s.fitness - 3);
 export const recoveryBase = (s: Staff) => 0.72 - 0.03 * (s.fitness - 3);
@@ -497,8 +508,10 @@ export function organization(db: Db, clubId: number) {
   const b = db.rows<{ budget: number; budget_extra: number }>('SELECT budget, budget_extra FROM club WHERE id = ?', [clubId])[0]!;
   const base = b.budget - b.budget_extra;
   const season = getUniverse(db)!.game_season;
+  const coach = db.rows<{ name: string; ovr: number; salary: number; until: number | null; young: number }>(
+    "SELECT name, ovr, salary, until, (SELECT COUNT(*) FROM coach y WHERE y.club_id = coach.club_id AND y.role = 'cantera') AS young FROM coach WHERE club_id = ? AND role = 'jefe' LIMIT 1", [clubId])[0] ?? null;
   return {
-    staff, staffCost: staffExtraCost(staff, base), hireFee: Math.round((base * 0.05) / 5000) * 5000, arena: a, arenaCost: a.arena < 5 ? arenaCost(a.arena, base) : null,
+    coach, staff, staffCost: staffExtraCost(staff, base), hireFee: Math.round((base * 0.05) / 5000) * 5000, arena: a, arenaCost: a.arena < 5 ? arenaCost(a.arena, base) : null,
     vipCost: a.vip < 3 ? vipCost(a.vip, base) : null, seats: ARENA_SEATS[a.arena] ?? 0, auto: arenaAuto(db), outlook: arenaOutlook(db, clubId, season),
     cash: c.cash, reputation: c.reputation, gate: c.gate, payroll: payroll(db, clubId), idols: idolsOf(db, clubId, season),
   };

@@ -26,8 +26,8 @@ const who = (d: Db, name: string) => d.rows<{ id: number; ovr: number; pot: numb
   'SELECT p.id, a.ovr, p.potential AS pot, c.short AS club, p.birth_year AS by, p.height_cm AS h, p.nationality AS nat FROM player p JOIN player_attributes a ON a.player_id = p.id AND a.season = (SELECT game_season FROM universe) LEFT JOIN club c ON c.id = p.club_id WHERE p.name = ?', [name]);
 
 describe('v0.41: datos', () => {
-  it('Evans al Burgos, Weidemann al Lleida, Brimah al Granada y Diagne libre, una sola vez cada uno', () => {
-    for (const [name, club, by, h, nat] of [['Shannon Evans', 'BUR', 1994, 185, 'GN'], ['Nelson Weidemann', 'ILE', 1999, 191, 'DE'], ['Amida Brimah', 'GRA', 1994, 213, 'GH'], ['Ismaila Diagne', null, 2006, 211, 'SN']] as const) {
+  it('Evans al Burgos, Weidemann al Lleida, Brimah (en la 0.43, al Hamburgo) y Diagne libre, una sola vez cada uno', () => {
+    for (const [name, club, by, h, nat] of [['Shannon Evans', 'BUR', 1994, 185, 'GN'], ['Nelson Weidemann', 'ILE', 1999, 191, 'DE'], ['Amida Brimah', 'HAM', 1994, 213, 'GH'], ['Ismaila Diagne', null, 2006, 211, 'SN']] as const) {
       const r = who(db, name);
       expect(r.length, name).toBe(1);
       expect([r[0]!.club, r[0]!.by, r[0]!.h, r[0]!.nat]).toEqual([club, by, h, nat]);

@@ -23,9 +23,11 @@ import { cupoOf } from './names';
 import { Rng, mixSeed } from './rng';
 import { type Db, getSetting, setSetting } from './schema';
 import { insertPlayer, freeNumber } from './season';
-import { NCAA, ensureNcaaClubs, fundGLeague } from './leagues';
+import { NCAA, ensureNcaaClubs, fundGLeague, repairGLeague } from './leagues';
 import { applyImportV031 } from './import1219';
 import { applyRostersV032 } from './import1219b';
+import { applyFixesV043 } from './fixes043';
+import { ensureCoaches } from './coaches';
 import { addPlayersV041, fixNationalityV041 } from './fixes041';
 import { applyImportV039 } from './import1226';
 import { applyWorldScale, refit } from './worldscale';
@@ -360,7 +362,10 @@ export function applyDataFixes(db: Db): void {
   addPlayersV038(db); // v0.38: James Nnaji, libre
   fixNationalityV041(db); // v0.41: españoles y demás universitarios de fuera, con su nacionalidad en cualquier temporada
   addPlayersV041(db); // v0.41: Diagne, Shannon Evans, Weidemann y Brimah
+  applyFixesV043(db); // v0.43: Homesley, Zhao, Lima y Pablo Aguilar
   realDraft(db); // v0.38: puesto real en el draft
+  ensureCoaches(db); // v0.43: un entrenador por club
+  repairGLeague(db); // v0.43: la G League, en su sitio del calendario
 }
 /**
  * v0.35: Ben Simmons, agente libre en cualquier temporada y sano (decisión del usuario). En la realidad firmó un año con

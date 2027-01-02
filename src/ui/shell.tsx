@@ -122,6 +122,6 @@ export function TopBar({ adv, nav, onHome, home, day }: { adv: Advance; nav: Nav
 }
 
 /** Apartado plegado: título y, debajo, qué hay dentro (o cómo está ahora). */
-export function Fold({ title, hint, children }: { title: string; hint: React.ReactNode; children: React.ReactNode }) {
-  return <details className="fold"><summary><b>{title}</b><small>{hint}</small></summary><div>{children}</div></details>;
+export function Fold({ title, hint, children, open }: { title: string; hint: React.ReactNode; children: React.ReactNode; /** v0.43: abierto de entrada. */ open?: boolean }) {
+  return <details className="fold" open={open}><summary><b>{title}</b><small>{hint}</small></summary><div>{children}</div></details>;
 }

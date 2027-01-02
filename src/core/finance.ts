@@ -9,9 +9,11 @@
  *   gastos     = B · 0,26 + cuerpo técnico (B · 0,015 por cada nivel por encima de 3, sumando los tres puestos)
  */
 import type { Db } from './schema';
+import { pullOf } from './rivalry';
 import { cashReason } from './schema';
 import { sponsorIncome } from './sponsors';
 import { clubMarketing } from './marketing';
+import { coachExtraCost } from './coaches';
 import { type ArenaInfo, arenaAuto, arenaCost, arenaOf, expandArena, gateAdjust, staffExtraCost, staffOf, upgradeVip, vipCost } from './organization';
 import { addNews } from './market';
 import { namingIncome } from './investors';
@@ -36,12 +38,13 @@ function clubEcon(db: Db, id: number): ClubEcon {
 
 /** Taquilla de un partido para el club local (en la Copa, sede neutral: se reparte entre los dos). */
 export function gateFor(db: Db, season: number, homeId: number, awayId: number, stage: string): { home: number; away: number } {
+  // v0.43: el rival, la racha y la rivalidad mueven la demanda de cada partido (rivalry.ts).
   const h = clubEcon(db, homeId);
   const a = clubEcon(db, awayId);
   const one = (c: ClubEcon, opp: ClubEcon) => {
     if (c.base <= 0) return 0;
     // v0.24: la demanda puede pasar de 1 (te quedas sin entradas); el aforo decide cuánta gente entra.
-    const base = clamp(0.5 + (0.2 * (c.reputation - 60)) / 30 + 0.35 * (winPct(db, c.id, season) - 0.5) + (0.05 * (opp.reputation - 60)) / 30, 0.3, 1.6);
+    const base = clamp(0.5 + (0.2 * (c.reputation - 60)) / 30 + 0.35 * (winPct(db, c.id, season) - 0.5) + pullOf(db, season, c.id, opp.id, opp.reputation), 0.3, 1.6);
     // v0.10: pabellón, precio de las entradas y afición.
     const g = gateAdjust(arenaOf(db, c.id), base);
     return Math.round((c.base * 0.0095 * g.fill * g.mult) / 0.7 * (STAGE[stage] ?? 1) / 1000) * 1000;
@@ -67,7 +70,7 @@ export function seasonIncome(db: Db, clubId: number, season: number, base: numbe
   const deals = sponsorIncome(db, clubId, season, base, wp);
   // v0.21: el tirón mediático de los jugadores (camisetas y patrocinio extra, ver marketing.ts).
   const merch = Math.round(clubMarketing(db, clubId, season).total / 1000) * 1000;
-  return { sponsor: (deals ?? Math.round((base * (0.06 + 0.1 * wp)) / 1000) * 1000) + merch + namingIncome(db, clubId, season), merch, costs: Math.round((base * 0.26 + staffExtraCost(staffOf(db, clubId), base)) / 1000) * 1000, winPct: wp };
+  return { sponsor: (deals ?? Math.round((base * (0.06 + 0.1 * wp)) / 1000) * 1000) + merch + namingIncome(db, clubId, season), merch, costs: Math.round((base * 0.26 + staffExtraCost(staffOf(db, clubId), base) + coachExtraCost(db, clubId, base)) / 1000) * 1000, winPct: wp };
 }
 
 /**

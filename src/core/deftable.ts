@@ -36,7 +36,7 @@ export function defTableOf(theirs: CoachMan[], mine: CoachMan[], cur: DefPlan): 
     system: of(DEF_KEYS, (system) => ({ ...bare, system })),
     focus: of(FOCI, (focus) => ({ ...bare, focus })),
     pressure: of(['menos', 'normal', 'mas'] as const, (pressure) => ({ ...bare, pressure })),
-    line: of(['atras', 'media', 'toda'] as const, (line) => ({ ...bare, line })),
+    line: of(['atras', 'media', 'toda', 'tmedia', 'ttoda'] as const, (line) => ({ ...bare, line })),
     marks: Object.fromEntries([...theirs].sort((a, b) => b.m - a.m).slice(0, 9).map((x) => [x.p.id, of(MODES, (mode) => ({ ...bare, special: { id: x.p.id, mode } }))])),
     best: { plan: bd.plan, gain: r1(bd.gain * PER_GAME) },
   };

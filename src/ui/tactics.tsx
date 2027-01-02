@@ -1,3 +1,5 @@
+import { CoachControl, whoOf, whoPatch } from './coachctl';
+import { useCoachName } from './coachname';
 import { ATTRS, type AttrKey, type Attrs } from '../core/attributes';
 /**
  * Tácticas de equipo (plan de tiro y defensa) y tendencias de cada jugador.
@@ -6,7 +8,7 @@ import { ATTRS, type AttrKey, type Attrs } from '../core/attributes';
 import { useEffect, useState } from 'react';
 import { BOARDS, type Boards, DEFAULT_DEFENSE, DEFAULT_TACTICS, DEF_SYS, OFF_KEYS, OFF_SYS, type OffMix, isOffAuto, SPACINGS, type Spacing, type DefFocus, type DefSystem, type Defense, type Level, type OffSystem, type Pace, TEND_INFO, TEND_KEYS, type Tactics, type TendKey } from '../core/engine';
 import { call } from '../db/client';
-import { Loading, type Nav, Tabs, useData, Toast, usePersist, useSticky } from './kit';
+import { Loading, type Nav, Tabs, useData, Toast, notifyChange, usePersist, useSticky } from './kit';
 import { Fold } from './shell';
 import { RivalReport } from './preview';
 import { TeamActions } from './actions';
@@ -154,6 +156,7 @@ export function TacticsEditor({ clubId, nav }: { clubId: number; nav: Nav }) {
   const atk = useData<{ id: number; name: string }[]>('names', { ids: atkId ? [atkId] : [] }, [atkId]);
   const defT = useDefTable(next.data?.game?.id, t?.defense ?? DEFAULT_DEFENSE);
   const [msg, setMsg] = useState<string | null>(null);
+  const co = useCoachName();
   const [sub, setSub] = useSticky<'atq' | 'def' | 'mas'>('tac.sub', 'atq');
   useEffect(() => {
     if (data) setT({ ...DEFAULT_TACTICS, ...data, defense: { ...DEFAULT_DEFENSE, ...data.defense, mark: null } });
@@ -166,11 +169,10 @@ export function TacticsEditor({ clubId, nav }: { clubId: number; nav: Nav }) {
     setMsg('Guardado. Se aplica desde el próximo partido; en directo puedes cambiarlo cuando quieras.');
     reload();
   };
-  return (
-    <div>
-      <Toast text={msg} />
-      {next.data?.game && <RivalReport gameId={next.data.game.id} nav={nav} onApplied={(x) => setT({ ...DEFAULT_TACTICS, ...x, defense: { ...DEFAULT_DEFENSE, ...x.defense, mark: null } })} />}
-      <Tabs<'atq' | 'def' | 'mas'> value={sub} onChange={setSub} options={[['atq', 'Ataque'], ['def', 'Defensa'], ['mas', 'Planes y ayudante']]} />
+  const who = whoOf(t);
+  const manual = (
+    <>
+      <Tabs<'atq' | 'def' | 'mas'> value={sub} onChange={setSub} options={[['atq', 'Ataque'], ['def', 'Defensa'], ['mas', 'Planes y minutos']]} />
       {sub === 'atq' && (<>
       <section>
         <h3>Sistema de ataque</h3>
@@ -184,7 +186,7 @@ export function TacticsEditor({ clubId, nav }: { clubId: number; nav: Nav }) {
       </section>
       <section>
         <h3>Plan de ataque</h3>
-        <button className={`autoatk ${t.atkAuto ? 'on' : ''}`} aria-pressed={!!t.atkAuto} onClick={() => up({ atkAuto: !t.atkAuto })}>Que lo lleve tu segundo<small>Por dónde atacar, con quién y contra quién: lo elige para cada partido y lo repasa en cada cuarto y tiempo muerto</small></button>
+        <button className={`autoatk ${t.atkAuto ? 'on' : ''}`} aria-pressed={!!t.atkAuto} onClick={() => up({ atkAuto: !t.atkAuto })}>Que lo lleve {co.short}<small>Por dónde atacar, con quién y contra quién: lo elige para cada partido y lo repasa en cada cuarto y tiempo muerto</small></button>
         {t.atkAuto && <p className="muted small">Lo demás (a quién atacar, para quién jugar, espaciado y tiros) lo decide él. En directo ves qué ha puesto y puedes volver a mandar tú.</p>}
       </section>
       {!t.atkAuto && <section>
@@ -242,15 +244,15 @@ export function TacticsEditor({ clubId, nav }: { clubId: number; nav: Nav }) {
       </Fold>
       </>)}
       {sub === 'def' && (<>
-      <DefensePanel def={def} auto={!!t.defAuto} table={defT} fits={fits.data?.def} autoText="Tu ayudante la elige para cada partido y la repasa en cada cuarto y tiempo muerto, como los rivales" onAuto={() => up({ defAuto: true })} onChange={(x) => up({ defAuto: false, defense: { ...def, ...x } })}>
+      <DefensePanel def={def} auto={!!t.defAuto} table={defT} fits={fits.data?.def} autoText={`${co.Short} la elige para cada partido y la repasa en cada cuarto y tiempo muerto, como los rivales`} onAuto={() => up({ defAuto: true })} onChange={(x) => up({ defAuto: false, defense: { ...def, ...x } })}>
         <p className="muted small">{DEF_HELP} Los emparejamientos y los marcajes especiales (2x1, trampas tras bloqueo, caja y uno…) se eligen en el partido en directo, en la pestaña Táctica.</p>
       </DefensePanel>
       </>)}
       {sub === 'mas' && (<>
       <PresetsPanel clubId={clubId} current={t} onApplied={(x) => { setT({ ...DEFAULT_TACTICS, ...x, defense: { ...DEFAULT_DEFENSE, ...x.defense, mark: null } }); setMsg('Plan aplicado y guardado.'); }} />
       <section>
-        <h3>Ayudante</h3>
-        <label className="row tight"><input type="checkbox" checked={t.assistant ?? true} onChange={(e) => up({ assistant: e.target.checked })} /> Que el ayudante lleve el marcaje especial desde el descanso y los finales (faltas para parar el reloj, última posesión)</label>
+        <h3>Marcajes, finales y minutos</h3>
+        <label className="row tight"><input type="checkbox" checked={t.assistant ?? true} onChange={(e) => up({ assistant: e.target.checked })} /> Que lleve el marcaje especial desde el descanso y los finales (faltas para parar el reloj, última posesión)</label>
         <label className="row tight"><input type="checkbox" checked={t.autoFloat ?? true} onChange={(e) => up({ autoFloat: e.target.checked })} /> Flotar solo a los malos tiradores rivales (si no hay otro marcaje especial)</label>
         <label className="row tight"><input type="checkbox" checked={t.loadMgmt ?? true} onChange={(e) => up({ loadMgmt: e.target.checked })} /> Gestión de cargas: contra rivales claramente peores, descansan los que llegan cansados</label>
         <label className="row tight">Minutos de los suplentes{' '}
@@ -265,7 +267,7 @@ export function TacticsEditor({ clubId, nav }: { clubId: number; nav: Nav }) {
       </section>
       <section>
         <h3>Tiempos muertos automáticos</h3>
-        <label className="row tight"><input type="checkbox" checked={t.autoTimeout?.on ?? true} onChange={(e) => up({ autoTimeout: { run: t.autoTimeout?.run ?? 8, on: e.target.checked } })} /> Que el ayudante pida tiempo muerto</label>
+        <label className="row tight"><input type="checkbox" checked={t.autoTimeout?.on ?? true} onChange={(e) => up({ autoTimeout: { run: t.autoTimeout?.run ?? 8, on: e.target.checked } })} /> Que {co.short} pida tiempo muerto</label>
         <div className="slot">
           <span className="sl">Si el rival hace un parcial de</span>
           <Tabs<string> small value={String(t.autoTimeout?.run ?? 8)} onChange={(v) => up({ autoTimeout: { on: t.autoTimeout?.on ?? true, run: Number(v) } })} options={[['6', '6-0'], ['8', '8-0'], ['10', '10-0'], ['12', '12-0']]} />
@@ -277,6 +279,14 @@ export function TacticsEditor({ clubId, nav }: { clubId: number; nav: Nav }) {
         <button onClick={() => void save(t)}>Guardar</button>
         <button className="sec" onClick={() => { setT(DEFAULT_TACTICS); void save(DEFAULT_TACTICS); }}>Restablecer</button>
       </div>
+    </>
+  );
+  return (
+    <div>
+      <Toast text={msg} />
+      <CoachControl t={t} onPick={(w) => { const v = { ...t, ...whoPatch(t, w) }; setT(v); void save(v).then(notifyChange); }} />
+      {next.data?.game && <RivalReport gameId={next.data.game.id} nav={nav} onApplied={(x) => setT({ ...DEFAULT_TACTICS, ...x, defense: { ...DEFAULT_DEFENSE, ...x.defense, mark: null } })} />}
+      {who === 'el' ? <Fold title="Cambiar algo a mano" hint={`Ahora lo lleva todo ${co.short}`}>{manual}</Fold> : manual}
     </div>
   );
 }

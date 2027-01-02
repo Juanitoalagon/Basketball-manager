@@ -15,10 +15,11 @@ import { generateRoster } from './generate';
 import { BOX_FIELDS } from './engine';
 import { makeName } from './names';
 import { Rng, mixSeed } from './rng';
-import { type Db, myBoost, myId } from './schema';
+import { type Db, getSetting, myBoost, myId, setSetting } from './schema';
 import { dateOfDay, seasonCalendar } from './calendar';
 import { freeNumber, getUniverse, insertPlayer, roundRobin, standings } from './season';
 import { creditGate } from './finance';
+import { coachBoost } from './coaches';
 
 export const NBA = 12;
 export const NCAA = 13;
@@ -281,6 +282,16 @@ function dayOf(season: number, date: string): number {
 }
 
 /** Partidos de la fase regular de las ligas extranjeras (si aún no existen para la temporada). */
+/** v0.43: en partidas empezadas, la G League que se quedó programada para el verano pasa a jugarse ya. */
+export function repairGLeague(db: Db): void {
+  const u = getUniverse(db);
+  if (!u || u.phase === 'fin') return;
+  const g = db.rows<{ n: number; played: number | null; d: string | null }>("SELECT COUNT(*) AS n, SUM(status = 'jugado') AS played, MIN(date) AS d FROM game WHERE season = ? AND competition_id = ?", [u.game_season, GLEAGUE])[0]!;
+  const now = dateOfDay(u.game_season, Math.max(1, u.game_day));
+  if (!g.n || g.played || !g.d || g.d < `${u.game_season + 1}-05-15` || !now || now > `${u.game_season + 1}-04-15`) return;
+  db.exec('DELETE FROM game WHERE season = ? AND competition_id = ?', [u.game_season, GLEAGUE]);
+  scheduleFast(db, u.game_season, u.seed);
+}
 export function scheduleFast(db: Db, season: number, seed: number): void {
   // v0.23: solo las ligas rápidas (7 a 13); la NBA Europe (14) se programa antes y no debe cortar esto.
   const cal = seasonCalendar(season);
@@ -297,7 +308,10 @@ export function scheduleFast(db: Db, season: number, seed: number): void {
     const R = Math.max(...games.map((g) => g[0]));
     // Europa juega los miércoles: las ligas europeas, en los sábados de la ACB (repartidos entre las 34 jornadas).
     // La NBA y la NCAA, en fechas propias: la NBA de octubre a mediados de abril; la NCAA, de noviembre a principios de marzo.
-    const today = dateOfDay(season, Math.max(1, getUniverse(db)?.game_day ?? 1)) ?? sat(1);
+    // v0.43: el día de hoy solo cuenta si ya estamos en esa temporada. Al preparar la siguiente, el reloj sigue en junio y la G League
+    // se programaba para julio: desde la segunda temporada no había ni resultados ni números hasta el final.
+    const un = getUniverse(db);
+    const today = un && un.game_season === season ? dateOfDay(season, Math.max(1, un.game_day)) ?? sat(1) : sat(1);
     const start0 = L.id === NCAA ? addDays(sat(1), 35) : L.id === NBA ? addDays(sat(1), 17) : L.id === GLEAGUE ? addDays(sat(1), 45) : sat(1);
     // Si se crea a mitad de temporada (partidas viejas), empieza dentro de unos días.
     const start = L.id === GLEAGUE && today > start0 ? addDays(today, 3) : start0;
@@ -339,6 +353,9 @@ export function loadFastTeams(db: Db, season: number, clubs: number[]): Map<numb
     const top = t.players.slice(0, 9);
     const ws = W.slice(0, top.length);
     t.rating = top.reduce((s, p, i) => s + p.ovr * ws[i]!, 0) / Math.max(1, ws.reduce((s, x) => s + x, 0));
+    // v0.43: el entrenador: unos 0,05 puntos de nivel por cada punto de ataque y defensa por encima de 74 (como en el motor).
+    const co = coachBoost(db, t.id);
+    if (co) t.rating += 0.05 * ((co.atk + co.def) / 2 - 74);
   }
   return out;
 }
@@ -823,7 +840,15 @@ export function gleagueAffiliates(db: Db): Map<number, number> {
  * Cada semana: la franquicia NBA que se queda corta (menos de 12 sanos o de 13 en total) sube al mejor de su
  * afiliado; la que tiene más de 15 baja a su afiliado al más joven de los que no juegan (del 13.º hacia abajo).
  * Los que suben cobran el mínimo NBA (600.000 €) hasta final de temporada.
+ *
+ * v0.43: y los jóvenes que no juegan también bajan a la filial aunque la plantilla no esté llena, para que tengan minutos:
+ * 24 años o menos, del 11.º hacia abajo, con menos de 9 minutos por partido (desde el 10.º partido) y margen para crecer (+3).
+ * Siguen siendo de la franquicia (contrato doble, su sueldo no cambia), como mucho 3 a la vez y nunca si la deja con menos de 13.
+ * Vuelven cuando a la franquicia le faltan jugadores o cuando ya son de los 9 mejores de su plantilla.
  */
+export const TWO_WAY_MAX = 3;
+/** Sueldo de un jugador asignado a la filial, para devolvérselo al subir. */
+const sentPay = (db: Db) => JSON.parse(getSetting(db, 'gl.sent') ?? '{}') as Record<number, number>;
 export function gleagueMoves(db: Db, season: number, userClub: number | null): string[] {
   const ev: string[] = [];
   for (const [gl, nba] of gleagueAffiliates(db)) {
@@ -832,26 +857,47 @@ export function gleagueMoves(db: Db, season: number, userClub: number | null): s
     if ((size(nba, true) < 12 || size(nba) < 13) && size(gl) >= 10) {
       // v0.32: primero los que tienen contrato doble con la franquicia.
       const up = db.rows<{ id: number; name: string }>('SELECT p.id, p.name FROM player p JOIN player_attributes a ON a.player_id = p.id AND a.season = ? LEFT JOIN contract k ON k.player_id = p.id WHERE p.club_id = ? AND p.retired = 0 AND p.injury_games = 0 AND p.id NOT IN (SELECT player_id FROM loan) ORDER BY (k.two_way = ?) DESC, a.ovr DESC LIMIT 1', [season, gl, nba])[0];
-      if (up) {
-        db.exec('UPDATE player SET club_id = ?, number = NULL WHERE id = ?', [nba, up.id]);
-        db.exec('UPDATE contract SET club_id = ?, salary = MAX(salary, 600000), clause = NULL, two_way = NULL WHERE player_id = ?', [nba, up.id]);
-        db.exec('DELETE FROM lineup WHERE player_id = ?', [up.id]);
-        db.exec("INSERT INTO transfer (season, day, player_id, from_club, to_club, fee, salary, until, kind) VALUES (?,(SELECT game_day FROM universe),?,?,?,0,600000,?,'gleague')", [season, up.id, gl, nba, season]);
-        ev.push(up.name);
-      }
+      if (up) { callUp(db, season, up.id, gl, nba); ev.push(up.name); }
+    }
+    // v0.43: el que ya es de los 9 mejores de la franquicia, arriba; y el joven que no juega, abajo.
+    const rank = db.rows<{ id: number; ovr: number; age: number; pot: number }>('SELECT p.id, a.ovr, ? - p.birth_year AS age, p.potential_est AS pot FROM player p JOIN player_attributes a ON a.player_id = p.id AND a.season = ? WHERE p.club_id = ? AND p.retired = 0 ORDER BY a.ovr DESC', [season, season, nba]);
+    const ninth = rank[8]?.ovr ?? 0;
+    const ready = size(gl) >= 10 && size(nba) < 15 ? db.rows<{ id: number; name: string }>('SELECT p.id, p.name FROM player p JOIN player_attributes a ON a.player_id = p.id AND a.season = ? JOIN contract k ON k.player_id = p.id WHERE p.club_id = ? AND p.retired = 0 AND p.injury_games = 0 AND k.two_way = ? AND a.ovr >= ? ORDER BY a.ovr DESC LIMIT 1', [season, gl, nba, ninth])[0] : undefined;
+    if (ready) { callUp(db, season, ready.id, gl, nba); ev.push(ready.name); }
+    else if (size(nba) >= 14 && size(nba, true) >= 13 && size(gl) < 15 && db.rows<{ n: number }>('SELECT COUNT(*) AS n FROM contract WHERE two_way = ? AND club_id = ?', [nba, gl])[0]!.n < TWO_WAY_MAX) {
+      const games = db.rows<{ n: number }>("SELECT COUNT(*) AS n FROM game WHERE season = ? AND status = 'jugado' AND stage = 'regular' AND (home_id = ? OR away_id = ?)", [season, nba, nba])[0]!.n;
+      const min = new Map(db.rows<{ id: number; m: number }>("SELECT player_id AS id, SUM(sec) / 60.0 AS m FROM player_season_stats WHERE season = ? AND club_id = ? AND source = 'sim' GROUP BY player_id", [season, nba]).map((r) => [r.id, r.m / Math.max(1, games)]));
+      const kid = games >= 10 ? rank.slice(10).filter((r) => r.age <= 24 && r.pot >= r.ovr + 3 && (min.get(r.id) ?? 0) < 9).sort((a, b) => b.pot - a.pot)[0] : undefined;
+      if (kid && !db.rows('SELECT 1 FROM loan WHERE player_id = ?', [kid.id]).length) sendDown(db, season, kid.id, nba, gl);
     }
     if (size(nba) > 15) {
       const rows = db.rows<{ id: number; age: number }>('SELECT p.id, ? - p.birth_year AS age FROM player p JOIN player_attributes a ON a.player_id = p.id AND a.season = ? WHERE p.club_id = ? AND p.retired = 0 ORDER BY a.ovr DESC', [season, season, nba]);
       const down = rows.slice(12).filter((r) => r.age <= 25).sort((a, b) => a.age - b.age)[0];
-      if (down && size(gl) < 14) {
-        db.exec('UPDATE player SET club_id = ?, number = NULL WHERE id = ?', [gl, down.id]);
-        db.exec('UPDATE contract SET club_id = ?, two_way = ? WHERE player_id = ?', [gl, nba, down.id]);
-        db.exec('DELETE FROM lineup WHERE player_id = ?', [down.id]);
-        db.exec("INSERT INTO transfer (season, day, player_id, from_club, to_club, fee, salary, until, kind) VALUES (?,(SELECT game_day FROM universe),?,?,?,0,NULL,NULL,'gleague')", [season, down.id, nba, gl]);
-      }
+      if (down && size(gl) < 14) sendDown(db, season, down.id, nba, gl);
     }
   }
   return ev;
+}
+
+/** De la filial a la franquicia: cobra lo que cobraba en ella (o el mínimo NBA si su contrato era de la filial). */
+function callUp(db: Db, season: number, id: number, gl: number, nba: number): void {
+  const sent = sentPay(db);
+  const pay = Math.max(600_000, sent[id] ?? 0);
+  if (sent[id] !== undefined) { delete sent[id]; setSetting(db, 'gl.sent', JSON.stringify(sent)); }
+  db.exec('UPDATE player SET club_id = ?, number = NULL WHERE id = ?', [nba, id]);
+  db.exec('UPDATE contract SET club_id = ?, salary = MAX(salary, ?), clause = NULL, two_way = NULL WHERE player_id = ?', [nba, pay, id]);
+  db.exec('DELETE FROM lineup WHERE player_id = ?', [id]);
+  db.exec("INSERT INTO transfer (season, day, player_id, from_club, to_club, fee, salary, until, kind) VALUES (?,(SELECT game_day FROM universe),?,?,?,0,?,?,'gleague')", [season, id, gl, nba, pay, season]);
+}
+/** De la franquicia a la filial, con contrato doble: sigue siendo suyo y su sueldo lo paga la franquicia. */
+function sendDown(db: Db, season: number, id: number, nba: number, gl: number): void {
+  const sent = sentPay(db);
+  sent[id] = Number(db.rows<{ s: number }>('SELECT salary AS s FROM contract WHERE player_id = ?', [id])[0]?.s ?? 600_000);
+  setSetting(db, 'gl.sent', JSON.stringify(sent));
+  db.exec('UPDATE player SET club_id = ?, number = NULL WHERE id = ?', [gl, id]);
+  db.exec('UPDATE contract SET club_id = ?, salary = MIN(salary, 600000), two_way = ? WHERE player_id = ?', [gl, nba, id]);
+  db.exec('DELETE FROM lineup WHERE player_id = ?', [id]);
+  db.exec("INSERT INTO transfer (season, day, player_id, from_club, to_club, fee, salary, until, kind) VALUES (?,(SELECT game_day FROM universe),?,?,?,0,NULL,NULL,'gleague')", [season, id, nba, gl]);
 }
 
 /** En verano: cada equipo de G League completa 12 con universitarios sin draft o agentes libres jóvenes, o con jugadores nuevos. */

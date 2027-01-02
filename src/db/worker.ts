@@ -17,6 +17,9 @@ import type { DefPlan } from '../core/gameplan';
 import * as RP from '../core/realpack';
 import * as PRESS from '../core/press';
 import * as LG from '../core/leagues';
+import * as CO from '../core/coaches';
+import * as RC from '../core/recap';
+import * as RV from '../core/rivalry';
 import * as ORG from '../core/organization';
 import * as AG from '../core/agents';
 import { seasonSummary } from '../core/summary';
@@ -653,6 +656,21 @@ const ops: Record<string, (a: any) => unknown> = {
   draft: ({ season }: { season?: number }) => LG.draftView(db, season),
   organization: ({ clubId }: { clubId: number }) => ORG.organization(db, clubId),
   setStaff: ({ clubId, role, level }: { clubId: number; role: ORG.StaffRole; level: number }) => ORG.setStaff(db, clubId, role, level),
+  // v0.43: resumen de temporada y rivalidades.
+  recap: ({ season }: { season?: number } = {}) => RC.recapOf(db, season),
+  recapSeasons: () => RC.recapSeasons(db),
+  rivals: ({ clubId }: { clubId: number }) => RV.rivalsOf(db, clubId),
+  // v0.43: entrenadores.
+  clock: () => { const u = getUniverse(db); return { season: u?.game_season ?? 0, day: u?.game_day ?? 0, phase: u?.phase ?? 'regular' }; },
+  coachList: () => CO.coachList(db),
+  coachDetail: ({ id }: { id: number }) => CO.coachDetail(db, id),
+  myBench: () => CO.myBench(db),
+  coachName: (a: { clubId?: number } | null) => CO.coachNameOf(db, a?.clubId),
+  clubCoach: ({ clubId }: { clubId: number }) => CO.clubCoach(db, clubId),
+  hireCoach: ({ id, years }: { id: number; years?: number }) => CO.hireCoach(db, id, years),
+  renewCoach: ({ years }: { years?: number }) => CO.renewCoach(db, years),
+  signYoung: ({ id }: { id: number }) => CO.signYoung(db, id),
+  releaseYoung: ({ id }: { id: number }) => CO.releaseYoung(db, id),
   setTicket: ({ clubId, ticket }: { clubId: number; ticket: ORG.Ticket }) => ORG.setTicket(db, clubId, ticket),
   expandArena: ({ clubId }: { clubId: number }) => ORG.expandArena(db, clubId),
   upgradeVip: ({ clubId }: { clubId: number }) => ORG.upgradeVip(db, clubId),

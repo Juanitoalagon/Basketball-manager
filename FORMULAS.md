@@ -1001,6 +1001,16 @@ Cada verano, después de la evolución de cada jugador, se ordena a todos por me
 - Ajuste de cada jugador = curva actual − objetivo en su puesto (interpolado, en escala logarítmica), entre −1 y +4, igual para todos los de su zona. Entre el puesto 1800 y el 2500 se apaga.
 - La forma (`dynamicRatings`) se compara con la media de cada liga, y desde los 27 años el entreno semanal no sube la media salvo plan individual.
 
+### Cortes y salidas pactadas (waivers.ts)
+
+- Cada seis días, del 9.º hacia abajo: cuenta rendir 0,9 desviaciones o más por debajo de su media (+1), cobrar un 35 % más de lo que merece (+0,6), estar a disgusto (+0,8) o ser el 13.º o peor (+0,5). Con 0,8 o más puede salir: 12 % por semana en la NBA, 4,5 % en la ACB, 5 % en la Primera FEB y 3 % en el resto, por ese peso. No se toca a cedidos, jóvenes con futuro, recién llegados (40 días) ni contratos dobles, y se respeta el cupo de nacionales.
+- Veteranos de la NBA (30 años o más, del 3.º al 10.º) en equipos con menos del 42 % de victorias tras 42 partidos: salida pactada.
+- En dos partidas de prueba: 18-26 por temporada en la NBA (4-7 pactadas) y 7-12 en la ACB. Cortado: el club paga el 50 % del sueldo; de mutuo acuerdo, el 25 %.
+
+### Química
+
+- Pasa de 0,05 de logit en ataque a 0,08 en ataque y 0,05 en defensa (con 100 frente a 50). Medido con 1.980 partidos por caso: con 95, 3,7 puntos más por partido que con 50 (antes, 1,4) y 12 puntos más de porcentaje de victorias; con 15, 1,8 menos.
+
 ### Reparto de tiros (`capShare`)
 - Hasta el 24 % de los tiros del quinteto, libre. Por encima: 24 % + hueco · (1 − e^(−exceso / hueco)), con hueco = 0,10 + 0,02 · máx(0, diferencia de media con sus compañeros en pista − 5) (tope de diferencia 30; ×1,45 si juegas para él).
 - Lo que se le quita se reparte entre los demás según lo que ya iban a tirar.
@@ -1379,3 +1389,47 @@ El partido en 3D se retiró en la 0.41. No cambiaba ningún resultado.
 
 - Directo: el de la 0.39. La jugada anterior a una parada pasa igual de deprisa que las demás (25 ms), así que el mensaje sale nada más pararse. Cada aviso (jugador en racha, faltas, triples) para el partido una vez; los parciales, siempre.
 - Cesiones: la competición europea de un club sale de sus partidos de esta temporada (EuroLeague, EuroCup, Champions League o NBA Europe). «Eliminado»: no le quedan partidos y ya no puede volver a jugarla (perdió su eliminatoria, no pasó de la fase de grupos o hay otro campeón).
+
+## Versión 0.43
+
+### Entrenadores (coaches.ts)
+
+- Cinco valores de 0 a 99: ataque, defensa, partido, desarrollo y vestuario. Media = 0,27 × ataque + 0,27 × defensa + 0,18 × partido + 0,14 × desarrollo + 0,14 × vestuario. Los de los entrenadores reales son una estimación; el nombre, la edad y el club salen de las fuentes de `src/data/coaches043.ts`.
+- En la pista: 0,0011 de logit por punto de ataque propio menos defensa del rival en cada tiro. «Partido» reduce el error al elegir la defensa y el ataque. «Desarrollo» hace de nivel del segundo entrenador: 3 + (valor − 80) / 9, más 0,25 por cada uno de la cantera. «Vestuario» mueve la moral cada seis días: (valor − 74) / 12, entre −2 y +2.
+- Nivel normal de un club: 45 + 0,43 × reputación (NBA 84, NCAA 80, G League 68). Sueldo en Europa: 30.000 € × e^(0,1 × (media − 58)). El 3 % del presupuesto base ya va en los gastos fijos; se paga o se ahorra la diferencia.
+- Viene a tu club si no le queda pequeño: hasta 11 puntos por encima del nivel del club si está libre y 6 si tiene equipo, y solo desde clubes menores. Cesar al tuyo cuesta el 60 % de lo que le queda de contrato.
+- Ceses en temporada, desde 8 partidos: si va un 28 % de la tabla por debajo de lo esperado, o un 12 % y ha perdido 4 o más de los 10 últimos contra equipos peores (media de sus 8 mejores, 0,7 puntos menos). Probabilidad cada seis días: 5 % (NBA 1,2 %) × lo que le falta / 0,3 × (0,7 + 0,35 × derrotas que no tocaban) × (1 − excusa).
+- Excusa (hasta 0,85): 0,2 por cada baja entre sus 8 mejores + 1,3 × lo que sus jugadores rinden por debajo de su nivel a partir de 0,35 desviaciones (hasta 0,75). Si fallan los jugadores, el club corta antes a uno que al entrenador. Al tuyo no lo echa nadie por ti: la directiva avisa una vez por temporada.
+- En verano, según contrato y resultados.
+- Cantera: hasta 3, de 40 años o menos y 70 de media o menos. Cada verano cubren el 30 % de lo que les falta para su techo, más 0,6 % por punto de desarrollo del principal por encima de 74.
+
+### Memoria de los entrenadores (memory.ts)
+
+- Cuentan los cuatro últimos cruces de esta temporada y la anterior. Peso de cada uno: (0,35 + (partido − 60) / 75, entre 0,2 y 0,85) × 1,5 si es la misma eliminatoria, 0,8 si es de esta temporada y 0,35 si es de la anterior; × 0,35 si el entrenador llegó después.
+- Con ese peso se suman a la previa los minutos, las jugadas y los tiros de cada rival, y se vuelve a elegir defensa y ataque. Un tirador sube o baja como mucho 4 puntos a sus ojos.
+- Lo estudiado: a quien más se la jugó le entra peor (0,05 de logit × peso × lo que pasa de la media) y a los demás, mejor; lo mismo con los triples si fueron más o menos del 38 % de los tiros. Medido con 1.800 partidos por caso: el que se acuerda gana unas décimas si repites el plan y pierde más de medio punto si lo cambias.
+
+### Rivalidades y público (rivalry.ts)
+
+- Calor = nivel de siempre (1 a 3) + lo ganado en la partida: eliminatoria 0,55, final 1, +0,35 si llega al último partido; final apretado 0,15; fichaje de un 70 o más 0,35 (0,7 con cláusula). Baja un 30 % cada verano. Nivel 1 desde 0,95, 2 desde 1,8 y 3 desde 2,8.
+- Demanda de entradas: la de antes + 0,12 × (reputación del rival − 66) / 30 + 0,12 × racha de los 5 últimos + 0,07 / 0,16 / 0,26 por rivalidad. En eliminatorias, +0,25 en el público (la taquilla ya lo contaba).
+- Empuje en casa (logit, entre −0,035 y +0,055): 0,03 × (afición − 50) / 50 + 0,05 × (ocupación − 0,55) + 0,006 × nivel de rivalidad.
+- Ganar un derbi: +0,8 de afición y +1 de moral por nivel; perderlo, −0,6 y −1 como mínimo.
+
+### Trampas (engine.ts, TRAP)
+
+- A media pista se hace en la mitad de las posesiones y a toda la pista en el 68 %. Robo del 9 % de base (0,06 de logit por punto de ventaja de los dos que saltan sobre los que suben el balón). Si la superan, el ataque juega con uno más (40-46 % de las veces). Por cruces, el margen va de +2,9 puntos contra los que peor la sacan a −2,3 contra los mejores.
+
+### Notas
+
+- La nota de un partido normal pasa de 6,0 a 6,6. En una partida real: media de 5,97 a 6,67 y notas de 7,5 o más del 8 % al 21 %. Colores: 8, 7,1, 6,1 y 5,2.
+
+### G League
+
+- Corregido: desde la segunda temporada se programaba en julio y agosto, así que no tenía ni resultados ni estadísticas hasta el final. Ahora va de noviembre a finales de marzo, y en las partidas empezadas se reprograma al abrirlas.
+- Contratos dobles: hasta 3 por club. Cada semana los clubes de la NBA bajan a los de 24 años o menos que no están entre los diez primeros, juegan menos de 9 minutos y tienen 3 puntos o más por crecer; suben cuando faltan jugadores o ya están entre los nueve mejores. Se guarda su sueldo de la NBA.
+
+### Reparto de tiros
+
+- El tope de una estrella muy superior a sus compañeros baja (la diferencia cuenta hasta 11 puntos, antes 30). En la Primera FEB, los partidos de 40 puntos o más pasan de 17 a 6 por temporada en una partida avanzada; en la ACB no cambia la media.
+

@@ -9,7 +9,9 @@ import { TradePanel } from './trade';
 import { CUPO_RULES, cupoOf } from '../core/names';
 import { ATTRS, type AttrKey } from '../core/attributes';
 import { ARCHETYPES, type ArchetypeKey } from '../core/archetype';
+import { SuggestionsView } from './advisor';
 import { YouthReport } from './history';
+import { PrecontractView } from './loans';
 import { OrgPanel } from './org';
 import { ovrClass } from './screens';
 import { RTG_COLS, type Col, CupoTag, Linked, Loading, type Nav, notifyChange, posSort, shortName, useChangeTick, useSticky, Table, Tabs, Tag, f1, f2, mins, pc, pcRaw, seasonLabel, signed, useData, useEntities } from './kit';
@@ -142,6 +144,25 @@ export function MoneyBar({ clubId }: { clubId: number }) {
 
 type PRow = ReturnType<typeof Q.allPlayers>[number];
 type Grp = 'basic' | 'shoot' | 'adv' | 'market';
+/** v0.43: liga (el número es el de la competición) y situación. */
+type League = 'acb' | 'feb' | 'europa' | 'todas' | 'instituto' | '7' | '8' | '9' | '10' | '11' | 'otras' | '12' | '13' | '15';
+type Sit = 'reco' | 'pre' | 'todos' | 'libres' | 'transferibles' | 'seguidos' | 'acaban' | 'doble';
+const LEAGUES: [string, [League, string][]][] = [
+  ['España', [['acb', 'Liga ACB'], ['feb', 'Primera FEB']]],
+  ['Europa', [['europa', 'Toda Europa'], ['7', 'Francia'], ['8', 'Italia'], ['9', 'Alemania'], ['10', 'Turquía'], ['11', 'Grecia'], ['otras', 'Otros clubes de Europa']]],
+  ['Estados Unidos', [['12', 'NBA'], ['15', 'G League'], ['13', 'NCAA'], ['instituto', 'Instituto']]],
+  ['', [['todas', 'Todas las ligas']]],
+];
+const SITS: [Sit, string][] = [['todos', 'Todos'], ['reco', 'Para ti'], ['pre', 'Próximo año'], ['libres', 'Agentes libres'], ['transferibles', 'Transferibles'], ['acaban', 'Acaban contrato'], ['seguidos', '★ Seguidos'], ['doble', 'Contrato doble']];
+const inLeague = (r: PRow, l: League): boolean => {
+  if (l === 'instituto' || r.hs) return l === 'instituto' && r.hs;
+  if (l === 'todas') return true;
+  if (l === 'acb' || l === 'feb') return r.comp === (l === 'acb' ? 1 : 2);
+  const eu = r.club_id !== null && r.country !== 'ES' && (r.comp === null || (r.comp >= 3 && r.comp <= 11) || r.comp === 14);
+  return l === 'europa' ? eu : l === 'otras' ? eu && !(r.comp !== null && r.comp >= 7 && r.comp <= 11) : r.comp === Number(l);
+};
+const inSit = (r: PRow, s: Sit, myClub: number, season: number): boolean =>
+  r.hs || s === 'todos' || (s === 'libres' ? r.club_id === null : s === 'transferibles' ? r.out > 0 && r.club_id !== myClub : s === 'seguidos' ? r.watched : s === 'acaban' ? r.until !== null && r.until <= season && r.club_id !== myClub : r.two !== null);
 
 export function PlayersScreen({ nav, myClub }: { nav: Nav; myClub: number }) {
   const { data, error } = useData<PRow[]>('allPlayers', null, []);
@@ -152,7 +173,12 @@ export function PlayersScreen({ nav, myClub }: { nav: Nav; myClub: number }) {
     if (data && sw) for (const r of data) m.set(r.id, styleFit(styleScores(r.attrs, r.height_cm), sw).fit);
     return m;
   }, [data, sw]);
-  const [scope, setScope] = useSticky<'acb' | 'feb' | 'europa' | 'nba' | 'ncaa' | 'libres' | 'transferibles' | 'instituto' | 'seguidos' | 'jovenes' | 'todos'>('pl.scope', 'acb');
+  // v0.43: una sola lista con dos filtros: la liga y la situación.
+  const [league, setLeague] = useSticky<League>('pl.league', 'acb');
+  const [sit, setSit] = useSticky<Sit>('pl.sit', 'todos');
+  const [youth, setYouth] = useSticky('pl.youth', false);
+  const { data: now } = useData<{ season: number }>('clock', null, []);
+  const season = now?.season ?? 0;
   const [cupo, setCupo] = useSticky('pl.cupo', '');
   const [poss, setPoss] = useSticky<string[]>('pl.poss', []);
   const [minAge, setMinAge] = useSticky('pl.agemin', 16);
@@ -170,16 +196,18 @@ export function PlayersScreen({ nav, myClub }: { nav: Nav; myClub: number }) {
     if (!data) return [];
     const needle = q.trim().toLowerCase();
     return data.filter((r) =>
-      (scope === 'instituto' ? r.hs : !r.hs && (scope === 'todos' || (scope === 'seguidos' ? r.watched : scope === 'libres' ? r.club_id === null : scope === 'transferibles' ? r.out > 0 && r.club_id !== myClub : scope === 'europa' ? r.club_id !== null && r.country !== 'ES' && r.comp !== 12 && r.comp !== 13 : scope === 'nba' ? r.comp === 12 : scope === 'ncaa' ? r.comp === 13 : scope === 'acb' ? r.comp === 1 : r.comp === 2))) &&
+      inLeague(r, league) && inSit(r, sit, myClub, season) &&
       (!cupo || cupoOf(r.nationality) === cupo) &&
       (!poss.length || poss.includes(r.pos1) || (r.pos2 !== null && poss.includes(r.pos2))) &&
-      (r.age >= minAge || scope === 'instituto') && r.age <= maxAge && (r.line?.gp ?? 0) >= minGp && r.ovr >= minOvr &&
+      (r.age >= minAge || r.hs) && r.age <= maxAge && (r.line?.gp ?? 0) >= minGp && r.ovr >= minOvr &&
       (!arch || r.archs.includes(arch as ArchetypeKey)) &&
       conds.every(([k, v]) => r.attrs[k] >= v) &&
       (!maxFee || r.club_id === null || r.value <= maxFee) &&
       (!maxSal || (r.salary ?? r.ask) <= maxSal) &&
       (!needle || r.name.toLowerCase().includes(needle)));
-  }, [data, scope, poss, minAge, maxAge, minGp, minOvr, arch, conds, maxFee, maxSal, q, cupo]);
+  }, [data, league, sit, season, poss, minAge, maxAge, minGp, minOvr, arch, conds, maxFee, maxSal, q, cupo]);
+  // Los libres no tienen liga: al pedirlos se busca en todas.
+  const pickSit = (x: Sit) => { setSit(x); if (x === 'libres') setLeague('todas'); if (x === 'doble') setLeague('15'); };
   const active = Number(poss.length > 0) + Number(minAge > 16 || maxAge < 40) + Number(minGp > 0) + Number(minOvr > 0) + Number(!!arch) + conds.length + Number(maxFee > 0) + Number(maxSal > 0) + Number(!!cupo);
   const clearAll = () => { setPoss([]); setMinAge(16); setMaxAge(40); setMinGp(0); setMinOvr(0); setArch(''); setConds([]); setMaxFee(0); setMaxSal(0); setCupo(''); };
   const AGES = Array.from({ length: 25 }, (_, i) => 16 + i);
@@ -188,7 +216,7 @@ export function PlayersScreen({ nav, myClub }: { nav: Nav; myClub: number }) {
   const pg = (r: PRow, v: (l: NonNullable<PRow['line']>) => number) => (L(r) && L(r)!.gp ? v(L(r)!) / L(r)!.gp : null);
   const base: Col<PRow>[] = [
     { key: 'name', label: 'Jugador', left: true, value: (r) => r.name, render: (r) => <>{r.watched && <span className="warn">★ </span>}<CupoTag nationality={r.nationality} /> {shortName(r.name)}{r.out === 1 ? <small className="flag"> pide salir</small> : r.out === 2 ? <small className="flag"> transferible</small> : null}</> },
-    { key: 'club', label: 'Club', left: true, value: (r) => r.club ?? (r.hs ? 'Instituto' : 'Libre'), render: (r) => (r.hs ? <span className="muted">Instituto</span> : r.club_id === null ? <span className="good">Libre</span> : r.club_id === myClub ? <b>{r.club}</b> : r.club) },
+    { key: 'club', label: 'Club', left: true, value: (r) => r.club ?? (r.hs ? 'Instituto' : 'Libre'), render: (r) => (r.hs ? <span className="muted">Instituto</span> : r.club_id === null ? <span className="good">Libre</span> : r.club_id === myClub ? <b>{r.club}</b> : <>{r.club}{r.two ? <small className="flag"> doble {r.two}</small> : null}</>) },
     { key: 'pos', label: 'Pos.', asc: true, value: (r) => posSort(r.pos1, r.pos2), render: (r) => `${r.pos1}${r.pos2 ? `/${r.pos2}` : ''}` },
     { key: 'ovr', label: 'Media', value: (r) => r.ovr, render: (r) => <b className={`ovr ${ovrClass(r.ovr)}`}>{r.ovr}</b> },
     { key: 'age', label: 'Edad', value: (r) => r.age },
@@ -240,8 +268,20 @@ export function PlayersScreen({ nav, myClub }: { nav: Nav; myClub: number }) {
       <h2>Jugadores</h2>
       <MoneyBar clubId={myClub} />
       <MarketBanner nav={nav} />
-      <Tabs<typeof scope> value={scope} onChange={setScope} options={[['acb', 'Liga ACB'], ['feb', 'Primera FEB'], ['europa', 'Europa'], ['nba', 'NBA'], ['ncaa', 'NCAA'], ['libres', 'Agentes libres'], ['transferibles', 'Transferibles'], ['instituto', 'Instituto'], ['seguidos', '★ Seguidos'], ['jovenes', 'Jóvenes'], ['todos', 'Todos']]} />
-      {scope === 'jovenes' ? <YouthReport nav={nav} myClub={myClub} /> : <>
+      {youth ? <><button className="back" onClick={() => setYouth(false)}>‹ Todos los jugadores</button><YouthReport nav={nav} myClub={myClub} /></> : <>
+      <div className="filters two">
+        <label className="fl"><small>Liga</small>
+          <select value={sit === 'reco' || sit === 'pre' ? 'todas' : league} disabled={sit === 'reco' || sit === 'pre'} onChange={(e) => setLeague(e.target.value as League)}>
+            {LEAGUES.map(([label, xs]) => (label ? <optgroup key={label} label={label}>{xs.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</optgroup> : xs.map(([k, l]) => <option key={k} value={k}>{l}</option>)))}
+          </select>
+        </label>
+        <label className="fl"><small>Situación</small>
+          <select value={league === 'instituto' ? 'todos' : sit} disabled={league === 'instituto'} onChange={(e) => pickSit(e.target.value as Sit)}>
+            {SITS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+          </select>
+        </label>
+      </div>
+      {sit === 'reco' ? <SuggestionsView clubId={myClub} nav={nav} /> : sit === 'pre' ? <PrecontractView clubId={myClub} nav={nav} /> : <>
       <div className="filters">
         <input type="text" placeholder="Buscar por nombre" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar" />
         <div className="poschips" role="group" aria-label="Posiciones">
@@ -260,6 +300,7 @@ export function PlayersScreen({ nav, myClub }: { nav: Nav; myClub: number }) {
             {[0, 50, 55, 60, 65, 70, 75, 80].map((v) => <option key={v} value={v}>{v ? `${v} o más` : 'Cualquiera'}</option>)}
           </select>
         </label>
+        <button className="sec morebtn" onClick={() => setYouth(true)}>Informe de jóvenes</button>
         <button className="sec morebtn" onClick={() => setMore(!more)} aria-expanded={more}>{more ? '▾' : '▸'} Más filtros{active ? ` · ${active}` : ''}</button>
         {active > 0 && <button className="sec morebtn" onClick={clearAll}>Quitar filtros</button>}
       </div>
@@ -312,9 +353,12 @@ export function PlayersScreen({ nav, myClub }: { nav: Nav; myClub: number }) {
       )}
       <Tabs<Grp> small value={group} onChange={setGroup} options={[['basic', 'Básicas'], ['shoot', 'Tiro'], ['adv', 'Avanzadas'], ['market', 'Mercado']]} />
       <Table id={`players-${group}`} page={30} cols={[...base, ...groups[group]]} rows={rows} rowKey={(r) => r.id} onRow={(r) => nav.player(r.id)} highlight={(r) => r.club_id === myClub}
-        defaultSort={group === 'market' ? { key: 'ovr', desc: true } : group === 'adv' ? { key: 'va', desc: true } : group === 'shoot' ? { key: 'ts', desc: true } : { key: 'pir', desc: true }} />
-      {scope === 'ncaa' && <p className="muted small">Universitarios: no se pueden fichar hasta que acaban (normalmente con 22 o 23 años). Entonces los mejores van a la NBA y el resto sale al mercado.</p>}
+        defaultSort={group === 'market' || !rows.some((r) => r.line) ? { key: 'ovr', desc: true } : group === 'adv' ? { key: 'va', desc: true } : group === 'shoot' ? { key: 'ts', desc: true } : { key: 'pir', desc: true }} />
+      {league === '13' && <p className="muted small">Universitarios: no se pueden fichar hasta que acaban (normalmente con 22 o 23 años). Entonces los mejores van a la NBA y el resto sale al mercado.</p>}
+      {league === '15' && <p className="muted small">G League: los de contrato doble son de un club de la NBA; al resto se le puede fichar. Los clubes de la NBA bajan a los jóvenes que no juegan y los suben cuando les hacen falta.</p>}
+      {league === 'instituto' && <p className="muted small">Jugadores de instituto: todavía no se pueden fichar.</p>}
       <p className="muted small">{rows.length} jugadores · por partido, fase regular (en Europa, toda la competición; ligas extranjeras, NBA y NCAA en simulación rápida) · NAC nacional, COM comunitario, EXT extracomunitario (máx. 2 por plantilla, mín. 4 nacionales) · toca la cabecera para ordenar y un jugador para ver su ficha y negociar.</p>
+      </>}
       </>}
     </div>
   );
@@ -803,13 +847,13 @@ export function MoneyTable({ rows }: { rows: MoneyRow[] }) {
 export function FinanceScreen({ clubId, nav }: { clubId: number; nav: Nav }) {
   const { data, error } = useData<Fin>('finances', { clubId }, [clubId]);
   const [allMoves, setAllMoves] = useState(false);
-  const [v, setV] = useSticky<'cuentas' | 'patro' | 'pabellon' | 'contratos'>('fin.view', 'cuentas');
+  const [v, setV] = useSticky<'cuentas' | 'pabellon' | 'contratos'>('fin.view', 'cuentas');
   if (!data) return <Loading error={error} />;
   const room = data.club.budget - data.payroll;
   const expiring = data.contracts.filter((c) => c.until <= data.season);
   return (
     <div>
-      <Tabs<typeof v> small value={v} onChange={setV} options={[['cuentas', 'Cuentas'], ['contratos', 'Contratos'], ['patro', 'Patrocinio'], ['pabellon', 'Club']]} />
+      <Tabs<typeof v> small value={v} onChange={setV} options={[['cuentas', 'Cuentas'], ['contratos', 'Contratos'], ['pabellon', 'Club y patrocinio']]} />
       {v === 'cuentas' && <>
       <section>
         <h3>Cuentas de la temporada {seasonLabel(data.season)}</h3>
@@ -871,8 +915,7 @@ export function FinanceScreen({ clubId, nav }: { clubId: number; nav: Nav }) {
         </Fold>
       )}
       </>}
-      {v === 'patro' && <><InvestorCard clubId={clubId} full /><SponsorsPanel clubId={clubId} /></>}
-      {v === 'pabellon' && <OrgPanel clubId={clubId} />}
+      {v === 'pabellon' && <><OrgPanel clubId={clubId} nav={nav} /><InvestorCard clubId={clubId} full /><SponsorsPanel clubId={clubId} /></>}
       {v === 'contratos' && <>
       {expiring.length > 0 && (
         <section>

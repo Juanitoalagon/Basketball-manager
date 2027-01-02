@@ -3,16 +3,15 @@ import { useState } from 'react';
 import type * as O from '../core/organization';
 import { call } from '../db/client';
 import { eur } from './market';
-import { Loading, Tabs, Toast, notifyChange, useData } from './kit';
+import { Loading, type Nav, Tabs, Toast, notifyChange, useData } from './kit';
 
 type Org = ReturnType<typeof O.organization>;
 const ROLES: [O.StaffRole, string, string][] = [
-  ['assistant', 'Segundo entrenador', 'Más progresión en los entrenamientos (+8 % por nivel sobre 3).'],
   ['fitness', 'Preparador físico', 'Se cansan menos entre partidos y se lesionan un 8 % menos por nivel.'],
   ['doctor', 'Médico', 'Las lesiones duran un 10 % menos por nivel.'],
 ];
 
-export function OrgPanel({ clubId }: { clubId: number }) {
+export function OrgPanel({ clubId, nav }: { clubId: number; nav: Nav }) {
   const { data, error, reload } = useData<Org>('organization', { clubId }, [clubId]);
   const [msg, setMsg] = useState<{ ok: boolean; message: string } | null>(null);
   if (!data) return <Loading error={error} />;
@@ -28,6 +27,12 @@ export function OrgPanel({ clubId }: { clubId: number }) {
       <Toast text={msg?.message} ok={msg?.ok ?? true} />
       <section>
         <h3>Cuerpo técnico</h3>
+        {data.coach && (
+          <div className="staffrow">
+            <div><b>{data.coach.name}</b> <span className="muted small">entrenador · media {data.coach.ovr}</span><br /><small className="muted">{eur(data.coach.salary)} al año hasta {data.coach.until !== null ? data.coach.until + 1 : '—'}{data.coach.young ? ` · ${data.coach.young} en la cantera` : ''}</small></div>
+            <button className="sec" onClick={() => nav.tab?.('market', ['market.view', 'entrenadores'])}>Banquillo</button>
+          </div>
+        )}
         {ROLES.map(([k, label, hint]) => (
           <div key={k} className="staffrow">
             <div><b>{label}</b> <span className="muted small">nivel {data.staff[k]}</span><br /><small className="muted">{hint}</small></div>
@@ -38,7 +43,7 @@ export function OrgPanel({ clubId }: { clubId: number }) {
             </span>
           </div>
         ))}
-        <p className="muted small">Con todos a nivel 3, su sueldo ya va en los gastos fijos. Cada nivel de más cuesta un 1,5 % del presupuesto al año ({data.staffCost >= 0 ? 'ahora pagas' : 'ahora ahorras'} {eur(Math.abs(data.staffCost))} al año) y fichar a alguien mejor, un 5 % por nivel ({eur(data.hireFee)}) de la caja. Si bajas de nivel a alguien que subiste esta misma temporada, te devuelven lo que pagaste por ese nivel.</p>
+        <p className="muted small">Con el preparador y el médico a nivel 3, su sueldo ya va en los gastos fijos. Cada nivel de más cuesta un 1,5 % del presupuesto al año ({data.staffCost >= 0 ? 'ahora pagas' : 'ahora ahorras'} {eur(Math.abs(data.staffCost))} al año) y fichar a alguien mejor, un 5 % por nivel ({eur(data.hireFee)}) de la caja. Si bajas de nivel a alguien que subiste esta misma temporada, te devuelven lo que pagaste por ese nivel.</p>
       </section>
       <section>
         <h3>Pabellón y afición</h3>

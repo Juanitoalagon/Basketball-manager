@@ -17,7 +17,7 @@ const pro = (c: Ctx) => c.kind === 'club';
 const pay = (c: Ctx, k: number, min: number) => -Math.round(Math.max(min, c.salary * k) / 100) * 100;
 
 export const EVENTS: EventDef[] = [
-  { key: 'extra', title: 'Sesión extra', when: (c) => !c.injured && c.fatigue < 0.6, w: 1.2, text: () => 'El segundo entrenador se queda después de la sesión y te ofrece una hora más de trabajo individual.',
+  { key: 'extra', title: 'Sesión extra', when: (c) => !c.injured && c.fatigue < 0.6, w: 1.2, text: () => 'Tu entrenador se queda después de la sesión y te ofrece una hora más de trabajo individual.',
     options: () => [
       { label: 'Me quedo', hint: 'Mejoras más, acabas cansado', fx: { xp: 2, fatigue: 0.12, trust: 2 }, result: 'Una hora larga de tiro y pies. Se nota quién se queda.' },
       { label: 'Hoy descanso', hint: 'Recuperas piernas', fx: { fatigue: -0.12 }, result: 'Hielo, cena y a dormir pronto.' }] },
@@ -26,7 +26,7 @@ export const EVENTS: EventDef[] = [
       { label: 'Hablar con el entrenador', hint: 'Puede sentarle bien o mal', fx: { trust: 6, morale: 4 }, result: 'Te escucha y te dice en qué tienes que mejorar para jugar más.', risk: { p: 0.35, fx: { trust: -5, morale: -4 }, result: 'No le gusta el momento que has elegido: «los minutos se ganan entrenando».' } },
       { label: 'Callar y entrenar más', hint: 'Más puntos de mejora', fx: { xp: 2, trust: 3, morale: -3, fatigue: 0.06 }, result: 'Nadie dice nada, pero todos ven que eres el primero en llegar.' },
       { label: 'Quejarte en las redes', hint: 'Fama a cambio de problemas', fx: { fame: 3, trust: -10, mates: -6 }, result: 'El mensaje dura una hora publicado. Suficiente.' }] },
-  { key: 'partidazo', title: 'Todos hablan de ti', when: (c) => !!c.last && c.last.grade >= 8 && c.last.min >= 15, w: 2, cd: 6, text: (c) => `Tu partido de ${c.last!.pts} puntos ha dado la vuelta a las redes. Te piden una entrevista larga.`,
+  { key: 'partidazo', title: 'Todos hablan de ti', when: (c) => !!c.last && c.last.grade >= 8.8 && c.last.min >= 15, w: 2, cd: 6, text: (c) => `Tu partido de ${c.last!.pts} puntos ha dado la vuelta a las redes. Te piden una entrevista larga.`,
     options: () => [
       { label: 'Hablar del equipo', hint: 'Vestuario contento', fx: { mates: 6, trust: 2, fame: 1 }, result: 'Repartes el mérito. En el vestuario lo agradecen.' },
       { label: 'Decir que vas a por todo', hint: 'Mucha fama, algo de presión', fx: { fame: 5, mates: -3, morale: 3 }, result: 'Titular en todas partes. Ahora hay que demostrarlo.' },

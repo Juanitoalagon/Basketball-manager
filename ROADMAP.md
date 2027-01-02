@@ -77,3 +77,11 @@
 - Que el ayudante aprenda de un partido a otro qué te ha funcionado contra cada estilo de rival.
 - Las caras de cubos en «Mi jugador», eligiendo tú el peinado y la barba.
 - San Francisco y más universidades en la NCAA (allí juega Ismaila Diagne).
+
+## Después de la 0.43
+
+- Nombres reales de los entrenadores que faltan (lista en `src/data/coaches043.ts`; los inventados salen marcados en su ficha).
+- Perfiles de árbitros que se vean en la previa.
+- Ojeadores con margen de error en el potencial de los jóvenes.
+- Nombres reales de la G League y del club nuevo de Augusto Lima.
+

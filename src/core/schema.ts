@@ -5,7 +5,7 @@ import { ATTR_KEYS } from './attributes';
  * Regla: nunca se edita una migración ya publicada; se añade otra al final.
  */
 
-export const APP_VERSION = '0.42.0';
+export const APP_VERSION = '0.43.0';
 export const FORMAT_VERSION = 1;
 /** Hasta la fase 3 no hay motor real: los partidos de prueba son sintéticos. */
 export const ENGINE_VERSION = '0.1';
@@ -598,6 +598,30 @@ MIGRATIONS.push({
     UPDATE player SET draft_year = (SELECT d.season FROM draft_pick d WHERE d.player_id = player.id ORDER BY d.season LIMIT 1), draft_no = (SELECT d.pick FROM draft_pick d WHERE d.player_id = player.id ORDER BY d.season LIMIT 1) WHERE id IN (SELECT player_id FROM draft_pick);
   `,
 });
+MIGRATIONS.push({
+  version: 27,
+  name: 'entrenadores',
+  // v0.43: rivalry = calor ganado en la partida entre dos clubes (a < b); game.crowd = público; season_recap = resumen guardado.
+  // Entrenador principal de cada club, los que están sin equipo y los jóvenes de la cantera. coach_log guarda su
+  // historia: temporadas (victorias, derrotas y título) y movimientos. birth_year NULL = edad sin dato.
+  sql: `
+    CREATE TABLE coach (
+      id INTEGER PRIMARY KEY, name TEXT NOT NULL, nat TEXT NOT NULL, birth_year INTEGER, club_id INTEGER, role TEXT NOT NULL DEFAULT 'libre',
+      atk INTEGER NOT NULL, def INTEGER NOT NULL, dev INTEGER NOT NULL, game INTEGER NOT NULL, man INTEGER NOT NULL, ovr INTEGER NOT NULL, pot INTEGER NOT NULL,
+      off_sys TEXT, def_sys TEXT, salary INTEGER NOT NULL DEFAULT 0, until INTEGER, since_season INTEGER, since_day INTEGER NOT NULL DEFAULT 0,
+      origin TEXT NOT NULL DEFAULT 'generado', source TEXT, note TEXT, player_id INTEGER, retired INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE INDEX coach_club ON coach(club_id, role);
+    CREATE TABLE coach_log (
+      id INTEGER PRIMARY KEY, coach_id INTEGER NOT NULL, season INTEGER NOT NULL, day INTEGER NOT NULL DEFAULT 0, club_id INTEGER, competition_id INTEGER,
+      kind TEXT NOT NULL, w INTEGER NOT NULL DEFAULT 0, l INTEGER NOT NULL DEFAULT 0, title TEXT
+    );
+    CREATE INDEX coach_log_coach ON coach_log(coach_id, season);
+    CREATE TABLE rivalry (a INTEGER NOT NULL, b INTEGER NOT NULL, heat REAL NOT NULL, why TEXT, PRIMARY KEY (a, b)) WITHOUT ROWID;
+    ALTER TABLE game ADD COLUMN crowd INTEGER;
+    CREATE TABLE season_recap (season INTEGER NOT NULL, club_id INTEGER NOT NULL, data TEXT NOT NULL, PRIMARY KEY (season, club_id)) WITHOUT ROWID;
+  `,
+});
 /** v0.35: apunta un cambio de media con su motivo. */
 export type RatingKind = 'forma' | 'entreno' | 'crece' | 'edad' | 'asienta' | 'explota' | 'plan';
 export function logRating(db: Db, playerId: number, season: number, day: number, kind: RatingKind, delta: number, detail: string | null = null): void {
@@ -643,14 +667,14 @@ export function migrate(db: Db): number {
 }
 
 export const TABLES = [
-  'player_late', 'rating_log', 'universe', 'settings', 'schema_migrations', 'competition', 'club', 'player', 'player_attributes', 'season', 'game',
+  'rivalry', 'season_recap', 'coach', 'coach_log', 'player_late', 'rating_log', 'universe', 'settings', 'schema_migrations', 'competition', 'club', 'player', 'player_attributes', 'season', 'game',
   'game_team_box', 'game_player_box', 'game_shots', 'game_pbp', 'playoff_series', 'season_result',
   'player_season_stats', 'shot_zone_stats', 'import_batch', 'lineup', 'tactics', 'real_game_line', 'real_prediction', 'contract', 'transfer', 'news', 'club_season_finance', 'comp_group',
   'player_tendency', 'negotiation', 'market_offer', 'award', 'watch', 'scouted', 'player_training', 'loan', 'objective',
   'promise', 'lineup_unit', 'tactic_preset', 'draft_pick', 'hall_of_fame', 'retired_number', 'precontract', 'player_actions', 'player_action_stats', 'player_onoff', 'cash_log', 'game_mvp', 'month_award',
 ] as const;
 /** Tablas de la partida (todas menos ajustes y migraciones): se vacían al crear un universo. */
-export const GAME_TABLES = ['player_late', 'rating_log', 'game_mvp', 'month_award', 'cash_log', 'player_onoff', 'player_actions', 'player_action_stats', 'precontract', 'draft_pick', 'hall_of_fame', 'retired_number', 'promise', 'lineup_unit', 'tactic_preset', 'player_training', 'loan', 'objective', 'player_tendency', 'negotiation', 'market_offer', 'award', 'watch', 'scouted', 'comp_group', 'lineup', 'tactics', 'real_game_line', 'real_prediction', 'contract', 'transfer', 'news', 'club_season_finance', 'shot_zone_stats', 'player_season_stats', 'season_result', 'playoff_series', 'game_pbp', 'game_shots', 'game_player_box', 'game_team_box', 'game', 'season', 'player_attributes', 'player', 'club', 'competition', 'universe', 'import_batch'];
+export const GAME_TABLES = ['rivalry', 'season_recap', 'coach', 'coach_log', 'player_late', 'rating_log', 'game_mvp', 'month_award', 'cash_log', 'player_onoff', 'player_actions', 'player_action_stats', 'precontract', 'draft_pick', 'hall_of_fame', 'retired_number', 'promise', 'lineup_unit', 'tactic_preset', 'player_training', 'loan', 'objective', 'player_tendency', 'negotiation', 'market_offer', 'award', 'watch', 'scouted', 'comp_group', 'lineup', 'tactics', 'real_game_line', 'real_prediction', 'contract', 'transfer', 'news', 'club_season_finance', 'shot_zone_stats', 'player_season_stats', 'season_result', 'playoff_series', 'game_pbp', 'game_shots', 'game_player_box', 'game_team_box', 'game', 'season', 'player_attributes', 'player', 'club', 'competition', 'universe', 'import_batch'];
 
 /**
  * v0.34: estadísticas de las tablas para que SQLite elija bien los índices. Sin ellas, sumar los minutos de un jugador

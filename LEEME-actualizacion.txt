@@ -1,4 +1,4 @@
-BASKETBALL MANAGER ADVANCED · 0.42.0
+BASKETBALL MANAGER ADVANCED · 0.43.0
 
 CÓMO APLICARLA
 1. Exporta tu partida desde la app (Club > Ajustes > Exportar partida) y guarda el archivo.
@@ -9,31 +9,45 @@ CÓMO APLICARLA
 Este zip lleva la carpeta docs entera, así que vale aunque te hayas saltado alguna versión.
 
 ARCHIVOS NUEVOS (fuera de docs)
-- tests/v042.test.ts
+- src/core/coaches.ts
+- src/core/fixes043.ts
+- src/core/flow.ts
+- src/core/memory.ts
+- src/core/recap.ts
+- src/core/rivalry.ts
+- src/core/waivers.ts
+- src/data/coaches043.ts
+- src/ui/coachctl.tsx
+- src/ui/coaches.tsx
+- src/ui/coachname.ts
+- src/ui/flowcourt.tsx
+- src/ui/recap.tsx
+- tests/v043.test.ts
 
 OPCIONAL: ARCHIVOS QUE YA NO SE USAN
 La app funciona igual si los dejas:
-- src/core/assist.ts
 
 En docs/assets puedes borrar todo lo que no salga en esta lista:
-- build-Ck_fI9Gl.js
+- build-BU40onA_.js
 - ibm-plex-sans-condensed-latin-700-normal-D8r4s4aS.woff2
 - ibm-plex-sans-latin-400-normal-CDDApCn2.woff2
 - ibm-plex-sans-latin-600-normal-CuJfVYMP.woff2
 - ibm-plex-sans-latin-700-normal-Bxkt5Cjx.woff2
 - ibm-plex-sans-latin-ext-400-normal-C5H60-Va.woff2
 - ibm-plex-sans-latin-ext-600-normal-DOrvGEcy.woff2
-- index-BWObQKo7.js
-- index-CWaQUJYC.css
-- lib-B9N8jMIz.js
-- lib-BDg2C_o3.js
-- lib-BtEafVT4.js
+- index-D-A82rMF.js
+- index-DqGCyML5.css
+- lib-Bd2peCIA.js
+- lib-C_v8A0Kk.js
+- lib-Csw15v5O.js
 - sqlite3-k2cTanUO.wasm
 - sqlite3-opfs-async-proxy-DeAec6oc.js
 - sqlite3-worker1-BnPkHvZV.js
 - workbox-window.prod.es5-Bd17z0YL.js
-- worker-DmMsVFOF.js
+- worker-CoFs9ltS.js
 
 NOTAS
 - Vale con tu partida actual.
-- El directo es el de la 0.39, con sus mismos botones.
+- Los fichajes y traspasos reales de la 2026-27 solo se aplican en partidas que siguen en esa temporada, y nunca a tu club.
+- Los entrenadores aparecen al abrir la partida. Los que el juego ha tenido que inventar lo dicen en su ficha.
+- Las pestañas han cambiado de sitio: Cedidos está al final de Plantilla, Quintetos en Rotación, y Para ti y Próximo año en el filtro Situación de Mercado.

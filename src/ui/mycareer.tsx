@@ -240,7 +240,7 @@ function GameRow({ g, nav }: { g: CareerView['games'][number]; nav: Nav }) {
       <span className="muted">{day(g.date)}</span>
       <span>{g.home ? 'vs' : 'en'} {g.rival}<small className={g.win ? 'good' : 'bad'}> {g.win ? 'G' : 'P'} {g.score}</small></span>
       <span>{g.line ? <><b>{g.pts}</b> pts · {g.reb} r · {g.ast} a <small className="muted">{g.min}′</small></> : <span className="muted">No jugaste</span>}</span>
-      {g.grade !== null ? <b className={`ovr ${g.grade >= 7.5 ? 'o4' : g.grade >= 6.3 ? 'o3' : g.grade >= 5.2 ? 'o2' : 'o1'}`}>{dec(g.grade)}</b> : <span />}
+      {g.grade !== null ? <b className={`ovr ${g.grade >= 8 ? 'o4' : g.grade >= 7 ? 'o3' : g.grade >= 5.8 ? 'o2' : 'o1'}`}>{dec(g.grade)}</b> : <span />}
     </li>
   );
 }
@@ -326,7 +326,7 @@ export function CareerHome({ v, adv, nav, reload }: { v: CareerView; adv: Career
         <h3>Temporada {seasonLabel(v.season)}</h3>
         {f ? <div className="kpis"><div><div className="kv">{f1(f.pts)}</div><div className="kk">PTS</div></div><div><div className="kv">{f1(f.reb)}</div><div className="kk">REB</div></div><div><div className="kv">{f1(f.ast)}</div><div className="kk">AST</div></div><div><div className="kv">{f1(f.min)}</div><div className="kk">MIN</div></div><div><div className="kv">{f1(f.stl)}</div><div className="kk">ROB</div></div><div><div className="kv">{f1(f.blk)}</div><div className="kk">TAP</div></div><div><div className="kv">{f.gp}</div><div className="kk">PJ</div></div><div><div className="kv">{f.grade === null ? '—' : f1(f.grade)}</div><div className="kk">NOTA</div></div></div> : <p className="muted">Todavía no has jugado.</p>}
         {v.games.length > 0 && <ul className="plain mygames">{v.games.map((g) => <GameRow key={g.id} g={g} nav={nav} />)}</ul>}
-        {v.junior.length > 0 && <ul className="plain mygames">{v.junior.map((g, i) => <li key={i}><span className="muted">{day(g.date)}</span><span>{g.rival}<small className={g.win ? 'good' : 'bad'}> {g.win ? 'G' : 'P'}</small></span><span><b>{g.pts}</b> pts · {g.reb} r · {g.ast} a <small className="muted">{g.min}′</small></span><b className={`ovr ${g.grade >= 7.5 ? 'o4' : g.grade >= 6.3 ? 'o3' : g.grade >= 5.2 ? 'o2' : 'o1'}`}>{dec(g.grade)}</b></li>)}</ul>}
+        {v.junior.length > 0 && <ul className="plain mygames">{v.junior.map((g, i) => <li key={i}><span className="muted">{day(g.date)}</span><span>{g.rival}<small className={g.win ? 'good' : 'bad'}> {g.win ? 'G' : 'P'}</small></span><span><b>{g.pts}</b> pts · {g.reb} r · {g.ast} a <small className="muted">{g.min}′</small></span><b className={`ovr ${g.grade >= 8 ? 'o4' : g.grade >= 7 ? 'o3' : g.grade >= 5.8 ? 'o2' : 'o1'}`}>{dec(g.grade)}</b></li>)}</ul>}
         {v.dnp >= 3 && <p className="small warn">Llevas {v.dnp} partidos seguidos sin jugar.</p>}
       </section>
       <section>

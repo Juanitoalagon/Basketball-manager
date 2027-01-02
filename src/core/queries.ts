@@ -1,4 +1,7 @@
 /** Consultas de lectura para las pantallas. Devuelven objetos simples listos para pintar. */
+import { winPct } from './finance';
+import { metBefore } from './memory';
+import { crowdOf, rivalryOf } from './rivalry';
 import { newsRows } from './newsview';
 import { knownTraits } from './personality';
 import { playerNational } from './nationals';
@@ -255,14 +258,14 @@ export function allPlayers(db: Db) {
   for (const comp of [4, 5, 6, 14]) for (const l of playerLines(db, u.game_season, comp, 'all')) if (!lines.has(l.id)) lines.set(l.id, l);
   const rows = db.rows<{ id: number; name: string; club_id: number | null; club: string | null; comp: number | null; country: string | null; pos1: string; pos2: string | null; birth_year: number; height_cm: number; nationality: string; potential_est: number; morale: number; injury_games: number; ovr: number; salary: number | null; until: number | null }>(
     `SELECT p.id, p.name, p.club_id, c.short AS club, c.competition_id AS comp, c.country, p.pos1, p.pos2, p.birth_year, p.height_cm, p.nationality, p.potential_est, p.morale, p.injury_games,
-       k.salary, k.until, k.clause, (w.player_id IS NOT NULL) AS watched, p.wants_out, p.listed, p.retired AS hs, p.draft_no, p.draft_year, a.*
-     FROM player p JOIN player_attributes a ON a.player_id = p.id AND a.season = ? LEFT JOIN club c ON c.id = p.club_id LEFT JOIN contract k ON k.player_id = p.id
+       k.salary, k.until, k.clause, (k.two_way IS NOT NULL) AS two, tw.short AS tws, (w.player_id IS NOT NULL) AS watched, p.wants_out, p.listed, p.retired AS hs, p.draft_no, p.draft_year, a.*
+     FROM player p JOIN player_attributes a ON a.player_id = p.id AND a.season = ? LEFT JOIN club c ON c.id = p.club_id LEFT JOIN contract k ON k.player_id = p.id LEFT JOIN club tw ON tw.id = k.two_way
      LEFT JOIN watch w ON w.player_id = p.id
      WHERE p.retired IN (0, 2) AND p.youth = 0`,
     [u.game_season],
   );
   return rows.map((r0) => {
-    const r = r0 as typeof r0 & Record<string, number> & { clause: number | null; watched: number; wants_out: number; listed: number; hs: number; draft_no: number | null; draft_year: number | null };
+    const r = r0 as typeof r0 & Record<string, number> & { clause: number | null; two: number; tws: string | null; watched: number; wants_out: number; listed: number; hs: number; draft_no: number | null; draft_year: number | null };
     const out = r.club_id !== null && (r.wants_out > 0 || r.listed > 0);
     const attrs = Object.fromEntries(ATTR_KEYS.map((k) => [k, Number(r[k])])) as Attrs;
     const econ = { ovr: r.ovr, age: u.game_season - r.birth_year, potential_est: r.potential_est, morale: r.morale };
@@ -278,6 +281,8 @@ export function allPlayers(db: Db) {
       out: (r.wants_out > 0 ? 1 : r.listed > 0 ? 2 : 0) as 0 | 1 | 2,
       // v0.31: reserva de instituto (no se puede fichar; solo se ve en la pestaña Instituto).
       hs: Number(r.hs) === 2,
+      // v0.43: contrato doble con un club de la NBA (juega en la G League).
+      two: r.two ? r.tws : null,
       // v0.38: puesto en el draft de la NBA (0 = no elegido; null = sin dato).
       draftNo: r.draft_no, draftYear: r.draft_year,
     };
@@ -344,6 +349,7 @@ export function home(db: Db) {
   const row = (id: number) => table.find((r) => r.club_id === id);
   const duel: { label: string; a: string; b: string; pct: number }[] = [];
   let rivalPos: { pos: number; w: number; l: number } | null = null;
+  const rv = next ? rivalryOf(db, next.home_id, next.away_id) : null;
   if (rival) {
     const n1 = (x: number, sign = false) => `${sign && x > 0 ? '+' : ''}${x.toFixed(1).replace('.', ',').replace('-', '−')}`;
     const a = row(clubId);
@@ -363,7 +369,7 @@ export function home(db: Db) {
     if (la && lb) duel.push({ label: 'Media de los 8 mejores', a: n1(la), b: n1(lb), pct: bar(50 + 3.5 * (la - lb)) });
   }
   return {
-    universe: u, club, position: pos, table, next, last, nextDay, result, euro, sponsorPending, duel, rivalPos,
+    universe: u, club, position: pos, table, next, last, nextDay, result, euro, sponsorPending, duel, rivalPos, rivalry: rv?.level ? rv : null,
     rival: rival ? db.rows<{ id: number; short: string; colors: string | null }>('SELECT id, short, colors FROM club WHERE id = ?', [rival])[0] ?? null : null,
     star: hotPlayer(db, clubId, u.game_season),
     round: leagueRoundPlayed(db, u.game_season),
@@ -387,10 +393,10 @@ function hotPlayer(db: Db, clubId: number, season: number) {
 export interface GameListRow {
   id: number; season: number; day: number; stage: string; competition_id: number; home_id: number; away_id: number;
   home: string; away: string; home_short: string; away_short: string; home_pts: number | null; away_pts: number | null;
-  ot: number; status: string; series_id: number | null; round: number | null; home_colors?: string | null; away_colors?: string | null;
+  ot: number; status: string; series_id: number | null; round: number | null; crowd?: number | null; home_colors?: string | null; away_colors?: string | null;
 }
 const GAME_LIST_SQL = `SELECT g.id, g.season, g.day, g.stage, g.competition_id, g.home_id, g.away_id, h.name AS home, a.name AS away,
-  h.short AS home_short, a.short AS away_short, h.colors AS home_colors, a.colors AS away_colors, g.home_pts, g.away_pts, g.ot, g.status, g.series_id, g.round, g.date AS gdate
+  h.short AS home_short, a.short AS away_short, h.colors AS home_colors, a.colors AS away_colors, g.home_pts, g.away_pts, g.ot, g.status, g.series_id, g.round, g.crowd, g.date AS gdate
   FROM game g JOIN club h ON h.id = g.home_id JOIN club a ON a.id = g.away_id`;
 
 export function clubSchedule(db: Db, clubId: number, season: number): (GameListRow & { date: string | null })[] {
@@ -880,7 +886,20 @@ export function preview(db: Db, gameId?: number) {
     if (plan?.pace && plan.pace !== base?.pace && plan.pace === 'lento') out.push('bajará el ritmo para jugar menos posesiones');
     return out;
   })();
-  return { game: g, compName: COMP_INFO[g.competition_id]?.name ?? '', userSide: g.home_id === u.user_club_id ? 0 : g.away_id === u.user_club_id ? 1 : null, home: team(g.home_id), away: team(g.away_id), h2h, rivalPlan };
+  // v0.43: el ambiente que se espera y lo que recuerda el entrenador rival del último cruce.
+  const c = crowdOf(db, u.game_season, g, winPct(db, g.home_id, u.game_season));
+  const crowd = { people: c.people, pct: c.pct, label: c.rivalry.label, why: c.rivalry.why, level: c.rivalry.level };
+  const memory = (() => {
+    const me = g.home_id === u.user_club_id ? g.home_id : g.away_id === u.user_club_id ? g.away_id : null;
+    const last = me ? metBefore(db, g.home_id, g.away_id, u.game_season, 1)[0] : undefined;
+    if (!me || !last) return null;
+    const mine = last.home_id === me ? last.home_pts : last.away_pts, his = last.home_id === me ? last.away_pts : last.home_pts;
+    const b = db.rows<{ name: string; pts: number; m3: number; a3: number }>('SELECT p.name, b.pts, b.fgm3 AS m3, b.fga3 AS a3 FROM game_player_box b JOIN player p ON p.id = b.player_id WHERE b.game_id = ? AND b.club_id = ? ORDER BY b.pts DESC', [last.id, me]);
+    const m3 = b.reduce((a, x) => a + x.m3, 0), a3 = b.reduce((a, x) => a + x.a3, 0);
+    const hurt = [m3 >= 11 && m3 / Math.max(1, a3) >= 0.37 ? `tus ${m3} triples` : null, b[0] && b[0].pts >= 17 ? `los ${b[0].pts} puntos de ${b[0].name}` : null].filter(Boolean).join(' y ');
+    return { mine, his, hurt: hurt || null };
+  })();
+  return { crowd, memory, game: g, compName: COMP_INFO[g.competition_id]?.name ?? '', userSide: g.home_id === u.user_club_id ? 0 : g.away_id === u.user_club_id ? 1 : null, home: team(g.home_id), away: team(g.away_id), h2h, rivalPlan };
 }
 
 /** Análisis ofensivo y defensivo de un jugador en una temporada (todas las competiciones). */

@@ -18,6 +18,9 @@ import { generateRoster } from './generate';
 import { CLUB_COLORS, COMP_INFO, CUPO_RULES, FOREIGN_CLUBS, type Cupo, cupoOf, makeName, pickNationality } from './names';
 import { Rng, mixSeed } from './rng';
 import { type Db, bumpRevision, getSetting, setSetting, transaction, cashReason } from './schema';
+import { coachWeek } from './coaches';
+import { transferHeat } from './rivalry';
+import { cutRound, perfIndex } from './waivers';
 import { COMP, getUniverse, insertPlayer, refreshAiTactics, freeNumber, roundRobin, scheduleKnockout, standings, type StandingRow } from './season';
 import { faWaitFactor, MIN_SALARY, rookieSalaryOf, addFreeAgents, addNews, askSalary, payroll, type MarketResult } from './market';
 import { aiMarketDay, windowState } from './transfers';
@@ -290,6 +293,11 @@ export function afterDay(db: Db, season: number, day: number, seed: number, stag
     const u = getUniverse(db)!;
     refreshAiTactics(db, season, u.user_club_id, new Rng(mixSeed(seed, day * 313)));
     if (u.user_club_id) assistantReport(db, u.user_club_id);
+    const perf = perfIndex(db, season), guilty = new Set<number>();
+    ev.push(...coachWeek(db, season, day, seed, perf, guilty));
+    // v0.43: cortes y salidas pactadas (después de los fichajes de la semana: los cortados están libres al menos hasta la siguiente).
+    if (day >= 10) ev.push(...cutRound(db, season, day, new Rng(mixSeed(seed, day * 719)), u.user_club_id, perf, guilty));
+    transferHeat(db);
   }
   // Paciencia nueva a mitad de temporada (tras la primera vuelta).
   if (day === cal.league[17]) db.exec('DELETE FROM negotiation WHERE season = ?', [season]);

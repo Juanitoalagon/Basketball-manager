@@ -8,6 +8,7 @@ import type { ImportReport, LoadProgress, LoadResult, Status } from '../db/proto
 import { type Nav, Loading, Tabs, setSticky, f0, notifyChange, seasonLabel, useChangeTick, useData, useSticky, Toast } from './kit';
 import { SubNav, TopBar, useAdvance, Fold } from './shell';
 import { ACCENTS, applyLook, clubAccent, lookGet, setLook } from './look';
+import { CoachScreen, CoachesView } from './coaches';
 import { GameScreen, GamesScreen, HomeScreen, LeagueScreen, PlayerScreen, SquadScreen } from './screens';
 import { PrecontractView } from './loans';
 import { SuggestionsView } from './advisor';
@@ -23,7 +24,7 @@ const fecha = (iso: string | number | null) => (iso ? new Date(iso).toLocaleStri
 const num = (n: number) => n.toLocaleString('es-ES');
 
 type TabKey = 'home' | 'squad' | 'market' | 'comp' | 'club';
-type View = { kind: 'player'; id: number } | { kind: 'game'; id: number } | { kind: 'club'; id: number } | { kind: 'live' };
+type View = { kind: 'player'; id: number } | { kind: 'game'; id: number } | { kind: 'club'; id: number } | { kind: 'coach'; id: number } | { kind: 'live' };
 
 /** Vuelve a una posición de la página cuando el contenido ya tiene altura suficiente (máx. 1,5 s). */
 function restoreScroll(y: number) {
@@ -138,11 +139,11 @@ function NavIcon({ k }: { k: TabKey | 'me' | 'path' | 'life' }) {
 
 /** v0.13: Mercado: buscar jugadores (y agentes libres) y fichar para la temporada siguiente. */
 function MarketScreen({ nav, myClub }: { nav: Nav; myClub: number }) {
-  const [v, setV] = useSticky<'reco' | 'buscar' | 'pre'>('market.view', 'buscar');
+  const [v, setV] = useSticky<'buscar' | 'entrenadores'>('market.view', 'buscar');
   return (
     <div>
-      <SubNav<'reco' | 'buscar' | 'pre'> value={v} onChange={setV} options={[['buscar', 'Jugadores', 'buscar'], ['reco', 'Para ti', 'reco'], ['pre', 'Próximo año', 'pre']]} />
-      {v === 'reco' ? <SuggestionsView clubId={myClub} nav={nav} /> : v === 'buscar' ? <PlayersScreen nav={nav} myClub={myClub} /> : <PrecontractView clubId={myClub} nav={nav} />}
+      <SubNav<typeof v> value={v} onChange={setV} options={[['buscar', 'Jugadores', 'buscar'], ['entrenadores', 'Entrenadores', 'entreno']]} />
+      {v === 'entrenadores' ? <CoachesView nav={nav} /> : <PlayersScreen nav={nav} myClub={myClub} />}
     </div>
   );
 }
@@ -165,7 +166,7 @@ function ClubScreen({ nav, myClub, data }: { nav: Nav; myClub: number; data: Rea
     <div>
       <SubNav<typeof v> value={v} onChange={setV} options={[['finanzas', 'Finanzas', 'finanzas'], ['cantera', 'Cantera', 'cantera'], ['historia', 'Historia', 'historia'], ['datos', 'Ajustes', 'datos']]} />
       <RestoreName clubId={myClub} />
-      {v === 'finanzas' ? <FinanceScreen clubId={myClub} nav={nav} /> : v === 'cantera' ? <YouthScreen clubId={myClub} nav={nav} /> : v === 'historia' ? <ClubHistory clubId={myClub} nav={nav} /> : data}
+      {v === 'finanzas' ? <FinanceScreen clubId={myClub} nav={nav} /> : v === 'cantera' ? <YouthScreen clubId={myClub} nav={nav} /> : v === 'historia' ? <ClubHistory clubId={myClub} nav={nav} mine /> : data}
     </div>
   );
 }
@@ -250,6 +251,7 @@ export function App() {
   };
   const nav: Nav = {
     player: (id) => push({ kind: 'player', id }),
+    coach: (id) => push({ kind: 'coach', id }),
     game: (id) => push({ kind: 'game', id }),
     club: (id) => push({ kind: 'club', id }),
     live: () => push({ kind: 'live' }),
@@ -299,6 +301,7 @@ export function App() {
         <main>
           {top?.kind === 'player' ? <PlayerScreen id={top.id} nav={nav} myClub={mine} viewer onChanged={() => void refresh()} /> :
            top?.kind === 'game' ? <GameScreen id={top.id} nav={nav} /> :
+           top?.kind === 'coach' ? <CoachScreen id={top.id} nav={nav} viewer /> :
            top?.kind === 'club' ? <SquadScreen clubId={top.id} nav={nav} isMine={false} onBack={nav.back} /> : null}
           <div key={`base${baseKey}`} style={top ? { display: 'none' } : undefined}>
             {tab === 'home' ? <CareerHome v={v} adv={cadv} nav={nav} reload={redo} /> :
@@ -326,6 +329,7 @@ export function App() {
         {top?.kind === 'live' ? <LiveScreen nav={nav} onDone={(gid) => { setStack((s) => [...s.slice(0, -1), { kind: 'game', id: gid }]); setLog(null); void refresh(); }} /> :
          top?.kind === 'player' ? <PlayerScreen id={top.id} nav={nav} myClub={myClubId} onChanged={() => void refresh()} /> :
          top?.kind === 'game' ? <GameScreen id={top.id} nav={nav} /> :
+         top?.kind === 'coach' ? <CoachScreen id={top.id} nav={nav} /> :
          top?.kind === 'club' ? <SquadScreen clubId={top.id} nav={nav} isMine={top.id === myClubId} onBack={nav.back} /> : null}
         <div key={`base${baseKey}`} style={top ? { display: 'none' } : undefined}>
          {tab === 'home' ? <HomeScreen nav={nav} adv={adv} log={log} day={day} /> :

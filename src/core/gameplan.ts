@@ -4,7 +4,8 @@
  * Lo usan los entrenadores rivales antes y durante el partido, tu ayudante si se lo pides («Según el rival») y la previa.
  * Ver FORMULAS.md, «El entrenador».
  */
-import { DEF_SYS, type DefFocus, type DefSystem, type Level, type OffSystem, TUNE, VS, fitBonus, defFits, type EnginePlayer, type Special, type DefLine, MARKS, MARK_USE, openCost } from './engine';
+import { type Memo, memoHot } from './memory';
+import { TRAP, escaper, isTrap, trapOdds, trapper, DEF_SYS, type DefFocus, type DefSystem, type Level, type OffSystem, TUNE, VS, fitBonus, defFits, type EnginePlayer, type Special, type DefLine, MARKS, MARK_USE, openCost } from './engine';
 import { actionFit, autoActions, ACT_PRIO } from './actions';
 import { type AtkShape, counterOf, shapeOf } from './counters';
 import type { ShotKind } from './court';
@@ -13,6 +14,27 @@ import type { Pos } from './attributes';
 type R = { three: number; mid: number; rim: number; post: number; handle: number; pass: number; usage: number; foulDraw: number; perD: number; intD: number; rimProt: number; help: number; steal: number; disc: number };
 /** Un jugador para el entrenador: sus medias de juego y cuánto cuenta (parte de los minutos). */
 export interface CoachMan { p: EnginePlayer; r: R; /** Peso por minutos (1 = todo el partido). */ m: number; /** Durante el partido: segundos, jugadas que ha acabado y tiros de cada tipo. */ seen?: { sec: number; uses: number; kn: number[] } }
+/**
+ * v0.43: suma a lo que se ve de un equipo lo que el entrenador recuerda de otros partidos contra él (memory.ts): quién se la
+ * juega y desde dónde, y cómo de fiable le pareció cada tirador. Sirve antes del partido y durante él.
+ */
+export function remember(men: CoachMan[], memo: Memo | null | undefined): CoachMan[] {
+  if (!memo) return men;
+  const t = Math.min(1, memo.trust);
+  return men.map((m) => {
+    const l = memo.by[m.p.id];
+    if (!l || l.sec < 60) return m;
+    const hot = memoHot(l), T = TUNE;
+    const w = [m.r.rim, m.r.post, m.r.mid].map((x, i) => T.kind[KINDS[i]!] * Math.exp(T.kindK * (x - 50)));
+    const tot = w[0]! + w[1]! + w[2]! || 1;
+    const k0 = m.seen?.kn ?? [0, 0, 0, 0];
+    return {
+      ...m,
+      r: { ...m.r, three: m.r.three + t * hot.three, rim: m.r.rim + t * hot.two, post: m.r.post + t * hot.two, mid: m.r.mid + 0.5 * t * hot.two },
+      seen: { sec: (m.seen?.sec ?? 0) + l.sec, uses: (m.seen?.uses ?? 0) + l.uses, kn: [0, 1, 2].map((i) => k0[i]! + (l.a2 * w[i]!) / tot).concat(k0[3]! + l.a3) },
+    };
+  });
+}
 export interface DefPlan { system: DefSystem; focus: DefFocus; pressure: Level; special: Special | null; /** v0.38: ritmo de la defensa. */ line?: DefLine }
 
 const KINDS: ShotKind[] = ['rim', 'paint', 'mid', 'three'];
@@ -36,6 +58,9 @@ export const LINE: Record<DefLine, { tov: number; sec: number; trans: number; dr
   atras: { tov: -0.09, sec: 1.07, trans: 0.55, drain: 0.93, foul: 0.96, make: { rim: -0.03, paint: -0.01, mid: 0.03, three: 0.02 } },
   media: { tov: 0, sec: 1, trans: 1, drain: 1, foul: 1, make: { rim: 0, paint: 0, mid: 0, three: 0 } },
   toda: { tov: 0.13, sec: 0.92, trans: 1.15, drain: 1.13, foul: 1.07, make: { rim: 0.11, paint: 0.06, mid: 0.02, three: 0.05 } },
+  // v0.43: lo que se gana y se pierde en la trampa va aparte (TRAP en engine.ts); aquí, lo que cuesta el resto de la jugada.
+  tmedia: { tov: 0, sec: 0.9, trans: 1.05, drain: 1.1, foul: 1.06, make: { rim: 0.03, paint: 0.02, mid: 0, three: 0.03 } },
+  ttoda: { tov: 0, sec: 0.88, trans: 1.1, drain: 1.17, foul: 1.08, make: { rim: 0.04, paint: 0.02, mid: 0, three: 0.03 } },
 };
 
 const clampN = (x: number, a: number, b: number) => Math.max(a, Math.min(b, x));
@@ -86,7 +111,7 @@ const MARK_REAL: Record<Special['mode'], number> = { negar: 0.4, dos: 0.4, tramp
  * Lo que la cuenta en papel no ve (pérdidas que acaban en contra, posesiones largas, ayudas, cansancio), en puntos por 100
  * posesiones: diferencia entre lo real y lo previsto, medida con 36 cruces de la ACB y 100 partidos por plan.
  */
-const SEEN: Record<string, number> = { zona23: -0.1, zona32: -0.6, zona131: -2.1, switch: 0.1, drop: -0.2, hedge: -0.2, blitz: -2.8, pintura: -0.4, perimetro: 0.3, menos: 1.6, mas: -1.9, atras: 0.5, toda: -0.7, negar: 0, dos: -0.4, trampa: -0.6, poste: -1.2, caja: 0, fisico: 0.2, flotar: 0 };
+const SEEN: Record<string, number> = { zona23: -0.1, zona32: -0.6, zona131: -2.1, switch: 0.1, drop: -0.2, hedge: -0.2, blitz: -2.8, pintura: -0.4, perimetro: 0.3, menos: 1.6, mas: -1.9, atras: 0.5, toda: -0.7, tmedia: 0, ttoda: 0, negar: 0, dos: -0.4, trampa: -0.6, poste: -1.2, caja: 0, fisico: 0.2, flotar: 0 };
 const NEUTRAL: DefPlan = { system: 'individual', focus: 'equilibrada', pressure: 'normal', special: null, line: 'media' };
 const zeroCache = new WeakMap<CoachMan[], { def: CoachMan[]; off: OffSystem | null; v: number }>();
 /** Puntos por 100 posesiones que se esperan de `atk` contra `def` con ese plan. Sirve para comparar planes. */
@@ -97,9 +122,28 @@ export function expectedPoints(atk: CoachMan[], def: CoachMan[], plan: DefPlan, 
   const bare = plan.special ? { ...plan, special: null } : plan;
   const free = paper(atk, def, bare, off);
   let v = p0 + PLAN_REAL * (free - p0) + (SEEN[plan.system] ?? 0) + (SEEN[plan.focus] ?? 0) + (SEEN[plan.pressure] ?? 0) + (SEEN[plan.line ?? 'media'] ?? 0);
+  v += trapDelta(atk, def, plan.line);
   if (plan.special) v += SEEN[plan.special.mode]! + MARK_REAL[plan.special.mode] * (paper(atk, def, plan, off) - free);
   return v;
 }
+/**
+ * v0.43: lo que cambia una trampa, en puntos por 100 posesiones del rival (contando los puntos fáciles que da cada robo): con
+ * los dos mejores para saltar y los que de verdad suben el balón.
+ */
+export function trapDelta(atk: CoachMan[], def: CoachMan[], line: DefLine | undefined): number {
+  if (!isTrap(line)) return 0;
+  const duo = [...def].filter((x) => x.m > 0.3).sort((a, b) => trapper(b.r, b.p.attrs) - trapper(a.r, a.p.attrs)).slice(0, 4);
+  const hands = [...atk].filter((x) => x.m > 0.3).sort((a, b) => b.r.handle - a.r.handle).slice(0, 4);
+  if (duo.length < 2 || hands.length < 2) return 0;
+  const w = (x: CoachMan) => x.m * Math.pow(x.r.handle / 50, 4);
+  const h = { handle: mean(hands, (x) => x.r.handle, w), pass: mean(hands, (x) => x.r.pass, w) };
+  const m = { handle: mean(hands, (x) => x.r.handle, (x) => x.m), pass: Math.max(...hands.map((x) => x.r.pass)) };
+  const o = trapOdds(line, mean(duo, (x) => trapper(x.r, x.p.attrs), (x) => x.m) - escaper(h, m));
+  const share = TRAP[line].p * (line === 'ttoda' ? 0.6 : 0.86);
+  return 100 * share * (-o.steal * TRAP_GAIN + (1 - o.steal) * o.out * TRAP_COST);
+}
+/** Puntos que vale cada pérdida en una trampa y que cuesta cada una superada (medido con partidos). */
+const TRAP_GAIN = 1.4, TRAP_COST = 0.19;
 const shareCache = new WeakMap<EnginePlayer, { pnr: number; post: number }>();
 function playShares(p: EnginePlayer): { pnr: number; post: number } {
   let v = shareCache.get(p);
@@ -258,7 +302,7 @@ export function bestDefense(atk: CoachMan[], def: CoachMan[], cur: DefPlan, off:
     const hand = [...atk].sort((a, b) => b.m * b.r.handle - a.m * a.r.handle).slice(0, 2);
     const loose = clampN((70 - mean(hand, (x) => x.r.handle)) / 6, -1.5, 1.5);
     let bl = plan, blv = Infinity;
-    for (const line of ['atras', 'media', 'toda'] as DefLine[]) { const p = { ...plan, line }; const v = val(p) + (line === 'toda' ? 0.8 - 0.8 * need - 0.7 * loose : line === 'atras' ? 0.6 + 0.6 * need : 0); if (v < blv) { blv = v; bl = p; } }
+    for (const line of ['atras', 'media', 'toda', 'tmedia', 'ttoda'] as DefLine[]) { const p = { ...plan, line }; const v = val(p) + (line === 'toda' ? 0.8 - 0.8 * need - 0.7 * loose : line === 'atras' ? 0.6 + 0.6 * need : line === 'ttoda' ? 2 - 1.1 * need : line === 'tmedia' ? 2.3 - 0.6 * need : 0); if (v < blv) { blv = v; bl = p; } }
     plan = bl;
   }
   team();
@@ -267,7 +311,7 @@ export function bestDefense(atk: CoachMan[], def: CoachMan[], cur: DefPlan, off:
 }
 
 const FOCUS_TXT: Record<DefFocus, string> = { equilibrada: '', pintura: 'cerrando la pintura', perimetro: 'saliendo a los tiradores' };
-const LINE_TXT: Record<DefLine, string> = { media: '', toda: 'presionando toda la pista', atras: 'replegando' };
+const LINE_TXT: Record<DefLine, string> = { media: '', toda: 'presionando toda la pista', atras: 'replegando', tmedia: 'con trampas a media pista', ttoda: 'con trampas a toda pista' };
 /** Un plan de defensa en palabras: «Cambios (switch), cerrando la pintura y 2x1 a Fulano». */
 export function planText(p: Pick<DefPlan, 'system' | 'focus' | 'special' | 'line'>, name: (id: number) => string): string {
   const x = [DEF_SYS[p.system].label, FOCUS_TXT[p.focus], LINE_TXT[p.line ?? 'media'], p.special ? `${MARKS[p.special.mode].to} ${name(p.special.id)}` : ''].filter(Boolean);

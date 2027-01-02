@@ -48,6 +48,10 @@ export const ST = {
   DOUBLE: 21,
   /** v0.37: el defensor a, que tenía que decidir, no ayuda y se queda con b. */
   STAY: 22,
+  /** v0.43: trampa: el defensor a salta con otro sobre b, que lleva el balón. */
+  TRAP: 23,
+  /** v0.43: a sale de la trampa de b y atacan en superioridad. */
+  SPLIT: 24,
 } as const;
 /**
  * v0.37: datos de la jugada que no son pasos (códigos de 40 en adelante): LOOK, lo que mete ese jugador con el tiro que tiene
@@ -93,6 +97,8 @@ const SAY: Record<number, (a: string, b: string) => string> = {
   [ST.HUNT]: (_a, b) => `buscan a ${b}`,
   [ST.DOUBLE]: (a, b) => `2x1 de ${a} a ${b}`,
   [ST.STAY]: (a, b) => `${a} no ayuda y se queda con ${b}`,
+  [ST.TRAP]: (a, b) => `trampa de ${a} a ${b}`,
+  [ST.SPLIT]: (a) => `${a} supera la trampa`,
 };
 /** La jugada en una línea, antes del tiro. Vacío si el partido es de una versión anterior. */
 export function stepsText(e: number[], name: (id: number) => string): string {

@@ -2,7 +2,9 @@
 
 Simulador y gestión de baloncesto para móvil. Todo se guarda en el dispositivo; no hay servidor.
 
-**Estado: versión 0.42.** El partido en directo, como en la 0.39: ▶ hasta la siguiente parada, «Clave», «Fin cuarto» y «Paradas». Al ceder a un jugador se ve qué competición europea juega cada club y si sigue vivo en ella, y se puede filtrar.
+**Estado: versión 0.43.** Entrenadores de verdad, rivalidades y menos pestañas. Novedades de la 0.43: cada club tiene su entrenador principal (reales en la ACB, la Primera FEB, la NBA y la mayoría de Europa), con cinco valores, mercado y una cantera de entrenadores; recuerdan los partidos anteriores y te esperan si repites el plan; derbis y rivalidades que nacen en la partida, con público en cada partido; trampas a media pista y a toda la pista; el partido con chapas, seguido y sin parones; una sola lista de jugadores con filtro de liga (G League, NCAA e instituto incluidos); contratos dobles y jóvenes que bajan a la G League; resumen de cada temporada para guardar como imagen; cortes y salidas pactadas durante la temporada en todas las ligas; más peso de la química; notas más altas; de 22 secciones a 15; y fichajes reales hasta el 2-1-2027.
+
+**Versión 0.42.** El partido en directo, como en la 0.39: ▶ hasta la siguiente parada, «Clave», «Fin cuarto» y «Paradas». Al ceder a un jugador se ve qué competición europea juega cada club y si sigue vivo en ella, y se puede filtrar.
 
 **Versión 0.41.** El partido vuelve a ir hasta lo importante, con el ayudante metido en él. Novedades de la 0.41: se quita el 3D; dos formas de verlo (hasta lo clave o poco a poco) que paran en los mismos avisos; el ayudante propone cambios de ataque y defensa con lo que está funcionando, o los hace él solo; informe del rival en la mitad de texto y sin repetir; pestaña «Contrato» en la ficha y los puestos, otra vez en el resumen; renovar por lo mismo o menos cabe siempre; «Continuar» va directo a tu siguiente partido; caras de cubos para los jugadores inventados; Shannon Evans, Weidemann, Brimah e Ismaila Diagne, e Izan Almansa como español en todas las partidas.
 

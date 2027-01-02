@@ -52,12 +52,12 @@ describe('v0.27', () => {
   });
   it('bajar el cuerpo técnico devuelve lo pagado', () => {
     db.exec('UPDATE club SET cash = 5000000 WHERE id = ?', [zar]);
-    const lvl = staffOf(db, zar).assistant;
+    const lvl = staffOf(db, zar).fitness;
     const c0 = db.rows<{ cash: number }>('SELECT cash FROM club WHERE id = ?', [zar])[0]!.cash;
-    expect(setStaff(db, zar, 'assistant', lvl + 1).ok).toBe(true);
+    expect(setStaff(db, zar, 'fitness', lvl + 1).ok).toBe(true);
     const c1 = db.rows<{ cash: number }>('SELECT cash FROM club WHERE id = ?', [zar])[0]!.cash;
     expect(c1).toBeLessThan(c0);
-    setStaff(db, zar, 'assistant', lvl);
+    setStaff(db, zar, 'fitness', lvl);
     const c2 = db.rows<{ cash: number }>('SELECT cash FROM club WHERE id = ?', [zar])[0]!.cash;
     expect(c2).toBe(c0);
     const log = db.rows<{ reason: string }>('SELECT reason FROM cash_log ORDER BY id DESC LIMIT 5');

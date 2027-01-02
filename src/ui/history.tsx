@@ -1,4 +1,5 @@
 /** Premios, récords, historia de los clubes e informe de jóvenes. */
+import { RecapPicker } from './recap';
 import { useState } from 'react';
 import type * as AW from '../core/awards';
 import { COMP_INFO } from '../core/names';
@@ -129,7 +130,21 @@ export function RecordsView({ nav }: { nav: Nav }) {
 }
 
 type Hist = ReturnType<typeof AW.clubHistory>;
-export function ClubHistory({ clubId, nav }: { clubId: number; nav: Nav }) {
+/** v0.43: con quién hay cuentas pendientes y cómo va el balance en la partida. */
+function Rivals({ clubId, nav }: { clubId: number; nav: Nav }) {
+  const { data } = useData<{ id: number; name: string; level: number; label: string; why: string | null; w: number; l: number }[]>('rivals', { clubId }, [clubId]);
+  if (!data?.length) return null;
+  return (
+    <section>
+      <h3>Rivales</h3>
+      <ul className="plain sumlist rc-list">
+        {data.map((r) => <li key={r.id} className="tap" onClick={() => nav.club(r.id)}><span>{r.name}<small className="muted">{r.label}{r.why ? ` · ${r.why}` : ''}</small></span><b><i className="heat" aria-label={`Rivalidad ${r.level} de 3`}>{'●'.repeat(r.level)}<u>{'●'.repeat(3 - r.level)}</u></i> {r.w + r.l ? `${r.w}-${r.l}` : ''}</b></li>)}
+      </ul>
+    </section>
+  );
+}
+
+export function ClubHistory({ clubId, nav, mine = false }: { clubId: number; nav: Nav; mine?: boolean }) {
   const { data, error } = useData<Hist>('clubHistory', { clubId }, [clubId]);
   if (!data) return <Loading error={error} />;
   const won = data.titles.filter((t) => t.kind === 'campeón');
@@ -142,6 +157,8 @@ export function ClubHistory({ clubId, nav }: { clubId: number; nav: Nav }) {
           <p className="muted small">Finalista: {data.titles.filter((t) => t.kind === 'finalista').map((t) => `${COMP_INFO[t.competition_id]?.short ?? ''} ${seasonLabel(t.season)}`).join(' · ')}</p>
         )}
       </section>
+      {mine && <RecapPicker nav={nav} />}
+      <Rivals clubId={clubId} nav={nav} />
       <ClubLegends clubId={clubId} nav={nav} part="records" />
       <section>
         <h3>Temporada a temporada</h3>

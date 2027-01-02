@@ -15,7 +15,7 @@ import { chemistryTraits, moraleDelta } from './personality';
 import { addSkill, ATTRS, ATTR_KEYS, type AttrKey, type Attrs, POSITIONS, type Pos, overall, overallAt } from './attributes';
 import { type ArchetypeKey, archetypeKeys } from './archetype';
 import { bestAttack } from './attackplan';
-import { bestDefense, rotationMen } from './gameplan';
+import { bestDefense, rotationMen, remember } from './gameplan';
 import { DEFAULT_TACTICS, DEF_SYS, OFF_SYS, type DefSystem, type EnginePlayer, type EngineTeam, type OffSystem, type Pace, type Tactics, defFits, isOffAuto, offFits, ratings } from './engine';
 import { type Db, bumpRevision, cashReason, getSetting, myId, setSetting, transaction } from './schema';
 import { COMP, getUniverse, standings } from './season';
@@ -191,13 +191,13 @@ export function systemFits(ps: EnginePlayer[]) {
   return { off, def };
 }
 /** La IA elige el sistema que mejor encaja con su plantilla (con un poco de personalidad del entrenador). */
-export function aiTactics(players: EnginePlayer[], rng: Rng): Tactics {
+export function aiTactics(players: EnginePlayer[], rng: Rng, taste?: { off: OffSystem | null; def: DefSystem | null }): Tactics {
   const f = systemFits(players);
   // v0.11: el encaje se mide respecto al nivel del propio equipo (los encajes crecen con la calidad: sin esto, los
   // equipos buenos elegían siempre sistemas extremos como el blitz o la transición).
   const top = players.slice(0, 8);
   const level = top.reduce((a, p) => a + overall(p.attrs, p.pos1, p.height_cm), 0) / Math.max(1, top.length);
-  const pick = <T extends string>(xs: { key: T; fit: number }[]) => xs.map((x) => ({ ...x, s: x.fit + rng.next() * 3 })).sort((a, b) => b.s - a.s)[0]!.key;
+  const pick = <T extends string>(xs: { key: T; fit: number }[]) => xs.map((x) => ({ ...x, s: x.fit + rng.next() * 3 + (x.key === taste?.off || x.key === taste?.def ? 1.5 : 0) })).sort((a, b) => b.s - a.s)[0]!.key;
   // Un sistema propio, solo si de verdad le va (3 puntos o más); correr siempre, algo más.
   const offense = pick(f.off.map((x) => (x.key === 'equilibrado' ? { ...x, fit: 3.5 } : x.key === 'transicion' ? { ...x, fit: x.fit - 2 } : x)));
   const system = pick(f.def.map((x) => (x.key === 'individual' ? { ...x, fit: x.fit + 1 } : x)));
@@ -215,20 +215,22 @@ export function aiTactics(players: EnginePlayer[], rng: Rng): Tactics {
  * media en sus 8 mejores), baja el ritmo para que haya menos posesiones; si es claramente peor, no.
  */
 export function aiGamePlan(self: EngineTeam, opp: EngineTeam): EngineTeam {
+  const memo = self.memo;
   if (!self.players.length || !opp.players.length) return self;
   const base = self.tactics ?? DEFAULT_TACTICS;
   const def = { ...DEFAULT_TACTICS.defense!, ...base.defense };
   const val = (p: EnginePlayer) => overall(p.attrs, p.pos1, p.height_cm);
   const men = (t: EngineTeam) => rotationMen(t.players, val, (p) => ratings(p.attrs, p.height_cm, 0, p.wingspan_cm));
-  const o = men(opp), m = men(self);
+  // v0.43: con lo que recuerda de otros partidos contra ellos.
+  const o = remember(men(opp), memo), m = men(self);
   const cur = { system: def.system ?? 'individual', focus: def.focus, pressure: def.pressure, special: def.special ?? null };
-  const { plan } = bestDefense(o, m, cur, isOffAuto(opp.tactics) || !opp.lineup ? null : opp.tactics?.offense ?? null, { base: cur.system, loyal: self.lineup ? 0.4 : 1.5, keepPressure: true });
+  const { plan } = bestDefense(o, m, cur, isOffAuto(opp.tactics) || !opp.lineup ? null : opp.tactics?.offense ?? null, { base: cur.system, loyal: self.lineup ? 0.4 : memo?.series ? 1.1 : 1.5, keepPressure: true });
   const top = (xs: typeof o) => { const v = xs.slice(0, 8).map((x) => val(x.p)); return v.reduce((a, b) => a + b, 0) / v.length; };
   const pace = !self.lineup && top(o) - top(m) >= 5 ? 'lento' : base.pace;
   const tactics: Tactics = { ...base, pace, defense: !self.lineup || base.defAuto ? { ...def, ...plan } : def };
   // v0.38: y por dónde atacar. El rival, si ve claro por dónde; tu segundo, el plan entero si se lo dejas.
   if (!self.lineup || base.atkAuto) {
-    const idea = bestAttack({ mine: m, theirs: o });
+    const idea = bestAttack({ mine: m, theirs: men(opp), ...(memo?.lean ? { today: memo.lean } : {}) });
     if (idea && self.lineup) Object.assign(tactics, idea.set);
     else if (idea && idea.way && idea.parts.way >= 0.9) Object.assign(tactics, { spacing: idea.set.spacing, shot: idea.set.shot, ...(idea.way === 'dentro' && !idea.who.length ? { focus: idea.set.focus } : {}) });
   }

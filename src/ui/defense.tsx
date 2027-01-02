@@ -29,13 +29,19 @@ export function useDefTable(gameId: number | undefined, def: Defense): DefTable 
   const { data } = useData<DefTable | null>('defTable', { gameId: gameId ?? 0, plan: { ...p, special: null } }, [gameId, p.system, p.focus, p.pressure, p.line]);
   return data;
 }
-export const LINE_OPTS: [DefLine, string][] = [['atras', LINES.atras.label], ['media', LINES.media.label], ['toda', LINES.toda.label]];
+type Tempo = 'atras' | 'media' | 'toda';
+type Trap = 'no' | 'tmedia' | 'ttoda';
+const TEMPO_OPTS: [Tempo, string][] = [['atras', LINES.atras.label], ['media', LINES.media.label], ['toda', LINES.toda.label]];
+/** v0.43: la trampa dice también desde dónde se defiende: a media pista o a toda. */
+const TRAP_OPTS: [Trap, string][] = [['no', 'No'], ['tmedia', 'Media pista'], ['ttoda', 'Toda la pista']];
+const tempoOf = (l: DefLine): Tempo => (l === 'tmedia' ? 'media' : l === 'ttoda' ? 'toda' : l);
 
 export function DefensePanel({ def, auto, onAuto, onChange, table, fits, disabled, autoText, shown, children }: {
   def: Defense; auto: boolean; onAuto: () => void; onChange: (x: Partial<Defense>) => void; table: DefTable | null; fits?: { key: DefSystem; fit: number }[]; disabled?: boolean; autoText: string;
   /** Lo que hay ahora en la pista si la lleva el ayudante. */ shown?: Partial<DefPlan> | null; children?: ReactNode;
 }) {
   const line = (shown?.line ?? def.line ?? 'media') as DefLine;
+  const trap: Trap = line === 'tmedia' || line === 'ttoda' ? line : 'no';
   const focus = (shown?.focus ?? def.focus) as DefFocus;
   const pressure = (shown?.pressure ?? def.pressure) as Level;
   return (
@@ -43,7 +49,8 @@ export function DefensePanel({ def, auto, onAuto, onChange, table, fits, disable
       <h3>Sistema y ritmo</h3>
       <button className={`autoatk ${auto ? 'on' : ''}`} aria-pressed={auto} disabled={disabled} onClick={onAuto}>Según el rival<small>{autoText}</small></button>
       <SystemPicker<DefSystem> value={(auto ? '' : def.system ?? 'individual') as DefSystem} onChange={(v) => onChange({ system: v })} table={DEF_SYS} fits={fits} delta={auto ? undefined : table?.system} />
-      <Seg3<DefLine> label="Ritmo" value={line} options={LINE_OPTS} delta={auto ? undefined : table?.line} disabled={disabled} onPick={(v) => onChange({ line: v })} />
+      <Seg3<Tempo> label="Ritmo" value={tempoOf(line)} options={TEMPO_OPTS} delta={auto || trap !== 'no' ? undefined : table?.line} disabled={disabled} onPick={(v) => onChange({ line: v })} />
+      <Seg3<Trap> label="Trampas" value={trap} options={TRAP_OPTS} delta={auto || !table ? undefined : { no: table.line[tempoOf(line)], tmedia: table.line.tmedia, ttoda: table.line.ttoda }} disabled={disabled} onPick={(v) => onChange({ line: v === 'no' ? tempoOf(line) : v })} />
       <Seg3<Level> label="Intensidad" value={pressure} options={PRESSURE} delta={auto ? undefined : table?.pressure} disabled={disabled} onPick={(v) => onChange({ pressure: v })} />
       <Seg3<DefFocus> label="Prioridad" value={focus} options={FOCUS} delta={auto ? undefined : table?.focus} disabled={disabled} onPick={(v) => onChange({ focus: v })} />
       <p className="muted small">{LINES[line].hint}.</p>

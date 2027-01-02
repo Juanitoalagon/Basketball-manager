@@ -22,7 +22,7 @@ import { GLEAGUE, NBA, NCAA, gleagueAffiliates } from './leagues';
 import { dateOfDay } from './calendar';
 import { windowState } from './transfers';
 import { cupoAllowsIn } from './world';
-import { gameGrade, type GradeLine } from './grade';
+import { fromBase, gameGrade, type GradeLine, toBase } from './grade';
 import { Rng, mixSeed } from './rng';
 import { cupoOf } from './names';
 import type { MatchReport, MatchState } from './mymatch';
@@ -304,8 +304,9 @@ export function juniorLine(rng: Rng, p: { attrs: Attrs; ovr: number; pos1: Pos; 
   const stl = Math.max(0, Math.round(k * (1.2 + (a.stl - p.ovr) * 0.03 + g() * 1.3)));
   const blk = Math.max(0, Math.round(k * (Math.max(0, (p.height_cm - 190) * 0.05) + (a.blk - p.ovr) * 0.02 + g() * 1)));
   const val = pts * 0.8 + reb + 1.2 * ast + 1.5 * stl + 1.3 * blk;
-  const grade = Math.round(cl(6 + (val - k * 19) / 6.5 + g() * 0.5, 2, 10) * 10) / 10;
-  return { win: rng.chance(cl(0.5 + d * 0.012 + (grade - 6) * 0.09, 0.08, 0.95)), min, pts, reb, ast, stl, blk, grade };
+  const base = cl(6 + (val - k * 19) / 6.5 + g() * 0.5, 2, 10);
+  const grade = Math.round(cl(fromBase(base), 2, 10) * 10) / 10;
+  return { win: rng.chance(cl(0.5 + d * 0.012 + (base - 6) * 0.09, 0.08, 0.95)), min, pts, reb, ast, stl, blk, grade };
 }
 
 function patchJunior(l: Omit<JuniorGame, 'date' | 'rival'>, d: Partial<Record<string, number>>, win: boolean): void {
@@ -313,7 +314,7 @@ function patchJunior(l: Omit<JuniorGame, 'date' | 'rival'>, d: Partial<Record<st
   l.pts = Math.max(0, l.pts + (d.pts ?? 0)); l.reb = Math.max(0, l.reb + (d.orb ?? 0) + (d.drb ?? 0)); l.ast = Math.max(0, l.ast + (d.ast ?? 0));
   l.stl = Math.max(0, l.stl + (d.stl ?? 0)); l.blk = Math.max(0, l.blk + (d.blk ?? 0)); l.win = win;
   const g1 = l.pts * 0.8 + l.reb + 1.2 * l.ast + 1.5 * l.stl + 1.3 * l.blk - 1.2 * (d.tov ?? 0);
-  l.grade = Math.round(cl(l.grade + (g1 - g0) / 6.5, 2, 10) * 10) / 10;
+  l.grade = Math.round(cl(fromBase(toBase(l.grade) + (g1 - g0) / 6.5), 2, 10) * 10) / 10;
 }
 /** Apunta algo en el diario (para mymatch.ts). */
 export const note = (db: Db, st: MyState, k: LogRow['k'], t: string): void => { say(db, st, k, t); };
@@ -405,8 +406,9 @@ export function careerTick(db: Db, st: MyState): TickOut {
   if (moved) { say(db, st, 'contrato', moved); st.story = { title: 'Cambio de equipo', lines: [moved] }; out.stop = 'aviso'; }
   const p0 = myRow(db, st.pid);
   const rng = new Rng(mixSeed(u.seed, season * 10_007 + u.game_day * 31 + st.pid));
-  const grade = (gr: number | null, win: boolean, pts: number, prestige: number) => {
-    if (gr === null) return;
+  const grade = (nota: number | null, win: boolean, pts: number, prestige: number) => {
+    if (nota === null) return;
+    const gr = toBase(nota); // v0.43: la confianza y la fama siguen midiéndose con la base (6 = partido normal)
     st.trust = cl(st.trust + (gr - 5.8) * 1.1 - (st.trust - 50) * 0.02);
     st.fame = cl(st.fame + prestige * (Math.max(0, gr - 6.2) * 0.35 + pts * 0.008) - st.fame * 0.007);
     st.form = st.form * 0.7 + (gr - 6) * 0.3 * 2.2;
@@ -430,7 +432,7 @@ export function careerTick(db: Db, st: MyState): TickOut {
       }
       st.dnp = 0;
       grade(g.grade, g.win, g.pts, PRESTIGE[comp] ?? 0.7);
-      if (g.pts >= 30 || (g.pts >= 10 && g.reb >= 10 && g.ast >= 10) || (g.grade ?? 0) >= 9) say(db, st, 'partido', `${(g.grade ?? 0) >= 7 ? 'Partidazo' : 'Partido'} contra ${g.rival}: ${g.pts} puntos, ${g.reb} rebotes y ${g.ast} asistencias (nota ${String(g.grade).replace('.', ',')}).`);
+      if (g.pts >= 30 || (g.pts >= 10 && g.reb >= 10 && g.ast >= 10) || (g.grade ?? 0) >= 9.5) say(db, st, 'partido', `${(g.grade ?? 0) >= 7.8 ? 'Partidazo' : 'Partido'} contra ${g.rival}: ${g.pts} puntos, ${g.reb} rebotes y ${g.ast} asistencias (nota ${String(g.grade).replace('.', ',')}).`);
       for (const [key, ok, text] of [
         ['debut' + comp, true, `Debutas en ${compName(db, comp)}: ${g.pts} puntos en ${g.min} minutos.`],
         ['p20', g.pts >= 20, `Primer partido de 20 puntos o más (${g.pts}).`], ['p30', g.pts >= 30, `Primer partido de 30 puntos o más (${g.pts}).`], ['p40', g.pts >= 40, `¡40 puntos! (${g.pts}) contra ${g.rival}.`],
@@ -578,12 +580,12 @@ function setGoals(db: Db, st: MyState) {
   st.xpSeason = 0;
   const p = myRow(db, st.pid);
   const mk = (key: string, label: string, target: number, unit: string, xp: number, money: number): Goal => ({ key, label, target, unit, xp, money, done: false });
-  if (isJunior(st)) { st.goals = [mk('pts', 'Puntos por partido', p.ovr >= 54 ? 20 : 15, 'pts', 5, 0), mk('ovr', 'Llegar a media', p.ovr + 4, '', 5, 0), mk('nota', 'Nota media', 6.8, '', 5, 0)]; return; }
+  if (isJunior(st)) { st.goals = [mk('pts', 'Puntos por partido', p.ovr >= 54 ? 20 : 15, 'pts', 5, 0), mk('ovr', 'Llegar a media', p.ovr + 4, '', 5, 0), mk('nota', 'Nota media', 7.5, '', 5, 0)]; return; }
   const t = allTeams(db, st.pid, s).find((x) => x.id === st.place.club);
   const r = t ? roleIn(t, p.ovr, p.pos1) : { minutes: 15 };
   const bonus = round(st.place.salary * 0.03, 1_000);
   const pm = Math.min(34, Math.max(8, Math.round((r.minutes + 2) / 2) * 2));
-  st.goals = [mk('min', 'Minutos por partido', pm, 'min', 5, bonus), mk('pts', 'Puntos por partido', Math.max(4, Math.round(pm * 0.42 + Math.max(0, p.ovr - (t?.top8 ?? 70)) * 0.4)), 'pts', 5, bonus), mk('nota', 'Nota media', 6.3, '', 5, bonus)];
+  st.goals = [mk('min', 'Minutos por partido', pm, 'min', 5, bonus), mk('pts', 'Puntos por partido', Math.max(4, Math.round(pm * 0.42 + Math.max(0, p.ovr - (t?.top8 ?? 70)) * 0.4)), 'pts', 5, bonus), mk('nota', 'Nota media', 7, '', 5, bonus)];
 }
 export function seasonForm(db: Db, st: MyState): { gp: number; min: number; pts: number; reb: number; ast: number; stl: number; blk: number; grade: number | null } | null {
   const s = uni(db).game_season;
@@ -647,7 +649,7 @@ function endOfSeason(db: Db, st: MyState) {
   // Lo que ha pasado en la pista mueve su techo: una gran temporada jugando mucho lo sube.
   const p = myRow(db, st.pid);
   if (f && f.grade !== null && f.gp >= 15 && p.age <= 27) {
-    const up = f.grade >= 7.4 && f.min >= 18 ? 2 : f.grade >= 6.9 && f.min >= 18 ? 1 : 0;
+    const up = f.grade >= 8.2 && f.min >= 18 ? 2 : f.grade >= 7.6 && f.min >= 18 ? 1 : 0;
     if (up && p.potential < 98) { db.exec('UPDATE player SET potential = MIN(98, potential + ?), potential_est = MIN(98, potential_est + ?) WHERE id = ?', [up, up, st.pid]); lines.push(`Los ojeadores te ven más techo: potencial +${up}.`); }
   }
   st.event = null;
@@ -686,7 +688,7 @@ export function makeOffers(db: Db, st: MyState, opt: { now?: boolean; seed?: num
   const teams = allTeams(db, st.pid, u.game_season).filter((t) => t.id !== st.place.club);
   const cur = st.place.club ? clubRow(db, st.place.club) : null;
   const f = seasonForm(db, st);
-  const proven = f?.grade ? cl((f.grade - 6) * 2.5, -3, 4) * Math.min(1, (f.gp ?? 0) / 20) : 0;
+  const proven = f?.grade ? cl((toBase(f.grade) - 6) * 2.5, -3, 4) * Math.min(1, (f.gp ?? 0) / 20) : 0;
   const o = p.ovr + (opt.now ? 0 : age <= 22 ? 2 : 0);
   const value = o + (age <= 23 ? 0.3 * Math.max(0, p.potential_est - o) : 0) + proven + st.fame * 0.03;
   const nbaOk = age >= 19 && (!!st.pick || cur?.comp === NBA || cur?.comp === GLEAGUE || age >= 22);

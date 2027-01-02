@@ -48,17 +48,17 @@ describe('v0.13: minutos', () => {
     const roles: Record<number, Role> = { [star]: 'estrella', [out]: 'fuera' };
     setLineup(db, ME, [null, null, null, null, null], roles);
     let ms = 0, mo = 0;
-    for (let g = 0; g < 12; g++) {
+    for (let g = 0; g < 40; g++) {
       const r = simulateGame(loadTeam(db, ME, 2026, 1), loadTeam(db, 7, 2026, 1), 700 + g);
       ms += (r.box.get(star)?.[F.sec] ?? 0) / 60;
       mo += (r.box.get(out)?.[F.sec] ?? 0) / 60;
     }
     setLineup(db, ME, [null, null, null, null, null], {});
     let base = 0;
-    for (let g = 0; g < 12; g++) base += (simulateGame(loadTeam(db, ME, 2026, 1), loadTeam(db, 7, 2026, 1), 700 + g).box.get(star)?.[F.sec] ?? 0) / 60;
-    expect(ms / 12).toBeGreaterThan(23);
-    expect(ms / 12).toBeGreaterThan(base / 12 + 3); // el fondo físico también manda
-    expect(mo / 12).toBeLessThan(2);
+    for (let g = 0; g < 40; g++) base += (simulateGame(loadTeam(db, ME, 2026, 1), loadTeam(db, 7, 2026, 1), 700 + g).box.get(star)?.[F.sec] ?? 0) / 60;
+    expect(ms / 40).toBeGreaterThan(23);
+    expect(ms / 40).toBeGreaterThan(base / 40 + 3); // el fondo físico también manda
+    expect(mo / 40).toBeLessThan(2);
     setLineup(db, ME, [null, null, null, null, null], {});
   });
 });

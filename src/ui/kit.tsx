@@ -240,6 +240,8 @@ export type Nav = {
   player: (id: number) => void;
   game: (id: number) => void;
   club: (id: number) => void;
+  /** v0.43: la ficha de un entrenador. */
+  coach?: (id: number) => void;
   live: () => void;
   back: () => void;
   /** v0.20: ir a una pestaña de abajo (y, si se da, a una vista suya). */
@@ -292,7 +294,7 @@ type GradeV = { total: number; off: number; def: number; team: number } | null |
 export const gradeTitle = (g: GradeV) => (g ? `Ataque ${f1(g.off)} · defensa ${f1(g.def)} · con él en pista ${f1(g.team)}` : 'Sin nota: menos de 5 minutos');
 export function GradeTag({ g }: { g: GradeV }) {
   if (!g) return <span className="muted" title={gradeTitle(g)}>—</span>;
-  const c = g.total >= 7.5 ? 'o4' : g.total >= 6.5 ? 'o3' : g.total >= 5.5 ? 'o2' : g.total >= 4.5 ? 'o1' : 'low';
+  const c = g.total >= 8 ? 'o4' : g.total >= 7.1 ? 'o3' : g.total >= 6.1 ? 'o2' : g.total >= 5.2 ? 'o1' : 'low';
   return <b className={`ovr grade ${c}`} title={gradeTitle(g)}>{f1(g.total)}</b>;
 }
-export const GRADE_HELP = 'NOTA (1-10): junta ataque, defensa y cómo va el equipo con él en pista, según sus minutos y su puesto. 6 es un partido normal; 7,5 o más, muy bueno; menos de 4,5, malo. Hace falta jugar 5 minutos.';
+export const GRADE_HELP = 'NOTA (1-10): junta ataque, defensa y cómo va el equipo con él en pista, según sus minutos y su puesto. 6,6 es un partido normal; 8 o más, muy bueno; menos de 5,2, malo. Hace falta jugar 5 minutos.';

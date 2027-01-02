@@ -1,4 +1,5 @@
 /** Bandeja de entrada y estado del club (directiva, química) en la portada. */
+import { chemPoints } from '../core/engine';
 import { useState } from 'react';
 import type * as Q from '../core/queries';
 import { call } from '../db/client';
@@ -8,7 +9,7 @@ import { fmtDate } from './screens';
 type Inbox = ReturnType<typeof Q.inbox> & { agents?: boolean };
 /** v0.33: categoría escrita (y su color) en vez de un icono. */
 const CAT: Record<string, [string, string]> = {
-  oferta: ['Oferta', 'info'], lesion: ['Médico', 'bad'], alta: ['Médico', 'good'], moral: ['Vestuario', 'warn'], directiva: ['Directiva', 'info'], ayudante: ['Ayudante', ''], contrato: ['Contrato', 'info'],
+  oferta: ['Oferta', 'info'], lesion: ['Médico', 'bad'], alta: ['Médico', 'good'], moral: ['Vestuario', 'warn'], directiva: ['Directiva', 'info'], ayudante: ['Entrenador', ''], contrato: ['Contrato', 'info'],
   cesion: ['Cesión', ''], premio: ['Premio', 'good'], fichaje: ['Fichaje', 'info'], venta: ['Venta', 'info'], cantera: ['Cantera', ''], cambio: ['Cambio', ''], peticion: ['Petición', 'warn'], agente: ['Agente', 'info'], forma: ['Forma', 'warn'], finanzas: ['Finanzas', 'info'], club: ['Club', ''], competicion: ['Competición', ''], retirada: ['Retirada', ''], renovacion: ['Renovación', 'info'], rescision: ['Rescisión', ''], temporal: ['Fichaje', 'info'], prensa: ['Prensa', ''], cronica: ['Crónica', ''],
   // v0.37: lo que antes iba todo como «Club».
   seleccion: ['Selecciones', 'info'], entrenamiento: ['Entreno', 'good'], pasaporte: ['Pasaporte', ''], aficion: ['Afición', 'warn'],
@@ -46,7 +47,7 @@ export function InboxPanel({ clubId, nav }: { clubId: number; nav: Nav }) {
           {data.unread > 0 && <button className="sec" onClick={async () => { await call('markRead', { clubId }); reload(); }}>Marcar todo como leído</button>}
         </div>
       )}
-      {data.rows.length === 0 && <p className="muted">Aquí llegarán las ofertas, los informes del ayudante, la directiva, las lesiones y los contratos.</p>}
+      {data.rows.length === 0 && <p className="muted">Aquí llegarán las ofertas, los informes de tu entrenador, la directiva, las lesiones y los contratos.</p>}
       <ul className="plain">
         {rows.map((r) => (
           <li key={r.id} className={`msg ${r.read ? '' : 'unread'} ${r.action || r.player_id || r.full ? 'tap' : ''}`} onClick={() => void open(r)}>
@@ -64,6 +65,8 @@ export function InboxPanel({ clubId, nav }: { clubId: number; nav: Nav }) {
   );
 }
 
+/** v0.43: lo que da la química, en puntos por partido. */
+export const ptsOf = (c: number): string => { const x = chemPoints(c); return Math.abs(x) < 0.05 ? 'ni suma ni resta' : `${x > 0 ? '+' : '−'}${Math.abs(x).toFixed(1).replace('.', ',')} puntos por partido`; };
 type Board = { confidence: number; chemistry: number; cash: number; budget: number; payroll: number; objective: { target: string; result: string | null } | null; last: { target: string; result: string | null } | null };
 export function BoardCard({ clubId }: { clubId: number }) {
   const tick = useChangeTick();
@@ -75,9 +78,9 @@ export function BoardCard({ clubId }: { clubId: number }) {
       <div><small>Objetivo de la directiva</small><b>{data.objective?.target ?? '—'}</b>{data.objective?.result && <span className={data.objective.result === 'fallado' ? 'bad' : 'good'}> · {data.objective.result}</span>}</div>
       <div className="two">
         <div><small>Confianza de la directiva</small>{meter(data.confidence)}<span className="small">{Math.round(data.confidence)}</span></div>
-        <div><small>Química del equipo</small>{meter(data.chemistry)}<span className="small">{Math.round(data.chemistry)}</span></div>
+        <div><small>Química del equipo</small>{meter(data.chemistry)}<span className="small">{Math.round(data.chemistry)} · {ptsOf(data.chemistry)}</span></div>
       </div>
-      <p className="muted small">Cumplir el objetivo sube el presupuesto de la próxima temporada (+5 %, o +12 % si lo superas); fallarlo lo recorta un 8 %. Nunca te despiden.</p>
+      <p className="muted small">Cumplir el objetivo sube el presupuesto de la próxima temporada (+5 %, o +12 % si lo superas); fallarlo lo recorta un 8 %. Nunca te despiden. La química sube si mantienes el bloque, con la moral alta y según avanza la temporada.</p>
     </section>
   );
 }

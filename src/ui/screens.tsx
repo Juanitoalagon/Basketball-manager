@@ -7,6 +7,7 @@ import { CareerView, type CareerRow } from './career';
 import { UnitsView } from './units';
 import { DraftView } from './draft';
 import { HallOfFame } from './legacy';
+import { RecapCard } from './recap';
 import { SeasonSummary } from './summary';
 import { PO_SIZE } from '../core/names';
 import { type Extra, HistCard, ImpactCard, ProfileBlocks, ProfileStrip, WhyCard } from './profile';
@@ -14,7 +15,7 @@ import { RequestPanel } from './inbox';
 import type { Projection } from '../core/projection';
 import { ATTRS, GROUP_LABEL, POS_LABEL, type AttrGroup, type Pos } from '../core/attributes';
 import { ZONES } from '../core/court';
-import { ADJ, EV, planOf } from '../core/engine';
+import { chemPoints, ADJ, EV, planOf } from '../core/engine';
 import { type DefPlan, planText } from '../core/gameplan';
 import { stepsText } from '../core/plays';
 import { PlayReport } from './playreport';
@@ -93,7 +94,7 @@ export function HomeScreen({ nav, adv, log, day }: { nav: Nav; adv: Advance; log
   const { data, error } = useData<HomeData>('home', null, [adv.stamp, day]);
   const { busy, progress, err, go, newSeason } = adv;
   const [showPrev, setShowPrev] = useSticky('home.preview', false);
-  const [panel, setPanel] = useSticky<HomeTab>('home.panel', 'avisos');
+  const [panel, setPanel] = useSticky<HomeTab>('home.panel', 'hoy');
   const evEnts = useEntities(log?.flatMap((r) => r.events.map(plain)) ?? []);
 
   if (!data || !data.club) return <Loading error={error} />;
@@ -102,15 +103,12 @@ export function HomeScreen({ nav, adv, log, day }: { nav: Nav; adv: Advance; log
   const userGames = log?.filter((r) => r.userGame).map((r) => r.userGame!) ?? [];
   const events = log?.flatMap((r) => r.events.map(plain)) ?? [];
   const playing = u.phase === 'regular' || u.phase === 'playoffs';
-  const top = data.table.slice(0, 8);
-  const meIdx = data.table.findIndex((r) => r.club_id === data.club!.id);
-  const mini = meIdx >= 8 ? [...top, data.table[meIdx]!] : top;
 
   return (
     <div>
       {err && <p className="error">{err}</p>}
       {u.phase === 'fin' && <EuroChoiceCard clubId={data.club.id} />}
-      {u.phase === 'fin' && <SeasonSummary nav={nav} />}
+      {u.phase === 'fin' && <><RecapCard nav={nav} /><Fold title="Cuentas, premios y contratos" hint="Lo que queda por cerrar"><SeasonSummary nav={nav} /></Fold></>}
       {u.phase === 'regular' && u.game_day === 0 && <NewSeasonDraft nav={nav} season={u.game_season} />}
       <PendingPanel clubId={data.club.id} nav={nav} />
       <InvestorCard clubId={data.club.id} />
@@ -133,6 +131,7 @@ export function HomeScreen({ nav, adv, log, day }: { nav: Nav; adv: Advance; log
                   </React.Fragment>
                 ))}
               </div>
+              {data.rivalry && <b className="ps-riv">{data.rivalry.label}</b>}
               <div className="ps-foot"><span>{atHome ? `Recibes a ${g.away}` : `Visitas a ${g.home}`}</span><button className="link" onClick={() => setShowPrev(!showPrev)}>{showPrev ? 'Ocultar previa' : 'Ver previa ›'}</button></div>
             </>
           );
@@ -159,7 +158,7 @@ export function HomeScreen({ nav, adv, log, day }: { nav: Nav; adv: Advance; log
           </div>
         )}
         {u.phase === 'fin' && (
-          <p className="muted small">Antes de empezar, renueva en Equipo › Finanzas a quien quieras conservar: los contratos que terminan quedan libres. Puedes fichar agentes libres en Jugadores.</p>
+          <p className="muted small">Antes de empezar, renueva en Club › Finanzas › Contratos a quien quieras conservar.</p>
         )}
         {busy && (
           <div className="row">
@@ -174,7 +173,7 @@ export function HomeScreen({ nav, adv, log, day }: { nav: Nav; adv: Advance; log
         {data.result.length > 0 && <SeasonResults rows={data.result} />}
       </section>
 
-      <HomeKpis clubId={data.club.id} pos={me ? `${data.position}.º` : '—'} rec={me ? `${me.w}-${me.l}` : '0-0'} euro={data.euro} />
+      <HomeKpis onTable={() => nav.tab?.('comp', ['comp.view', 'liga'])} clubId={data.club.id} pos={me ? `${data.position}.º` : '—'} rec={me ? `${me.w}-${me.l}` : '0-0'} euro={data.euro} />
 
       {log && (userGames.length > 0 || events.length > 0) && (
         <section>
@@ -199,45 +198,15 @@ export function HomeScreen({ nav, adv, log, day }: { nav: Nav; adv: Advance; log
         </section>
       )}
 
-      <SubNav<HomeTab> value={panel} onChange={setPanel} options={[['avisos', 'Avisos', 'avisos'], ['liga', 'Liga', 'liga'], ['resultados', 'Resultados', 'partidos'], ['prensa', 'Prensa', 'prensa'], ['club', 'Despacho', 'club']]} />
-      {panel === 'avisos' && <InboxPanel clubId={data.club.id} nav={nav} />}
-      {panel === 'liga' && (
-        <section>
-        <Table
-          cols={[
-            { key: 'pos', label: '#', left: true, value: (r) => data.table.indexOf(r) + 1 },
-            { key: 'club', label: 'Club', left: true, value: (r) => r.short },
-            { key: 'w', label: 'G', value: (r) => r.w },
-            { key: 'l', label: 'P', value: (r) => r.l },
-            { key: 'd', label: 'Dif.', value: (r) => r.pf - r.pa, render: (r) => signed(r.pf - r.pa) },
-          ]}
-          rows={mini}
-          rowKey={(r) => r.club_id}
-          highlight={(r) => r.club_id === data.club!.id}
-          onRow={(r) => nav.club(r.club_id)}
-        />
-        <button className="link" onClick={() => nav.tab?.('comp')}>Ver todas las tablas ›</button>
-        </section>
-      )}
-      {panel === 'resultados' && (
-        <section>
-        {data.last.length === 0 ? <p className="muted">Aún no se ha jugado ningún partido.</p> : (
-          <ul className="plain">
-            {data.last.map((g) => (
-              <li key={g.id} className="tap" onClick={() => nav.game(g.id)}>
-                <GameTag comp={g.competition_id} stage={g.stage} day={g.day} round={g.round} /> <Result g={g} clubId={data.club!.id} /> ›
-              </li>
-            ))}
-          </ul>
-        )}
-        </section>
-      )}
-      {panel === 'prensa' && <PressPanel nav={nav} stamp={`${u.game_season}-${u.game_day}`} />}
-      {panel === 'club' && <><MoneyBar clubId={data.club.id} /><MarketBanner nav={nav} /><BoardCard clubId={data.club.id} /></>}
+      <SubNav<HomeTab> value={panel} onChange={setPanel} options={[['hoy', 'Hoy', 'avisos'], ['prensa', 'Prensa', 'prensa']]} />
+      {panel === 'prensa' ? <PressPanel nav={nav} stamp={`${u.game_season}-${u.game_day}`} /> : <>
+        <InboxPanel clubId={data.club.id} nav={nav} />
+        <Fold title="Despacho" hint="Dinero, mercado y directiva"><MoneyBar clubId={data.club.id} /><MarketBanner nav={nav} /><BoardCard clubId={data.club.id} /></Fold>
+      </>}
     </div>
   );
 }
-type HomeTab = 'avisos' | 'liga' | 'resultados' | 'prensa' | 'club';
+type HomeTab = 'hoy' | 'prensa';
 /** Colores del cartel: el tuyo a un lado y el del rival al otro. */
 function posterVars(a: string | null, b: string | null): React.CSSProperties {
   const pick = (c: string | null) => clubAccent(c) ?? '#3a4353';
@@ -245,17 +214,17 @@ function posterVars(a: string | null, b: string | null): React.CSSProperties {
 }
 
 /** v0.33: cuatro cifras de un vistazo. */
-function HomeKpis({ clubId, pos, rec, euro }: { clubId: number; pos: string; rec: string; euro: HomeData['euro'] }) {
+function HomeKpis({ clubId, pos, rec, euro, onTable }: { onTable: () => void; clubId: number; pos: string; rec: string; euro: HomeData['euro'] }) {
   const tick = useChangeTick();
   const { data: b } = useData<{ confidence: number; chemistry: number; cash: number }>('board', { clubId }, [clubId, tick]);
   const col = (v: number) => (v >= 60 ? 'good' : v >= 40 ? 'warn' : 'bad');
   return (
     <>
       <div className="kpis home">
-        <div><div className="kv">{pos}</div><div className="kk">Liga, {rec}</div></div>
+        <div className="tap" onClick={onTable}><div className="kv">{pos}</div><div className="kk">Liga, {rec} ›</div></div>
         <div><div className={`kv ${b && b.cash < 0 ? 'bad' : ''}`}>{b ? `${(b.cash / 1e6).toFixed(2).replace('.', ',').replace('-', '−')} M` : '…'}</div><div className="kk">Caja (€)</div></div>
         <div><div className={`kv ${b ? col(b.confidence) : ''}`}>{b ? Math.round(b.confidence) : '…'}</div><div className="kk">Directiva</div></div>
-        <div><div className={`kv ${b ? col(b.chemistry) : ''}`}>{b ? Math.round(b.chemistry) : '…'}</div><div className="kk">Química</div></div>
+        <div><div className={`kv ${b ? col(b.chemistry) : ''}`}>{b ? Math.round(b.chemistry) : '…'}</div><div className="kk">Química{b ? `, ${chemPoints(b.chemistry) >= 0 ? '+' : '−'}${Math.abs(chemPoints(b.chemistry)).toFixed(1).replace('.', ',')} p` : ''}</div></div>
       </div>
       {euro && <p className="small" style={{ margin: '0 4px 8px' }}><span className="muted">{euro.comp}:</span> <b>{euro.w}-{euro.l}</b>{euro.pos ? <span className="muted"> · {euro.pos}.º de {euro.groupSize} en su grupo</span> : null}</p>}
     </>
@@ -269,14 +238,16 @@ type SquadRow = SquadData['players'][number];
 type Group = 'cards' | 'basic' | 'shoot' | 'adv' | 'bio';
 
 export function SquadScreen({ clubId, nav, isMine, onBack }: { clubId: number; nav: Nav; isMine: boolean; onBack?: () => void }) {
-  type V = 'plantilla' | 'quinteto' | 'quintetos' | 'tacticas' | 'entreno' | 'cedidos';
+  type V = 'plantilla' | 'quinteto' | 'tacticas' | 'entreno';
   const [view0, setView] = useSticky<V>('squad.view', 'plantilla');
-  const view: V = ['plantilla', 'quinteto', 'quintetos', 'tacticas', 'entreno', 'cedidos'].includes(view0) ? view0 : 'plantilla';
+  const view: V = ['plantilla', 'quinteto', 'tacticas', 'entreno'].includes(view0) ? view0 : 'plantilla';
   if (isMine && !onBack) {
     return (
       <div>
-        <SubNav<V> value={view} onChange={setView} options={[['plantilla', 'Plantilla', 'plantilla'], ['quinteto', 'Rotación', 'rotacion'], ['tacticas', 'Táctica', 'tactica'], ['quintetos', 'Quintetos', 'quintetos'], ['entreno', 'Entreno', 'entreno'], ['cedidos', 'Cedidos', 'cedidos']]} />
-        {view === 'plantilla' ? <SquadTable clubId={clubId} nav={nav} /> : view === 'quinteto' ? <RotationEditor clubId={clubId} nav={nav} /> : view === 'quintetos' ? <UnitsView clubId={clubId} nav={nav} /> : view === 'tacticas' ? <TacticsEditor clubId={clubId} nav={nav} /> : view === 'entreno' ? <><TrainingScreen clubId={clubId} /><IndividualTraining clubId={clubId} nav={nav} /></> : <LoansView clubId={clubId} nav={nav} />}
+        <SubNav<V> value={view} onChange={setView} options={[['plantilla', 'Plantilla', 'plantilla'], ['quinteto', 'Rotación', 'rotacion'], ['tacticas', 'Táctica', 'tactica'], ['entreno', 'Entreno', 'entreno']]} />
+        {view === 'plantilla' ? <><SquadTable clubId={clubId} nav={nav} /><Fold title="Cedidos" hint="Los que tienes fuera y los que te han dejado"><LoansView clubId={clubId} nav={nav} /></Fold></>
+          : view === 'quinteto' ? <><RotationEditor clubId={clubId} nav={nav} /><Fold title="Quintetos" hint="Qué cinco funcionan mejor juntos"><UnitsView clubId={clubId} nav={nav} /></Fold></>
+            : view === 'tacticas' ? <TacticsEditor clubId={clubId} nav={nav} /> : <><TrainingScreen clubId={clubId} /><IndividualTraining clubId={clubId} nav={nav} /></>}
       </div>
     );
   }
@@ -333,6 +304,12 @@ function SquadCards({ data, nav, spanish }: { data: SquadData; nav: Nav; spanish
     </div>
   );
 }
+/** v0.43: el entrenador de un club, en una línea. */
+export function ClubCoach({ clubId, nav }: { clubId: number; nav: Nav }) {
+  const { data } = useData<{ id: number; name: string; ovr: number } | null>('clubCoach', { clubId }, [clubId, useChangeTick()]);
+  return data ? <div className="muted small tap" onClick={() => nav.coach?.(data.id)}>Entrenador: <b>{data.name}</b> <span className={`ovr ${ovrClass(data.ovr)}`}>{data.ovr}</span></div> : null;
+}
+
 function SquadTable({ clubId, nav, onBack, tabs }: { clubId: number; nav: Nav; onBack?: () => void; tabs?: React.ReactNode }) {
   const [filter, setFilter] = useSticky<string>('squad.filter', 'all');
   const fv: 'all' | 'liga' | 'po' | number = filter === 'all' || filter === 'liga' || filter === 'po' ? filter : Number(filter);
@@ -408,6 +385,7 @@ function SquadTable({ clubId, nav, onBack, tabs }: { clubId: number; nav: Nav; o
         <ClubBand colors={data.club.colors} />
         <div className="muted">{data.club.comp} · {seasonLabel(data.season)}{data.affiliate && <> · <span className="tap" onClick={() => nav.club(data.affiliate!.id)}>afiliado: <b>{data.affiliate.name}</b></span></>}</div>
         <h2>{data.club.name}</h2>
+        <ClubCoach clubId={clubId} nav={nav} />
         {spanish && <CupoSummary cupo={data.cupo} />}
       </section>
       {tabs}
@@ -486,16 +464,14 @@ function PositionEditor({ id, pos1, pos2, posOvr, onDone }: { id: number; pos1: 
 }
 
 type PlayerData = ReturnType<typeof Q.playerDetail>;
-type PTab = 'res' | 'con' | 'attr' | 'tend' | 'ana' | 'evo' | 'stats' | 'log' | 'map' | 'cmp' | 'real';
+type PTab = 'res' | 'con' | 'tend' | 'ana' | 'evo' | 'stats' | 'log' | 'map' | 'cmp' | 'real';
 /** v0.35: la ficha en apartados (antes, nueve pestañas en una fila que no cabía). v0.41: el contrato, en el segundo. */
-type PGroup = 'res' | 'con' | 'attr' | 'num' | 'jue' | 'his';
+type PGroup = 'res' | 'con' | 'num' | 'jue';
 const PG0: [PGroup, string, string, [PTab, string][]][] = [
   ['res', 'Resumen', 'perfil', [['res', 'Resumen']]],
   ['con', 'Contrato', 'mercado', [['con', 'Contrato']]],
-  ['attr', 'Atributos', 'quintetos', [['attr', 'Atributos']]],
   ['num', 'Números', 'liga', [['stats', 'Temporadas'], ['ana', 'Análisis'], ['map', 'Tiro'], ['log', 'Partidos']]],
-  ['jue', 'Juego', 'tactica', [['tend', 'Tendencias']]],
-  ['his', 'Historia', 'rotacion', [['evo', 'Evolución'], ['cmp', 'Comparar']]],
+  ['jue', 'Juego', 'tactica', [['tend', 'Tendencias'], ['evo', 'Evolución'], ['cmp', 'Comparar']]],
 ];
 
 export function ovrClass(v: number) {
@@ -556,7 +532,7 @@ export function PlayerScreen({ id, nav, myClub, onChanged, viewer = false }: { i
   // v0.34: fuera del resumen, cabecera corta: antes ocupaba una pantalla entera en cada pestaña.
   const full = tab === 'res';
   const PG1 = viewer ? PG0.filter((g) => g[0] !== 'con') : PG0;
-  const PGROUPS = data.player.origin === 'real' && String(data.player.ext_ids ?? '').includes('supermanager') ? PG1.map((g) => (g[0] === 'his' ? [g[0], g[1], g[2], [...g[3], ['real', 'Datos reales']]] as typeof g : g)) : PG1;
+  const PGROUPS = data.player.origin === 'real' && String(data.player.ext_ids ?? '').includes('supermanager') ? PG1.map((g) => (g[0] === 'jue' ? [g[0], g[1], g[2], [...g[3], ['real', 'Datos reales']]] as typeof g : g)) : PG1;
   return (
     <div>
       <Back onBack={nav.back} />
@@ -601,9 +577,8 @@ export function PlayerScreen({ id, nav, myClub, onChanged, viewer = false }: { i
       <SubNav<PGroup> value={PGROUPS.find((g) => g[3].some(([k]) => k === tab))![0]} onChange={(k) => setTab(PGROUPS.find((g) => g[0] === k)![3][0]![0])} options={PGROUPS.map(([k, l, i]) => [k, l, i])} />
       {PGROUPS.filter((g) => g[3].length > 1 && g[3].some(([k]) => k === tab)).map((g) => <Tabs<PTab> key={g[0]} small value={tab} onChange={setTab} options={g[3]} />)}
 
-      {tab === 'res' && (
+      {tab === 'res' && (<>
         <section>
-          <ProfileStrip id={id} onOpen={() => setTab('attr')} />
           <h3>Temporada {seasonLabel(data.season)}</h3>
           {reg && cur.length > 1 && <p className="muted small">Medias por partido de toda la temporada ({reg.gp} partidos en todas las competiciones{new Set(cur.map((c) => c.club_id)).size > 1 ? ` y con sus ${new Set(cur.map((c) => c.club_id)).size} clubes` : ''}).</p>}
           {reg ? (
@@ -617,6 +592,18 @@ export function PlayerScreen({ id, nav, myClub, onChanged, viewer = false }: { i
               ))}
             </div>
           ) : <p className="muted">Todavía no ha jugado esta temporada.</p>}
+        </section>
+          {/* v0.43: los atributos, en el resumen. */}
+          <ProfileBlocks id={id} nav={nav} attrs={data.attrs} prev={data.prevAttrs} extra={[
+            // v0.20: la longevidad como un valor más (no suma a la media): 50 normal; cada año de más que tarda en notar la edad, +6.
+            ...(data.longevo.l >= 0 ? [{ block: 'fis', label: 'Longevidad', value: Math.min(99, 50 + 6 * data.longevo.l), title: 'Cuánto tarda en notar la edad. No cuenta para la media.' } as Extra] : []),
+            ...(data.marketing ? [{ block: 'men', label: 'Tirón mediático', value: data.marketing.appeal, title: 'Lo que vende: camisetas, patrocinio y entradas. No cuenta para la media.' } as Extra] : []),
+          ]} />
+          {data.marketing && (data.marketing.idol || data.marketing.money > 0) && (
+            <p className="small">{data.marketing.idol && 'Ídolo de la afición: tira más en marketing y anima a la grada; si lo vendes mientras sea importante, la afición se enfada. '}{data.marketing.money > 0 && <span className="muted">Aporta unos {eur(data.marketing.money)} al año en marketing a su club.</span>}</p>
+          )}
+          <PlayerStyle id={id} mine={!!data.mine} />
+        <section>
           <ImpactCard id={id} />
           <h3>Dónde rinde mejor</h3>
           <div className="chips">
@@ -639,7 +626,7 @@ export function PlayerScreen({ id, nav, myClub, onChanged, viewer = false }: { i
           )}
           <NameEditor id={id} name={String(p.name)} onDone={() => { reload(); onChanged(); }} />
         </section>
-      )}
+      </>)}
 
       {tab === 'con' && !viewer && <section><ContractCard id={id} myClub={myClub} nav={nav} injury={(p.injury as string | null) ?? null} onChanged={() => { reload(); onChanged(); }} /></section>}
 
@@ -656,20 +643,6 @@ export function PlayerScreen({ id, nav, myClub, onChanged, viewer = false }: { i
       {tab === 'ana' && <AnalysisView id={id} season={data.season} />}
       {tab === 'evo' && <><WhyCard id={id} /><section>{data.age <= 24 && <ProjectionCard id={id} nav={nav} />}<HistCard id={id} /></section><EvolutionView id={id} /></>}
       {tab === 'cmp' && <PlayerCompare a={data} myClub={myClub} nav={nav} />}
-
-      {tab === 'attr' && (
-        <>
-          <ProfileBlocks id={id} nav={nav} attrs={data.attrs} prev={data.prevAttrs} extra={[
-            // v0.20: la longevidad como un valor más (no suma a la media): 50 normal; cada año de más que tarda en notar la edad, +6.
-            ...(data.longevo.l >= 0 ? [{ block: 'fis', label: 'Longevidad', value: Math.min(99, 50 + 6 * data.longevo.l), title: 'Cuánto tarda en notar la edad. No cuenta para la media.' } as Extra] : []),
-            ...(data.marketing ? [{ block: 'men', label: 'Tirón mediático', value: data.marketing.appeal, title: 'Lo que vende: camisetas, patrocinio y entradas. No cuenta para la media.' } as Extra] : []),
-          ]} />
-          {data.marketing && (data.marketing.idol || data.marketing.money > 0) && (
-            <p className="small">{data.marketing.idol && 'Ídolo de la afición: tira más en marketing y anima a la grada; si lo vendes mientras sea importante, la afición se enfada. '}{data.marketing.money > 0 && <span className="muted">Aporta unos {eur(data.marketing.money)} al año en marketing a su club.</span>}</p>
-          )}
-          <PlayerStyle id={id} mine={!!data.mine} />
-        </>
-      )}
 
       {tab === 'stats' && (
         <CareerView career={data.career as CareerRow[]} moves={data.moves} youthClub={(p.youth_club as string | null) ?? null} currentClub={(p.club as string | null) ?? null} currentClubId={(p.club_id as number | null) ?? null} season={data.season} nav={nav} national={data.national} draft={data.draft} />
@@ -895,7 +868,7 @@ export function pbpText(e: number[], names: Record<number, string>): string {
     case EV.FT_MISS: return `${n(p1)} falla un tiro libre`;
     case EV.OREB: return `Rebote ofensivo de ${n(p1)}`;
     case EV.DREB: return `Rebote defensivo de ${n(p1)}`;
-    case EV.TOV: return `Pérdida de ${n(p1)}${p2 ? `, robo de ${n(p2)}` : ''}`;
+    case EV.TOV: return extra === 1 ? `Funciona la trampa: la pierde ${n(p1)} y roba ${n(p2)}` : extra === 2 ? `Funciona la trampa: ${n(p1)} no encuentra salida y la pierde` : `Pérdida de ${n(p1)}${p2 ? `, robo de ${n(p2)}` : ''}`;
     case EV.FOUL: return `Falta${extra ? ' en el tiro' : ''} de ${n(p1)} sobre ${n(p2)}`;
     case EV.SUB: return `Cambio: entra ${n(p1)} por ${n(p2)}`;
     case EV.TIMEOUT: return 'Tiempo muerto';
@@ -1013,6 +986,7 @@ export function GameScreen({ id, nav }: { id: number; nav: Nav }) {
           <b>{g.home_pts} - {g.away_pts}</b>
           <span className="tap" onClick={() => nav.club(g.away_id)}>{g.away}</span>
         </div>
+        {g.crowd ? <div className="muted small">{g.crowd.toLocaleString('es-ES')} espectadores</div> : null}
         {g.ot > 0 && <div className="muted">{g.ot === 1 ? 'Tras una prórroga' : `Tras ${g.ot} prórrogas`}</div>}
         {data.series && <div className="muted">Eliminatoria: {String(data.series.high_wins)}-{String(data.series.low_wins)}</div>}
         {data.mvp && <div className="tap small" onClick={() => nav.player(data.mvp!.player_id)}>MVP del partido: <b>{data.mvp.name}</b> <span className="muted">({Math.round(data.mvp.value)})</span></div>}
@@ -1143,7 +1117,8 @@ export function GameScreen({ id, nav }: { id: number; nav: Nav }) {
 /* ───────────────────────────── Liga ───────────────────────────── */
 
 type TableRow = ReturnType<typeof Q.leagueTable>[number];
-type LTab = 'table' | 'leaders' | 'teams' | 'po' | 'awards' | 'records' | 'hist' | 'draft' | 'fame';
+type LTab = 'table' | 'leaders' | 'teams' | 'hist';
+type HTab = 'champs' | 'awards' | 'records' | 'draft' | 'fame';
 const LEADER_CATS: { key: string; label: string; value: (l: Q.PlayerLine) => number | null; fmt: (x: number | null) => string; min?: (l: Q.PlayerLine) => boolean }[] = [
   { key: 'pts', label: 'Puntos', value: (l) => l.pts / l.gp, fmt: f1 },
   { key: 'reb', label: 'Rebotes', value: (l) => reb(l) / l.gp, fmt: f1 },
@@ -1170,6 +1145,8 @@ const LEADER_CATS: { key: string; label: string; value: (l: Q.PlayerLine) => num
 export function LeagueScreen({ nav, myClub }: { nav: Nav; myClub: number }) {
   const [comp, setComp] = useSticky('league.comp', 1);
   const [tab, setTab] = useSticky<LTab>('league.tab', 'table');
+  const [hist, setHist] = useSticky<HTab>('league.hist', 'champs');
+  const { data: now } = useData<{ phase: string }>('clock', null, []);
   const groups: [string, [number, string][]][] = [
     ['General', [[100, 'Resumen de las ligas'], [101, 'Ranking de clubes']]],
     ['España', [[1, 'Liga ACB'], [2, 'Primera FEB'], [3, 'Copa del Rey']]],
@@ -1207,24 +1184,25 @@ export function LeagueScreen({ nav, myClub }: { nav: Nav; myClub: number }) {
     );
   }
   const fast = comp >= 7;
-  const tabs: [LTab, string][] = fast
-    ? [['table', 'Clasificación'], ['leaders', 'Líderes'], ['po', 'Playoffs'], ['hist', 'Campeones'], ...(comp === 12 ? [['draft', 'Draft'] as [LTab, string]] : [])]
-    : [['table', 'Clasificación'], ['leaders', 'Líderes'], ['teams', 'Equipos'], ['po', 'Playoffs'], ['awards', 'Premios'], ['records', 'Récords'], ['hist', 'Campeones'], ['fame', 'Salón de la fama']];
+  // v0.43: cuatro apartados: los playoffs van con la clasificación, y premios, récords, campeones y salón de la fama, en Historia.
+  const tabs: [LTab, string][] = [['table', 'Clasificación'], ['leaders', 'Líderes'], ...(fast ? [] : [['teams', 'Equipos'] as [LTab, string]]), ['hist', 'Historia']];
   const cur = tabs.some(([k]) => k === tab) ? tab : 'table';
+  const hs: [HTab, string][] = fast ? [['champs', 'Campeones'], ...(comp === 12 ? [['draft', 'Draft'] as [HTab, string]] : [])] : [['champs', 'Campeones'], ['awards', 'Premios'], ['records', 'Récords'], ['fame', 'Salón de la fama']];
+  const ht = hs.some(([k]) => k === hist) ? hist : 'champs';
+  const late = now?.phase === 'playoffs' || now?.phase === 'fin';
+  const po = comp === 2 ? null : <Fold title="Playoffs" hint={late ? 'El cuadro' : 'Empiezan al acabar la fase regular'} open={late}><Playoffs comp={comp} nav={nav} /></Fold>;
   return (
     <div>
       {picker}
-      {fast && <p className="muted small fastnote">Simulación rápida: solo resultados y estadísticas de temporada (sin hoja de partido). Plantillas inventadas.</p>}
+      {fast && <p className="muted small fastnote">Simulación rápida: resultados y estadísticas de temporada, sin hoja de partido.</p>}
       <Tabs<LTab> small value={cur} onChange={setTab} options={tabs} />
-      {cur === 'table' && <Standings comp={comp} nav={nav} myClub={myClub} adv={false} />}
+      {cur === 'table' && <>{late && po}<Standings comp={comp} nav={nav} myClub={myClub} adv={false} />{!late && po}</>}
       {cur === 'teams' && <Standings comp={comp} nav={nav} myClub={myClub} adv />}
       {cur === 'leaders' && <Leaders comp={comp} nav={nav} myClub={myClub} />}
-      {cur === 'po' && <Playoffs comp={comp} nav={nav} />}
-      {cur === 'hist' && <History />}
-      {cur === 'awards' && <AwardsView nav={nav} myClub={myClub} />}
-      {cur === 'records' && <RecordsView nav={nav} />}
-      {cur === 'draft' && <DraftView nav={nav} />}
-      {cur === 'fame' && <HallOfFame nav={nav} />}
+      {cur === 'hist' && <>
+        {hs.length > 1 && <label className="row tight small">Ver <select value={ht} onChange={(e) => setHist(e.target.value as HTab)}>{hs.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>}
+        {ht === 'champs' ? <History /> : ht === 'awards' ? <AwardsView nav={nav} myClub={myClub} /> : ht === 'records' ? <RecordsView nav={nav} /> : ht === 'draft' ? <DraftView nav={nav} /> : <HallOfFame nav={nav} />}
+      </>}
     </div>
   );
 }

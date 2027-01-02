@@ -118,7 +118,7 @@ describe('v0.33: nota del partido', () => {
     expect(star.total).toBeGreaterThan(7);
     expect(stopper.total).toBeGreaterThan(6.5);
     expect(stopper.def).toBeGreaterThan(stopper.off);
-    expect(bad.total).toBeLessThan(4);
+    expect(bad.total).toBeLessThan(4.9); // v0.43: un partido normal es un 6,6
     expect(gameGrade({ ...l, sec: 200 }, 75, 'SG', 0)).toBeNull();
   });
   it('media ponderada por minutos', () => {

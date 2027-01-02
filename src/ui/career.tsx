@@ -42,7 +42,7 @@ const SUB: Record<Grp, (l: PlayerLine) => string> = {
 };
 const KIND: Record<string, string> = {
   libre: 'Firma como agente libre', traspaso: 'Traspaso', clausula: 'Pago de cláusula', cambio: 'Intercambio',
-  rescision: 'Rescisión', renovacion: 'Renueva', cesion: 'Cesión', cantera: 'Sube de la cantera',
+  rescision: 'Rescisión', renovacion: 'Renueva', cesion: 'Cesión', intercambio: 'Traspaso', corte: 'Cortado', acuerdo: 'Salida de mutuo acuerdo', cantera: 'Sube de la cantera',
   gleague: 'Movimiento NBA ↔ G League', draft: 'Draft', universidad: 'Deja la universidad',
 };
 const color = (c: string | null) => {
